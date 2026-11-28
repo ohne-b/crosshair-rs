@@ -176,6 +176,12 @@ handle migrate_data(fs::path const& source, fs::path const& target) {
     if (attributes(source) == INVALID_FILE_ATTRIBUTES) return {};
     auto parents = lock_parents(source);
     auto old_store = lock_store(source);
+    // A killed copy is retried in this package's own transient storage under the same store lock.
+    auto staging = source / L"staging";
+    fs::create_directory(staging);
+    auto staging_lock = open_file(staging, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    auto stage = staging / L"desktop-migration";
+    erase_tree(stage);
     auto target_parents = lock_parents(target.parent_path().parent_path());
     fs::create_directory(target.parent_path());
     auto parent = open_file(target.parent_path(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
@@ -188,11 +194,6 @@ handle migrate_data(fs::path const& source, fs::path const& target) {
             exists = false;
         }
     }
-    GUID id{};
-    check_hresult(CoCreateGuid(&id));
-    wchar_t guid[40]{};
-    StringFromGUID2(id, guid, 40);
-    auto stage = target.parent_path() / (target.filename().wstring() + L"-migration-" + guid);
     auto destination = exists ? target : stage;
     if (!exists) check_bool(CreateDirectoryW(stage.c_str(), nullptr));
     try {

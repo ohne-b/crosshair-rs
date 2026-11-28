@@ -35,9 +35,25 @@ int wmain(int count, wchar_t** argv) {
         std::ofstream(source / L"assets" / L"image") << "image";
         std::ofstream(source / L"updates" / L"journal") << "old coordinator";
         std::ofstream(external) << "preserve";
+        const auto staging = source / L"staging";
+        fs::rename(root / L"link", staging);
+        bool linked_staging{};
+        try { migrate_data(source, target); linked_staging = true; } catch (...) {}
+        require(!linked_staging && !fs::exists(target), "migration used a linked staging folder");
+        fs::rename(staging, root / L"link");
+
+        const auto interrupted = staging / L"desktop-migration";
+        fs::create_directories(interrupted / L"assets");
+        std::ofstream(interrupted / L"state.json") << "partial copy";
+        std::ofstream(interrupted / L"unpublished") << "stale";
+        std::ofstream(staging / L"another-job") << "unrelated";
+        fs::create_hard_link(external, interrupted / L"old-link");
         auto data_lock = migrate_data(source, target);
-        require(fs::exists(target / L"assets" / L"image") && !fs::exists(target / L"updates"),
-                "migration lost data or copied a stale update");
+        require(fs::file_size(target / L"state.json") == 5 && fs::file_size(source / L"state.json") == 5 &&
+                fs::exists(target / L"assets" / L"image") && !fs::exists(target / L"updates") &&
+                !fs::exists(target / L"unpublished") && !fs::exists(interrupted) &&
+                fs::exists(staging / L"another-job") && fs::file_size(external) == 8,
+                "retry did not discard only the interrupted copy and publish the original data");
         bool busy{};
         try { migrate_data(source, target); } catch (...) { busy = true; }
         require(busy, "migration did not exclude an active writer");
