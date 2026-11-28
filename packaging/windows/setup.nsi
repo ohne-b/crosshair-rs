@@ -263,7 +263,7 @@ Function OptionsPage
     ${Else}
         ${NSD_SetState} $GameBarControl $GameBar
     ${EndIf}
-    ${NSD_CreateLabel} 12u 70u 90% 24u "Install the widget so you can pin your crosshair in Xbox Game Bar."
+    ${NSD_CreateLabel} 12u 70u 90% 34u "Pin your crosshair in Xbox Game Bar. Clearing this box removes the widget from your Windows account and keeps your crosshairs."
     Pop $0
     nsDialogs::Show
 FunctionEnd

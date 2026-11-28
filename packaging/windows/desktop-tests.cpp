@@ -10,6 +10,7 @@ winrt::handle migrate_data(fs::path const&, fs::path const&);
 void erase_tree(fs::path const&);
 std::vector<winrt::handle> protect_install_path(fs::path const&);
 bool needs_reboot(UINT);
+std::wstring gamebar_install_error(HRESULT);
 
 void require(bool value, char const* message) {
     if (!value) throw std::runtime_error(message);
@@ -18,6 +19,10 @@ void require(bool value, char const* message) {
 int wmain(int count, wchar_t** argv) {
     if (count != 3) return 1;
     try {
+        require(gamebar_install_error(E_ACCESSDENIED).find(L"same Windows account") != std::wstring::npos &&
+                gamebar_install_error(HRESULT_FROM_WIN32(ERROR_CANCELLED)).find(L"canceled") != std::wstring::npos &&
+                gamebar_install_error(HRESULT_FROM_WIN32(ERROR_PACKAGES_IN_USE)).find(L"Close the crosshair widget") != std::wstring::npos,
+                "Game Bar errors did not identify the failed operation");
         require(needs_reboot(3010) && needs_reboot(1641) && !needs_reboot(0) && !needs_reboot(1603),
                 "installer reboot results were misclassified");
         const fs::path root(argv[1]);

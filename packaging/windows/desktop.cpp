@@ -414,6 +414,26 @@ bool has_gamebar() {
     return PackageManager().FindPackagesForUser(L"", widget_family).First().HasCurrent();
 }
 
+void remove_gamebar() {
+    PackageManager manager;
+    for (auto const& package : manager.FindPackagesForUser(L"", widget_family)) {
+        remove_package(manager, package);
+        break;
+    }
+}
+
+std::wstring gamebar_install_error(HRESULT error) {
+    if (error == HRESULT_FROM_WIN32(ERROR_CANCELLED) || error == HRESULT_FROM_WIN32(ERROR_INSTALL_USEREXIT))
+        return L"Game Bar setup was canceled. Retry to install the widget, or clear Game Bar support to keep the desktop app only.";
+    if (error == E_ACCESSDENIED)
+        return L"Game Bar support requires administrator approval from the same Windows account. Run setup with Game Bar support cleared to use the desktop app only.";
+    if (error == HRESULT_FROM_WIN32(ERROR_PACKAGES_IN_USE))
+        return L"Close the crosshair widget in Xbox Game Bar, then run setup again.";
+    if (error == HRESULT_FROM_WIN32(ERROR_PACKAGE_ALREADY_EXISTS) || error == HRESULT_FROM_WIN32(ERROR_INSTALL_PACKAGE_DOWNGRADE))
+        return L"Windows already has a different widget build with this or a newer version. Use a newer crosshair-rs setup to update it.";
+    return L"Windows could not install Game Bar support.\n" + std::wstring(hresult_error(error).message());
+}
+
 bool needs_reboot(UINT result) {
     return result == ERROR_SUCCESS_REBOOT_REQUIRED || result == ERROR_SUCCESS_REBOOT_INITIATED;
 }
@@ -492,8 +512,12 @@ int install(std::vector<std::wstring> const& args) {
         RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str());
         if (add_widget) {
             auto status = run_setup_child(component, L"/S");
-            if (status) throw hresult_error(HRESULT_FROM_WIN32(status),
-                L"Windows could not finish installing Game Bar support. Close the crosshair widget and retry setup.");
+            if (status) {
+                auto error = HRESULT_FROM_WIN32(status);
+                throw hresult_error(error, gamebar_install_error(error));
+            }
+        } else if (args[7] == L"0") {
+            remove_gamebar();
         }
     } catch (...) {
         throw hresult_error(to_hresult(), L"Desktop files were installed. Run setup again to finish.\n\n" + std::wstring(to_message()));
@@ -533,11 +557,7 @@ int uninstall(bool remove_data) {
         deferred_startup(installed, L"");
         set_startup(installed, false);
         set_shortcut(installed, false);
-        PackageManager manager;
-        for (auto const& package : manager.FindPackagesForUser(L"", widget_family)) {
-            remove_package(manager, package);
-            break;
-        }
+        remove_gamebar();
         writer.close();
         if (remove_data && attributes(data) != INVALID_FILE_ATTRIBUTES) {
             auto guarded = lock_parents(data.parent_path());
