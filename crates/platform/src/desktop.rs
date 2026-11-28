@@ -1,10 +1,15 @@
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    os::windows::ffi::OsStringExt,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use windows::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND},
-        System::Registry::*,
+        System::{Com::CoTaskMemFree, Registry::*},
+        UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
     },
     core::HSTRING,
 };
@@ -20,6 +25,16 @@ pub struct Installation {
     pub channel: Channel,
     pub directory: PathBuf,
     pub version: String,
+}
+
+pub fn local_app_data() -> Result<PathBuf> {
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None)
+            .context("Windows local app data is unavailable")?;
+        let folder = OsString::from_wide(path.as_wide());
+        CoTaskMemFree(Some(path.0.cast()));
+        Ok(PathBuf::from(folder))
+    }
 }
 
 impl Channel {

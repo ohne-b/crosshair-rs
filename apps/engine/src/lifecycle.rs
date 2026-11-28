@@ -2,7 +2,7 @@ use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
 
 use anyhow::{Context, Result, bail, ensure};
 use crosshair_core::protocol::{Command as RequestCommand, Reply, Request, ServerMessage};
-use crosshair_platform::desktop::{Channel, current_installation, registry_string};
+use crosshair_platform::desktop::{Channel, current_installation, local_app_data, registry_string};
 use crosshair_platform::{
     identity::{Identity, control_pipe_name, wide},
     pipe::Pipe,
@@ -228,9 +228,7 @@ pub fn migrate_user() -> Result<()> {
         Channel::Stable => "OhneB.crosshair-rs_0c0cqzve6jhp6",
         Channel::Preview => "OhneB.crosshair-rs.Preview_0c0cqzve6jhp6",
     };
-    let local =
-        std::env::var_os("LOCALAPPDATA").context("Windows local app data is unavailable")?;
-    if PathBuf::from(local)
+    if local_app_data()?
         .join("Packages")
         .join(family)
         .join("LocalState")

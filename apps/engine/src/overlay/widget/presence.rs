@@ -1,6 +1,7 @@
 use std::{ffi::c_void, fs::File, path::PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
+use crosshair_platform::desktop::local_app_data;
 use windows::{
     Win32::{
         Foundation::{ERROR_SHARING_VIOLATION, HANDLE, HWND, LPARAM, WPARAM},
@@ -27,9 +28,7 @@ pub struct WindowPresence {
 
 impl WindowPresence {
     pub fn for_package(family: &str, session: u32, hwnd: HWND) -> Result<Self> {
-        let local =
-            std::env::var_os("LOCALAPPDATA").context("Windows local app data is unavailable")?;
-        let folder = PathBuf::from(local)
+        let folder = local_app_data()?
             .join("Packages")
             .join(family)
             .join("TempState");
