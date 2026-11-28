@@ -531,6 +531,33 @@ int install(std::vector<std::wstring> const& args) {
     return static_cast<int>(result);
 }
 
+void save_removal_choice(bool remove_data) {
+    DWORD value = remove_data ? 1 : 0;
+    check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, pending_key.c_str(), L"RemoveData", REG_DWORD, &value, sizeof(value)));
+}
+
+std::array<handle, 2> lock_update_cache(fs::path const& data) {
+    auto updates = data / L"updates";
+    auto attr = attributes(updates);
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY) || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
+    auto directory = open_file(updates, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    try {
+        return {std::move(directory), open_file(updates / L"update.lock", GENERIC_READ | GENERIC_WRITE, 0, OPEN_ALWAYS)};
+    } catch (hresult_error const& error) {
+        if (error.code() == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION))
+            fail(L"An update is running. Wait for it to finish before uninstalling crosshair-rs.");
+        throw;
+    }
+}
+
+void erase_caches(fs::path const& data) {
+    for (auto name : {L"updates", L"staging"}) {
+        auto path = data / name;
+        auto attr = attributes(path);
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) erase_tree(path);
+    }
+}
+
 int uninstall(bool remove_data) {
     auto installed = clean_path(registry_string(HKEY_LOCAL_MACHINE, arp_key, L"InstallLocation"));
     auto code = registry_string(HKEY_LOCAL_MACHINE, arp_key, L"ProductCode");
@@ -538,17 +565,21 @@ int uninstall(bool remove_data) {
     if (pending) installed = clean_path(registry_string(HKEY_CURRENT_USER, pending_key, L"InstallLocation"));
     GUID id{};
     if (installed.empty() || (!pending && FAILED(CLSIDFromString(code.c_str(), &id)))) fail(L"The desktop installation could not be found.");
-    check_closed(installed);
+    if (pending) save_removal_choice(remove_data);
+    else check_closed(installed);
     auto data = data_directory();
     std::vector<handle> parents;
-    handle writer;
+    handle directory, writer;
+    std::array<handle, 2> updater;
     if (attributes(data) != INVALID_FILE_ATTRIBUTES) {
         parents = lock_parents(data.parent_path());
-        auto directory = open_file(data, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        directory = open_file(data, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
         writer = lock_store(data);
+        updater = lock_update_cache(data);
     }
     UINT result{};
     if (!pending) {
+        save_removal_choice(remove_data);
         check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, pending_key.c_str(), L"InstallLocation", REG_SZ,
                     installed.c_str(), static_cast<DWORD>((installed.native().size()+1)*sizeof(wchar_t))));
         HWND owner{};
@@ -564,10 +595,13 @@ int uninstall(bool remove_data) {
         set_startup(installed, false);
         set_shortcut(installed, false);
         remove_gamebar();
-        writer.close();
-        if (remove_data && attributes(data) != INVALID_FILE_ATTRIBUTES) {
-            auto guarded = lock_parents(data.parent_path());
-            erase_tree(data);
+        updater = {};
+        if (directory) {
+            if (remove_data) {
+                writer.close();
+                directory.close();
+                erase_tree(data);
+            } else erase_caches(data);
         }
         check_win32(RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str()));
     } catch (...) {

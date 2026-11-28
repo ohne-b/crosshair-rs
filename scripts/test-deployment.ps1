@@ -17,6 +17,7 @@ $channel = if ($preview) { 'crosshair-rs.Preview' } else { 'crosshair-rs' }
 $displayName = if ($preview) { 'crosshair-rs Preview' } else { 'crosshair-rs' }
 $legacyName = $identity.Name.Replace('.GameBar', '')
 $arp = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$channel"
+$pending = "HKCU:\Software\ohne-b\$channel\Uninstall"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $data = Join-Path $env:LOCALAPPDATA $(if ($preview) { 'crosshair-rs\Desktop.Preview' } else { 'crosshair-rs\Desktop' })
 $desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ($displayName + '.lnk')
@@ -30,7 +31,7 @@ $uninstaller = Join-Path $install 'Uninstall.exe'
 $statePath = Join-Path $data 'state.json'
 $testData = Join-Path $fixture 'runtime'
 $scope = 'deployment-qa'
-if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $desktopLink) -or
+if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $desktopLink) -or
     (Test-Path -LiteralPath $install) -or (Get-AppxPackage -Name $legacyName) -or (Get-AppxPackage -Name $identity.Name)) {
     throw 'Refusing to alter an existing installation, shortcut or data folder.'
 }
@@ -203,7 +204,42 @@ try {
     if (Get-AppxPackage -Name $identity.Name) { throw 'Updating reinstalled the removed widget.' }
     $remaining = @(Get-AppxPackage -Name 'Microsoft.VCLibs.140.00' | ForEach-Object PackageFullName)
     if (@($framework | Where-Object { $_ -notin $remaining }).Count) { throw 'Removing Game Bar removed a shared runtime.' }
-    Uninstall-Desktop $false
+    $updates = Join-Path $data 'updates'
+    $staging = Join-Path $data 'staging'
+    $job = New-Item -ItemType Directory -Force -Path (Join-Path $updates ([Guid]::NewGuid().ToString()))
+    New-Item -ItemType Directory -Force -Path $staging | Out-Null
+    Set-Content -LiteralPath (Join-Path $job.FullName 'setup.exe') -Value 'cached download'
+    Set-Content -LiteralPath (Join-Path $updates 'current.json') -Value 'stale journal'
+    Set-Content -LiteralPath (Join-Path $staging ([Guid]::NewGuid().ToString())) -Value 'import scratch'
+    $backup = Join-Path $data 'backups/fixture.json'
+    $export = Join-Path $fixture 'export.json'
+    Copy-Item -LiteralPath $statePath -Destination $backup
+    Copy-Item -LiteralPath $statePath -Destination $export
+    $lease = [IO.File]::Open((Join-Path $updates 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        foreach ($choice in @(0,1)) {
+            Invoke-Program $setup "/S /UNINSTALL /REMOVEDATA=$choice" $false
+            if (!(Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $pending)) { throw 'Uninstall proceeded while a coordinator held the update lock.' }
+        }
+    } finally { $lease.Dispose() }
+
+    # Hold an owned shortcut open so each cleanup stops after Windows Installer has committed.
+    $held = [IO.File]::Open($desktopLink, 'Open', 'Read', 'Read')
+    try {
+        Invoke-Program $setup '/S /UNINSTALL' $false
+        if ((Test-Path -LiteralPath $arp) -or (Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne 0) { throw 'Interrupted default uninstall did not record keep-data intent.' }
+        foreach ($choice in @(1,0)) {
+            Invoke-Program $setup "/S /UNINSTALL /REMOVEDATA=$choice" $false
+            if ((Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne $choice) { throw 'Interrupted retry discarded the explicit data choice.' }
+        }
+        # Earlier uninstallers recorded the directory alone. Upgrading their cleanup must keep data.
+        Remove-ItemProperty -LiteralPath $pending -Name 'RemoveData'
+    } finally { $held.Dispose() }
+    Invoke-Program $setup '/S /UNINSTALL'
+    if ((Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $desktopLink)) { throw 'Finishing a legacy uninstall left pending cleanup.' }
+    if ((Test-Path -LiteralPath $updates) -or (Test-Path -LiteralPath $staging) -or
+        (Get-FileHash -LiteralPath $backup).Hash -cne $stateHash -or
+        (Get-FileHash -LiteralPath $export).Hash -cne $stateHash) { throw 'Default uninstall did not clear scratch and keep backups and exports.' }
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Default uninstall did not keep settings.' }
     Assert-DesktopUpgrade $stateHash
     Uninstall-Desktop $true
@@ -236,7 +272,13 @@ try {
 
     $unowned = Join-Path $install 'keep-my-file.txt'
     Set-Content -LiteralPath $unowned -Value 'not an installed file'
-    Uninstall-Desktop $true
+    $blocker = [IO.File]::Open((Join-Path $data 'busy-test-file'), 'CreateNew', 'Write', 'None')
+    try {
+        Invoke-Program $setup '/S /UNINSTALL /REMOVEDATA=1' $false
+        if ((Test-Path -LiteralPath $arp) -or (Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne 1) { throw 'Interrupted uninstall lost the requested purge.' }
+    } finally { $blocker.Dispose() }
+    Invoke-Program $setup '/S /UNINSTALL'
+    if (Test-Path -LiteralPath $pending) { throw 'A completed uninstall left its pending data choice.' }
     if ((Test-Path -LiteralPath $data) -or (Get-AppxPackage -Name $identity.Name)) { throw 'Uninstall did not remove the selected data and optional widget.' }
     if (!(Test-Path -LiteralPath $unowned -PathType Leaf)) { throw 'Uninstall removed an unrelated file from the selected directory.' }
     Write-Output 'Single-file setup, Game Bar opt-out, repair, widget upgrade, custom folder, shortcuts, sign-in, uninstall, migration and isolated app launch passed.'

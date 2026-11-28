@@ -36,7 +36,7 @@ try {
     $resolved = [IO.Path]::GetFullPath($fixture)
     if ([IO.Path]::GetDirectoryName($resolved) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or
         [IO.Path]::GetFileName($resolved) -notmatch '^crosshair-data-test-[0-9a-f]{32}$') { throw 'Unsafe fixture cleanup path.' }
-    foreach ($relative in @('profile/link','profile/old/staging','profile/old/linked','profile/local/Desktop/linked')) {
+    foreach ($relative in @('profile/link','profile/old/staging','profile/old/linked','profile/local/Desktop/updates','profile/local/Desktop/linked')) {
         $link = Join-Path $resolved $relative
         if ((Test-Path -LiteralPath $link) -and ((Get-Item -LiteralPath $link -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             [IO.Directory]::Delete($link)

@@ -11,6 +11,8 @@ void erase_tree(fs::path const&);
 std::vector<winrt::handle> protect_install_path(fs::path const&);
 bool needs_reboot(UINT);
 std::wstring gamebar_install_error(HRESULT);
+std::array<winrt::handle, 2> lock_update_cache(fs::path const&);
+void erase_caches(fs::path const&);
 
 void require(bool value, char const* message) {
     if (!value) throw std::runtime_error(message);
@@ -65,6 +67,26 @@ int wmain(int count, wchar_t** argv) {
         try { migrate_data(source, target); } catch (...) { conflict = true; }
         require(conflict && fs::file_size(target / L"state.json") == 12 && fs::file_size(source / L"state.json") == 5,
                 "a retry overwrote conflicting settings");
+
+        fs::rename(root / L"link", target / L"updates");
+        require(!lock_update_cache(target)[0] && !fs::exists(external.parent_path() / L"update.lock"),
+                "uninstall followed a linked update folder");
+        fs::rename(target / L"updates", root / L"link");
+        fs::create_directories(target / L"updates" / L"job");
+        std::ofstream(target / L"updates" / L"job" / L"setup.exe") << "cached";
+        std::ofstream(target / L"updates" / L"current.json") << "stale journal";
+        auto coordinator = lock_update_cache(target);
+        bool updating{};
+        try { lock_update_cache(target); } catch (...) { updating = true; }
+        require(updating, "uninstaller admitted a concurrent update coordinator");
+        coordinator = {};
+        fs::create_directory(target / L"staging");
+        std::ofstream(target / L"staging" / L"import") << "scratch";
+        fs::create_hard_link(external, target / L"staging" / L"linked-file");
+        erase_caches(target);
+        require(fs::exists(target / L"assets" / L"image") && fs::file_size(target / L"state.json") == 12 &&
+                fs::file_size(external) == 8 && !fs::exists(target / L"staging") && !fs::exists(target / L"updates"),
+                "default uninstall failed to separate saved data from transient files");
 
         fs::rename(root / L"link", source / L"linked");
         bool followed{};

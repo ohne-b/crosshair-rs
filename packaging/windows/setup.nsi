@@ -100,6 +100,18 @@ SectionEnd
 Function un.onInit
     SetRegView 64
     StrCpy $RemoveData 0
+    ReadRegStr $0 HKLM "${ARP_KEY}" "ProductCode"
+    ${If} $0 == ""
+        ReadRegStr $0 HKCU "Software\ohne-b\${CHANNEL}\Uninstall" "InstallLocation"
+        ${If} $0 != ""
+            ClearErrors
+            ReadRegDWORD $0 HKCU "Software\ohne-b\${CHANNEL}\Uninstall" "RemoveData"
+            ${IfNot} ${Errors}
+            ${AndIf} $0 == 1
+                StrCpy $RemoveData 1
+            ${EndIf}
+        ${EndIf}
+    ${EndIf}
     IfSilent 0 +2
     StrCpy $Quiet "--silent"
     ${GetParameters} $0
