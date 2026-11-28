@@ -124,13 +124,20 @@ impl Store {
             "Settings exceed the storage limit"
         );
         let destination = self.root.join("state.json");
-        if destination.try_exists()? {
+        let backup = self.root.join("state.backup.json");
+        let previous = if destination.try_exists()? {
             let original = read_bounded(open_read(&destination)?, MAX_CONFIG_BYTES as u64)?;
             let old =
                 decode_state(&original).context("Current settings need recovery before saving")?;
             self.verify_assets(&old, false)?;
-            atomic_write(&self.root.join("state.backup.json"), |writer| {
-                writer.write_all(&original)?;
+            Some(original)
+        } else {
+            None
+        };
+        // Even the first save must leave a recoverable snapshot if publishing state.json fails.
+        if previous.is_some() || !backup.try_exists()? {
+            atomic_write(&backup, |writer| {
+                writer.write_all(previous.as_deref().unwrap_or(&bytes))?;
                 Ok(())
             })?;
         }

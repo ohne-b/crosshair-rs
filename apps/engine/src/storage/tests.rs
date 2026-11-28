@@ -236,6 +236,25 @@ fn png_and_svg_export_the_base_pose_with_animation_definitions_present() -> Resu
 }
 
 #[test]
+fn first_save_leaves_a_recoverable_backup_when_the_primary_is_missing() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let state = AppState {
+        base_visible: false,
+        ..AppState::default()
+    };
+    let store = Store::open(directory.path())?;
+    store.save(&state)?;
+    drop(store);
+    // This is the on-disk state after publishing the backup but before publishing the primary.
+    fs::remove_file(directory.path().join("state.json"))?;
+    let store = Store::open(directory.path())?;
+    assert!(store.load().is_err());
+    assert_eq!(store.recover_backup()?, state);
+    assert_eq!(store.load()?, state);
+    Ok(())
+}
+
+#[test]
 fn existing_assets_or_backup_prevent_missing_settings_defaults() -> Result<()> {
     for evidence in ["asset", "backup", "marker"] {
         let directory = tempfile::tempdir()?;
