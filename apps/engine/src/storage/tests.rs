@@ -488,19 +488,24 @@ fn backup_recovery_preserves_corruption_and_gc_respects_backup_and_history() -> 
     store.save(&state)?;
     assert_eq!(store.collect_assets(&state, &BTreeSet::new())?, 0);
     store.save(&state)?;
+    assert_eq!(store.collect_assets(&state, &BTreeSet::new())?, 0);
+    let previous = state.clone();
+    state.base_visible = !state.base_visible;
+    state.revision += 1;
+    store.save(&state)?;
     assert_eq!(store.collect_assets(&state, &BTreeSet::from([image]))?, 0);
     assert_eq!(store.collect_assets(&state, &BTreeSet::new())?, 1);
     fs::write(directory.path().join("state.json"), b"{broken")?;
     assert!(store.save(&state).is_err());
-    assert_eq!(store.recover_backup()?, state);
-    assert_eq!(store.load()?, state);
+    assert_eq!(store.recover_backup()?, previous);
+    assert_eq!(store.load()?, previous);
     assert!(
         fs::read_dir(directory.path())?.any(|entry| entry.is_ok_and(|entry| entry
             .file_name()
             .to_string_lossy()
             .starts_with("state-recovery-")))
     );
-    assert!(store.collect_assets(&state, &BTreeSet::new()).is_err());
+    assert!(store.collect_assets(&previous, &BTreeSet::new()).is_err());
     Ok(())
 }
 
