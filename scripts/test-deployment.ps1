@@ -54,11 +54,15 @@ function Invoke-EngineCommand([string]$Json) {
 }
 function Wait-For([scriptblock]$Condition, [string]$ErrorText) {
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $lastError = ''
     do {
-        if (& $Condition) { return }
-        Start-Sleep -Milliseconds 100
+        try {
+            $value = & $Condition
+            if ($value) { return $value }
+        } catch { $lastError = $_.Exception.Message }
+        Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw $ErrorText
+    throw "$ErrorText $lastError".TrimEnd()
 }
 function Uninstall-Desktop([bool]$RemoveData) {
     # Execute a copy just as NSIS does for Installed Apps. _?= lets the test wait for the actual uninstaller.
@@ -252,12 +256,12 @@ try {
 
     $window = Start-Process -FilePath $editor -ArgumentList ('--ipc-scope ' + $scope + ' --test-data-dir "' + $testData + '" --no-input') -PassThru
     try {
-        Wait-For { $window.Refresh(); !$window.HasExited -and $window.MainWindowHandle -ne 0 } 'The installed editor did not open.'
-        $summary = Invoke-EngineCommand '{"type":"subscribe"}'
-        if (!$summary.status.widget.installed) { throw 'The installed desktop engine did not discover its optional widget.' }
+        $null = Wait-For { $window.Refresh(); !$window.HasExited -and $window.MainWindowHandle -ne 0 } 'The installed editor did not open.'
+        # The editor owns the live subscription. This command reads the same status once.
+        $startup = Wait-For { Invoke-EngineCommand '{"type":"read_startup"}' } 'The installed engine did not answer.'
+        if (!$startup.status.widget.installed) { throw 'The installed desktop engine did not discover its optional widget.' }
         Invoke-Program $setup '/S /UPDATE' $false
         if ($window.HasExited) { throw 'Setup closed a running editor.' }
-        $startup = Invoke-EngineCommand '{"type":"read_startup"}'
         if ($startup.status.startup_enabled -isnot [bool]) { throw 'The native startup state could not be queried.' }
         $enabled = $startup.status.startup_enabled
         $toggle = if ($enabled) { 'false' } else { 'true' }
@@ -268,6 +272,18 @@ try {
         if ((Invoke-EngineCommand '{"type":"read_startup"}').status.startup_enabled -ne $enabled) { throw 'Failed persistence left Windows startup in the wrong state.' }
         $null = Invoke-EngineCommand '{"type":"quit","discard_unsaved":false}'
         if (!$window.WaitForExit(15000)) { throw 'Quit did not stop the editor.' }
+        $null = Wait-For { !(Get-Process -Name 'crosshair-engine' -ErrorAction SilentlyContinue | Where-Object Path -eq $engine) } 'Quit did not stop the engine.'
+    } catch {
+        # Stop only the pair in this disposable installation so it releases the fixture's files.
+        Write-Warning "Installed app check failed: $_"
+        foreach ($process in (Get-Process -Name 'crosshair-editor','crosshair-engine' -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -in @($editor, $engine) })) {
+            try {
+                Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue
+                $null = $process.WaitForExit(10000)
+            } finally { $process.Dispose() }
+        }
+        throw
     } finally { $window.Dispose() }
 
     $unowned = Join-Path $install 'keep-my-file.txt'
