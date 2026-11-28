@@ -106,12 +106,12 @@ changes skip automatic application validation. The separate
 [Website validation workflow](../.github/workflows/website-validation.yml) checks
 and builds website changes; Markdown-only changes skip it too. Mixed application
 and website changes run both workflows. Manual validation remains available.
-Packaging produces a branded desktop setup EXE and a separate Game Bar setup
-EXE. A hash-pinned WiX compiler authors the embedded Windows Installer database
-for desktop files, registry entries and rollback. The Game Bar add-on includes
-its MSIX and the pinned Microsoft x64 VCLibs dependency. Both setup wizards use
-the hash-pinned NSIS toolchain. Packaging does not install either component.
-`test-deployment.ps1` exercises both on a disposable GitHub-hosted Windows
+Packaging produces one branded desktop setup EXE. A hash-pinned WiX compiler
+authors the embedded Windows Installer database for desktop files, registry
+entries and rollback. The bundled Game Bar installer includes its MSIX and the
+pinned Microsoft x64 VCLibs dependency. The setup wizards use the hash-pinned
+NSIS toolchain. Packaging does not install either component.
+`test-deployment.ps1` exercises them on a disposable GitHub-hosted Windows
 runner. PR artifacts use separate Preview identities and have updates disabled.
 `-Offline` uses previously verified cached dependencies. Choose a fresh package
 output directory. Packaging remaps local source/cache paths and checks the
@@ -174,8 +174,8 @@ The manual workflows implement these boundaries:
    Publication needs separate explicit authorization and a manual workflow from
    validated canonical main. Require successful validation on the exact commit.
 4. Create a draft release titled `crosshair-rs vVERSION`. Attach the validated
-   desktop and optional Game Bar setup executables, `latest.json` with their
-   component-specific signatures, and SHA-256 checksums. Verify
+   setup EXE, `latest.json` with its version-bound signature, and SHA-256
+   checksums. Verify
    downloaded assets and clean-install/upgrade behavior before publication.
    Never promote PR artifacts or silently rebuild a different revision.
 5. Generate exactly one `Changelog:` comparison link and one issue-report link
@@ -220,30 +220,27 @@ unsigned-package namespace and must remain stable between releases.
 After release acceptance and explicit publication authorization, run **Publish
 release** from main with only the version. It selects the latest Validation run
 for exact current main and rejects old, failed, cancelled, superseded, expired,
-dirty or PR artifacts. Publication signs the exact validated desktop and optional
-Game Bar installers, binding their roles and versions in `latest.json`, then
+dirty or PR artifacts. Publication signs the exact validated desktop setup,
+binding its role and version in `latest.json`, then
 creates a draft release. It downloads that draft and verifies the files before
 publishing. Only stable releases advance Latest. Failed verification leaves
 the draft available for investigation. Never overwrite an existing release.
 
-The four public assets are `crosshair-rs-VERSION-windows-x64-setup.exe`,
-`crosshair-rs-VERSION-windows-x64-gamebar.exe`, `latest.json` and `SHA256SUMS`.
-The desktop installer contains the editor and engine. Game Bar users can fetch
-the matching optional installer from Settings. Only that installer contains
-the widget MSIX and Microsoft VCLibs. Both executables support `/S /VERIFYONLY`
-for noninstalling acceptance checks. The widget setup also supports `/S /EXTRACT`
-in an empty directory. Publication verifies its extracted package against the
-original Validation hash, x64 identity, publisher and Windows version mapping.
+The three public assets are `crosshair-rs-VERSION-windows-x64-setup.exe`,
+`latest.json` and `SHA256SUMS`. Run setup with `/S /VERIFYONLY` for a
+noninstalling integrity check. Publication uses `/S /EXPORTGAMEBAR` to extract
+the bundled component and verifies its widget MSIX against the original
+Validation hash, x64 identity, publisher and Windows version mapping.
 
 Before publication, complete clean-machine installation, authenticated N-to-N+1
 in-app upgrade, cancellation, interrupted update recovery and restart checks.
 For the transition from the original combined MSIX, also test the one-time
 manual desktop installation and preservation of real-format synthetic user data.
-The old updater cannot consume the new two-component manifest. Check native
+The old updater cannot consume the native installer manifest. Check native
 in-app upgrades between two desktop installer candidates. Local development
 uses separate Preview registration and storage and cannot consume release
 downloads. Windows Authenticode and Minisign update authentication are separate.
-The project signs both component executables with Minisign and
+The project signs the bundled setup EXE with Minisign and
 does not use a Windows code-signing certificate.
 
 ## Website

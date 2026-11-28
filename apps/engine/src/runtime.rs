@@ -68,7 +68,6 @@ enum Event {
     Work(work::Completed),
     Render(render::Completed),
     Installed(Result<()>),
-    WidgetInstalled(Result<()>),
     Tray(tray::Action),
 }
 
@@ -188,7 +187,7 @@ pub fn run(options: Options) -> Result<()> {
         .map_or_else(default_data_directory, Ok)?;
     let widget_channel =
         crosshair_platform::desktop::current_installation()?.map(|app| app.channel);
-    let registration = widget_channel.map(widget::installed).transpose();
+    let registration = widget::installed(widget_channel);
     let recovery = updates::recover(&root)?;
     let store = Store::open(&root)?;
     let root = store.root().to_path_buf();
@@ -198,7 +197,8 @@ pub fn run(options: Options) -> Result<()> {
     }
     if !app.status.recovery_required {
         if app.state.settings.output_mode == OutputMode::GameBar
-            && matches!(&registration, Ok(Some((_, None))))
+            && widget_channel.is_some()
+            && matches!(&registration, Ok(None))
         {
             app.state.settings.output_mode = OutputMode::Desktop;
             app.state.revision = app
@@ -520,24 +520,26 @@ impl Runtime {
         changed
     }
 
-    fn connect_widget(
-        &mut self,
-        registration: Option<(WidgetSupport, Option<widget::Package>)>,
-    ) -> Result<()> {
-        let Some((support, package)) = registration else {
-            return Ok(());
-        };
-        self.app.status.widget_support = support;
+    fn ensure_widget(&mut self) -> Result<()> {
+        if self.widget.is_none() {
+            self.connect_widget(widget::installed(self.widget_channel)?)?;
+            ensure!(self.widget.is_some(), "{}", self.widget_unavailable());
+            self.app.changed(None, false);
+        }
+        Ok(())
+    }
+
+    fn connect_widget(&mut self, package: Option<widget::Package>) -> Result<()> {
         let Some(package) = package else {
             return Ok(());
         };
         let identity = Identity::current()?;
         let session = identity.session;
         let wake = self.wake.clone();
-        self.app.status.widget.installed = true;
         self.widget = Some(Widget::start(identity, package, move |status| {
             wake.complete(Event::Widget(status))
         })?);
+        self.app.status.widget.installed = true;
         if self.app.status.render_error == self.widget_start_error {
             self.app.status.render_error = None;
         }
@@ -566,7 +568,7 @@ impl Runtime {
     fn widget_unavailable(&self) -> &str {
         self.widget_start_error
             .as_deref()
-            .unwrap_or("Install Game Bar support to use the widget")
+            .unwrap_or(WidgetStatus::SETUP_REQUIRED)
     }
 
     fn event(&mut self, event: Event) {
@@ -604,26 +606,6 @@ impl Runtime {
                     }
                 }
                 self.refresh();
-                self.app.changed(None, false);
-            }
-            Event::WidgetInstalled(result) => {
-                let support = self.widget_channel.map(widget::installed).transpose();
-                let connected = support.and_then(|registration| self.connect_widget(registration));
-                if let Err(error) = result.and(connected).and_then(|_| {
-                    ensure!(
-                        self.widget.is_some(),
-                        "Windows did not register the matching Game Bar widget"
-                    );
-                    Ok(())
-                }) {
-                    if self.app.status.widget_support == WidgetSupport::Installing
-                        || self.widget.is_none()
-                            && self.app.status.widget_support == WidgetSupport::Installed
-                    {
-                        self.app.status.widget_support = WidgetSupport::Available;
-                    }
-                    self.widget_error(error);
-                }
                 self.app.changed(None, false);
             }
             Event::Installed(result) => match result {

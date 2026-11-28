@@ -120,10 +120,6 @@ impl App {
                 self.hwnd()?,
                 "https://github.com/ohne-b/crosshair-rs/blob/main/LICENSE.md",
             )?,
-            "get-installer" => dialogs::open_url(
-                self.hwnd()?,
-                "https://github.com/ohne-b/crosshair-rs/releases",
-            )?,
             "release-notes" => {
                 let url = self
                     .status
@@ -731,7 +727,6 @@ impl App {
                 }
                 self.profile_edit(profile)?;
             }
-            "install-gamebar" => self.send("gamebar", Command::InstallGameBar)?,
             "open-gamebar" => self.send("gamebar", Command::OpenGameBar)?,
             "open-data" => self.send("open-data", Command::OpenDataDirectory)?,
             "reset-settings" => {

@@ -20,7 +20,7 @@ its interactions are illustrative, not an implementation of the application.
 | Crosshair rendering | Shared Rust renderer: tiny-skia, Windows DirectWrite text outlines, bounded image/SVG decoding. |
 | Communication | Local authenticated named pipes; versioned JSON control and bounded binary widget frames. |
 | Storage | Engine-owned versioned JSON and managed local image assets. |
-| Installation | Native Windows setup installs the editor and engine in a user-selected directory. Game Bar support is a separate, optional download. |
+| Installation | Native Windows setup installs the editor and engine in a user-selected directory. The same installer includes optional Game Bar support. |
 | Updates | Settings downloads the desktop installer and verifies its version-bound project signature before updating. |
 | Input | Global keyboard, mouse and controller shortcuts, Aim actions, Hold to hide, and Fire, Movement and Reload animation triggers. |
 | Appearance | Orange placeholder logo, Tabler outline icons, Manrope interface font. |
@@ -808,9 +808,9 @@ peer identity. Names include user/session but are not the security boundary.
 The first listener reserves its name. Desktop peers verify their executable names,
 shared install directory, user and logon session. Source builds, installed releases
 and installed previews have separate instance names.
-Handshake verifies build/protocol before accepting commands. Control protocol v11
+Handshake verifies build/protocol before accepting commands. Control protocol v12
 includes an on-demand startup-state read, both input assignments in atomic
-SetBindings commands, source-specific capture tokens, optional Game Bar installation and independently ordered engine status.
+SetBindings commands, source-specific capture tokens and independently ordered engine status.
 Connection epochs are checked when queued events reach the editor, so a retired connection cannot change
 the current UI. Both executables must be rebuilt together.
 
@@ -959,18 +959,12 @@ asset using the API's latest-release endpoint. Changing the preference requires
 idle update work and clears the previous offer after settings commit; checking
 is blocked during that transaction. Never offer a downgrade.
 
-Schema 2 lists two Windows x64 executables under `platforms`. Each entry contains
-an exact GitHub release asset URL and a base64-encoded Minisign signature.
-
-| Platform | Filename suffix | Authenticated trusted comment |
-| --- | --- | --- |
-| `windows-x86_64-nsis` | `-windows-x64-setup.exe` | `desktop:VERSION` |
-| `windows-x86_64-gamebar` | `-windows-x64-gamebar.exe` | `gamebar:VERSION` |
-
-Both filenames start with `crosshair-rs-VERSION`. The engine checks the schema,
-SemVer, release notes link, publication date, exact URLs and component-specific
-signature comments. A valid signature for another role or version cannot
-authorize execution. Only official GitHub asset redirect hosts are accepted.
+Schema 2 identifies the Windows x64 installer under
+`platforms.windows-x86_64-nsis`. The engine checks the SemVer, release notes
+link, publication date and exact GitHub release asset URL for
+`crosshair-rs-VERSION-windows-x64-setup.exe`. The entry carries a base64-encoded
+Minisign signature. Its trusted comment must match `desktop:VERSION`.
+Only official GitHub asset redirect hosts are accepted.
 Metadata is capped at 64 KiB. Downloads stream to private staging with a
 ten-minute deadline and a 512 MiB limit enforced against bytes received.
 The release public key is compiled into the engine. Key rotation requires a
@@ -1006,33 +1000,30 @@ The updater in those older binaries understands only the original manifest.
    the journal while registration points to a newer build than the running
    engine. No update is installed from an unattended check.
 
-Game Bar support is a separate, per-user Windows package. Its optional installer
-contains the widget and the Microsoft-signed x64 VCLibs framework. When a user
-chooses to install the component, fetch the manifest for the running desktop
-version, authenticate the widget installer and hold it locked through execution.
-An unconfigured build cannot fetch release components. The widget setup checks
-both embedded hashes and requires the matching desktop version and channel. Its
-native helper requests administrator approval for the
-same Windows user and calls `PackageManager.AddPackageByUriAsync` with
-`AllowUnsigned`. A healthy x64 VCLibs runtime meeting the minimum version can
-serve multiple applications. The installer supplies the bundled dependency only
-when needed. Game Bar downloads and desktop updates use separate staging areas.
+Game Bar support is a per-user Windows package included in desktop setup and
+selected by default. Its embedded installer checks the widget and framework
+hashes and requires the matching desktop version and channel. Its native helper
+requests administrator approval for the same Windows user and calls
+`PackageManager.AddPackageByUriAsync` with `AllowUnsigned`. A healthy x64
+VCLibs runtime meeting the minimum version can serve multiple applications.
+Setup supplies the bundled Microsoft-signed dependency when needed. Selecting
+Game Bar in the editor checks local registration.
 
 ### Packaging and publication
 
-`scripts/package-windows.ps1` produces both installers. The desktop payload
-contains the native editor and engine, licenses and brand assets. The optional
-payload has package name `OhneB.crosshair-rs.GameBar` (local builds append
+`scripts/package-windows.ps1` builds one public setup executable containing
+the native editor and engine, licenses, brand assets and Game Bar installer.
+The optional widget has package name `OhneB.crosshair-rs.GameBar` (local builds append
 `.Preview`), publisher `CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1`,
 application ID `Widget` and extension ID `CrosshairOverlay`. It requires Windows
 11 x64 and Microsoft.VCLibs.140.00 x64 14.0.33519.0 or later. Packaging checks
-the pinned framework hash, identity and Microsoft signature. Neither installer
-adds certificates or changes Developer Mode.
+the pinned framework hash, identity and Microsoft signature. Setup does not add
+certificates or change Developer Mode.
 
 The workspace owns the product version. For Windows package and executable
 metadata, prereleases map their fourth component to `N`, `20000+N` or `40000+N`
 for alpha, beta or rc respectively, with `0 <= N < 20000`. Stable releases use
-65535. The two installers, program icons, shortcuts and widget tile use the
+65535. Setup, program icons, shortcuts and the widget tile use the
 project artwork. The widget package resource index maps transparent target-size
 PNGs to Windows shell sizes.
 
@@ -1040,9 +1031,9 @@ Validation retains immutable `windows-SHA-RUN-ATTEMPT` artifacts for 14 days.
 PR artifacts use preview identities and lack production update trust. Manual
 publication selects the latest successful validation of exact canonical main
 and checks the validated commit, flags, version, public key and payload hashes.
-It signs both installers with separate authenticated comments without rebuilding.
-A draft release carries the two executables, `latest.json` and `SHA256SUMS`.
-The publisher downloads them, verifies their hashes and signatures and checks
+It signs the validated setup without rebuilding. A draft release carries the
+setup executable, `latest.json` and `SHA256SUMS`. The publisher downloads them,
+verifies the setup hash and signature and checks
 the extracted widget against its original validated MSIX hash and identity.
 Only stable releases advance Latest. Published tags and assets are immutable.
 

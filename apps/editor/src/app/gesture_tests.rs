@@ -679,34 +679,24 @@ fn action_picker_cancellation_and_late_profile_events_do_not_commit() -> Result<
 }
 
 #[test]
-fn optional_widget_install_requires_an_explicit_action() -> Result<()> {
-    use crosshair_core::protocol::WidgetSupport;
+fn missing_widget_points_to_setup_and_keeps_desktop_active() -> Result<()> {
     let ui = window();
     let mut app = app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
-    let store = ui.global::<Store>();
-    app.status.widget_support = WidgetSupport::Available;
     app.refresh_status();
     app.action("output-mode", "1")?;
-    assert!(
-        !commands()
-            .iter()
-            .any(|cmd| matches!(cmd, Command::InstallGameBar))
+    let store = ui.global::<Store>();
+    assert!(store.get_gamebar_setup());
+    assert!(!store.get_widget_installed());
+    assert_eq!(
+        store.get_widget_status(),
+        "Run crosshair-rs Setup and select Game Bar support"
     );
-    assert_eq!(store.get_widget_install_label(), "Install Game Bar support");
-    app.action("install-gamebar", "")?;
+    assert_eq!(store.get_output_mode(), 0);
     assert!(
-        commands()
-            .iter()
-            .any(|cmd| matches!(cmd, Command::InstallGameBar))
+        matches!(&commands()[..], [Command::SetSettings { settings, .. }] if settings.output_mode == OutputMode::GameBar)
     );
-    app.status.widget_support = WidgetSupport::Installing;
-    app.refresh_status();
-    assert!(store.get_widget_install_busy());
-    app.status.widget_support = WidgetSupport::NeedsUpdate;
-    app.refresh_status();
-    assert_eq!(store.get_widget_install_label(), "Update Game Bar support");
     ui.hide()?;
     Ok(())
 }

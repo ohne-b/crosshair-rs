@@ -13,7 +13,6 @@ use std::{
 
 use anyhow::{Result, ensure};
 use crosshair_core::protocol::WidgetStatus;
-use crosshair_core::protocol::WidgetSupport;
 use crosshair_platform::desktop::Channel;
 use crosshair_platform::{
     identity::{Identity, raw},
@@ -82,13 +81,15 @@ pub struct Package {
     directory: PathBuf,
 }
 
-pub fn installed(channel: Channel) -> Result<(WidgetSupport, Option<Package>)> {
+pub fn installed(channel: Option<Channel>) -> Result<Option<Package>> {
     use crate::updates::manifest::{mapped_version, release_version};
+    let Some(channel) = channel else {
+        return Ok(None);
+    };
     let expected = mapped_version(&release_version(env!("CARGO_PKG_VERSION"))?);
     let family = channel.widget_family();
     let packages = PackageManager::new()?
         .FindPackagesByUserSecurityIdPackageFamilyName(&HSTRING::new(), &family.into())?;
-    let mut state = WidgetSupport::Available;
     for package in packages {
         let id = package.Id()?;
         if package.IsResourcePackage()? || id.Architecture()? != ProcessorArchitecture::X64 {
@@ -100,23 +101,16 @@ pub fn installed(channel: Channel) -> Result<(WidgetSupport, Option<Package>)> {
             | u64::from(version.Build) << 16
             | u64::from(version.Revision);
         if version != expected || !package.Status()?.VerifyIsOK()? {
-            state = WidgetSupport::NeedsUpdate;
             continue;
         }
         let directory = PathBuf::from(package.InstalledPath()?.to_os_string()).canonicalize()?;
-        return Ok((
-            WidgetSupport::Installed,
-            Some(Package {
-                family,
-                name: id.FullName()?.to_string(),
-                directory,
-            }),
-        ));
+        return Ok(Some(Package {
+            family,
+            name: id.FullName()?.to_string(),
+            directory,
+        }));
     }
-    if channel == Channel::Preview {
-        state = WidgetSupport::ManualInstall;
-    }
-    Ok((state, None))
+    Ok(None)
 }
 
 impl Widget {

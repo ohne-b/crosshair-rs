@@ -350,20 +350,7 @@ impl App {
                 .unwrap_or(0) as i32,
         );
         let widget = &self.status.widget;
-        use crosshair_core::protocol::WidgetSupport;
         store.set_widget_installed(widget.installed);
-        store.set_widget_needs_desktop(self.status.widget_support == WidgetSupport::Unavailable);
-        store.set_widget_install_busy(self.status.widget_support == WidgetSupport::Installing);
-        store.set_widget_install_label(
-            match self.status.widget_support {
-                WidgetSupport::Unavailable => "Get desktop installer",
-                WidgetSupport::Available => "Install Game Bar support",
-                WidgetSupport::NeedsUpdate => "Update Game Bar support",
-                WidgetSupport::Installing => "Installing\u{2026}",
-                _ => "",
-            }
-            .into(),
-        );
         store.set_widget_open(widget.is_open());
         store.set_widget_pinned(widget.pinned);
         let hint = widget.setup_hint();
@@ -379,11 +366,6 @@ impl App {
                 "Pinned · connected"
             }
         });
-        let widget_status = match self.status.widget_support {
-            WidgetSupport::NeedsUpdate => "A matching Game Bar widget is required",
-            WidgetSupport::ManualInstall => "Run the Game Bar installer from this preview build",
-            _ => widget_status,
-        };
         store.set_widget_status(widget_status.into());
         store.set_update_phase(match self.status.update.phase {
             UpdatePhase::Idle => 0,

@@ -21,7 +21,8 @@ Keep backups private: they can contain names and imported images.
 
 There are no accounts, cloud sync or telemetry. Automatic update checks contact
 GitHub and can be disabled in Settings. You can also check manually. Downloads
-start only when requested. Opening external links uses your browser.
+start only when requested. Game Bar support installs from the files included
+in setup. Opening external links uses your browser.
 
 Discord Rich Presence is optional and on by default. Disable it in Settings >
 General > Show activity on Discord. When enabled, the engine

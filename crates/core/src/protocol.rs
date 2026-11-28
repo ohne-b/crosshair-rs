@@ -145,7 +145,6 @@ pub enum Command {
     ResetSettings,
     OpenDataDirectory,
     OpenGameBar,
-    InstallGameBar,
     CheckUpdate,
     DownloadUpdate,
     CancelUpdate,
@@ -306,8 +305,6 @@ pub struct EngineStatus {
     pub startup_enabled: Option<bool>,
     pub monitors: Vec<DisplayInfo>,
     pub widget: WidgetStatus,
-    #[serde(default)]
-    pub widget_support: WidgetSupport,
     pub unsaved: bool,
     pub recovery_required: bool,
     pub can_undo: bool,
@@ -327,18 +324,6 @@ pub struct DisplayInfo {
     pub primary: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WidgetSupport {
-    #[default]
-    Unavailable,
-    ManualInstall,
-    Available,
-    NeedsUpdate,
-    Installing,
-    Installed,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WidgetStatus {
@@ -354,6 +339,8 @@ pub struct WidgetStatus {
 }
 
 impl WidgetStatus {
+    pub const SETUP_REQUIRED: &'static str = "Run crosshair-rs Setup and select Game Bar support";
+
     pub fn is_open(&self) -> bool {
         self.window_open || self.connected
     }
@@ -361,7 +348,7 @@ impl WidgetStatus {
     /// Setup the user can finish before the engine prepares any pixels.
     pub fn setup_hint(&self) -> Option<&'static str> {
         if !self.installed {
-            Some("Install Game Bar support to use the widget")
+            Some(Self::SETUP_REQUIRED)
         } else if !self.is_open() {
             Some("Open the crosshair widget in Game Bar and pin it")
         } else if !self.connected {
@@ -456,7 +443,7 @@ mod tests {
         let mut widget = WidgetStatus::default();
         assert_eq!(
             widget.setup_hint(),
-            Some("Install Game Bar support to use the widget")
+            Some("Run crosshair-rs Setup and select Game Bar support")
         );
         widget.installed = true;
         assert_eq!(

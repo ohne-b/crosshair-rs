@@ -429,41 +429,11 @@ impl Runtime {
                     self.window.0,
                 )?));
             }
-            Command::InstallGameBar => {
-                ensure!(
-                    matches!(
-                        self.app.status.widget_support,
-                        WidgetSupport::Available | WidgetSupport::NeedsUpdate
-                    ),
-                    "Game Bar installation is unavailable"
-                );
-                let channel = self
-                    .widget_channel
-                    .context("Open the installed desktop app to use Game Bar")?;
-                self.connect_widget(Some(widget::installed(channel)?))?;
-                let wake = self.wake.clone();
-                self.app.status.widget_support =
-                    start_widget_download(self.app.status.widget_support, || {
-                        std::thread::Builder::new()
-                            .name("Game Bar installation".into())
-                            .spawn(move || {
-                                wake.complete(Event::WidgetInstalled(updates::install_gamebar()))
-                            })?;
-                        Ok(())
-                    })?;
-                self.app.changed(None, false);
-            }
             Command::OpenGameBar => {
                 let channel = self
                     .widget_channel
                     .context("Open the installed desktop app to use Game Bar")?;
-                if self.widget.is_none() {
-                    self.connect_widget(Some(widget::installed(channel)?))?;
-                    ensure!(
-                        self.widget.is_some(),
-                        "Install Game Bar support to use the widget"
-                    );
-                }
+                self.ensure_widget()?;
                 let family = channel.widget_family();
                 let target =
                     format!("ms-gamebar://launch/activate/{family}_Widget_CrosshairOverlay");
@@ -636,40 +606,5 @@ pub(super) fn service_error(error: anyhow::Error) -> ServiceError {
     ServiceError {
         code,
         message: format!("{error:#}"),
-    }
-}
-
-fn start_widget_download(
-    registered: WidgetSupport,
-    start: impl FnOnce() -> Result<()>,
-) -> Result<WidgetSupport> {
-    match registered {
-        WidgetSupport::Installed => Ok(registered),
-        WidgetSupport::Available | WidgetSupport::NeedsUpdate => {
-            start()?;
-            Ok(WidgetSupport::Installing)
-        }
-        _ => anyhow::bail!("Game Bar installation is unavailable"),
-    }
-}
-
-#[cfg(test)]
-mod widget_install_tests {
-    use super::*;
-
-    #[test]
-    fn a_matching_widget_added_while_settings_was_open_skips_the_download() {
-        assert_eq!(
-            start_widget_download(WidgetSupport::Installed, || panic!("unnecessary download"))
-                .unwrap(),
-            WidgetSupport::Installed
-        );
-        for support in [WidgetSupport::Available, WidgetSupport::NeedsUpdate] {
-            assert!(start_widget_download(support, || anyhow::bail!("download failed")).is_err());
-            assert_eq!(
-                start_widget_download(support, || Ok(())).unwrap(),
-                WidgetSupport::Installing
-            );
-        }
     }
 }
