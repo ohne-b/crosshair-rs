@@ -58,6 +58,7 @@ int wmain(int count, wchar_t** argv) {
         try { migrate_data(source, target); } catch (...) { busy = true; }
         require(busy, "migration did not exclude an active writer");
         data_lock.close();
+        migrate_data(source, root / L"local" / L"acl-test");
         migrate_data(source, target);
         std::ofstream(target / L"state.json") << "new settings";
         bool conflict{};

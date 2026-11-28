@@ -11,6 +11,13 @@ try {
     & cl.exe /nologo /std:c++20 /EHsc /MT /O2 /W4 /WX /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE $source /Fe:desktop-tests.exe /link /SUBSYSTEM:CONSOLE (Join-Path $stage 'desktop.obj') windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
     if ($LASTEXITCODE) { throw 'Native desktop tests could not be built.' }
     $root = Join-Path $fixture 'profile'
+    $legacySid = 'S-1-5-32-546'  # Guests
+    $desktopSid = 'S-1-5-32-559' # Performance Log Users
+    foreach ($entry in @{old=$legacySid;local=$desktopSid}.GetEnumerator()) {
+        $folder = New-Item -ItemType Directory -Path (Join-Path $root $entry.Key) -Force
+        & icacls.exe $folder.FullName /grant ("*" + $entry.Value + ":(OI)(CI)(RX)") | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not prepare the inheritance fixture.' }
+    }
     $external = New-Item -ItemType Directory -Path (Join-Path $root 'outside') -Force
     $public = New-Item -ItemType Directory -Path (Join-Path $root 'public')
     & icacls.exe $public.FullName /grant '*S-1-5-11:(M)' | Out-Null
@@ -18,6 +25,12 @@ try {
     New-Item -ItemType Junction -Path (Join-Path $root 'link') -Target $external.FullName | Out-Null
     & ./desktop-tests.exe $root $env:ProgramFiles
     if ($LASTEXITCODE) { throw 'Native desktop data checks failed.' }
+    foreach ($relative in @('local/acl-test','local/acl-test/assets','local/acl-test/assets/image','local/acl-test/state.json')) {
+        $acl = Get-Acl -LiteralPath (Join-Path $root $relative)
+        $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+        if ($acl.AreAccessRulesProtected -or !($rules | Where-Object { $_.IsInherited -and $_.IdentityReference.Value -eq $desktopSid }) -or
+            ($rules | Where-Object { $_.IdentityReference.Value -eq $legacySid })) { throw "Migrated item has the wrong access rules: $relative" }
+    }
 } finally {
     Pop-Location
     $resolved = [IO.Path]::GetFullPath($fixture)

@@ -195,7 +195,12 @@ handle migrate_data(fs::path const& source, fs::path const& target) {
         }
     }
     auto destination = exists ? target : stage;
-    if (!exists) check_bool(CreateDirectoryW(stage.c_str(), nullptr));
+    if (!exists) {
+        // NTFS preserves permissions on rename. Start with a fresh desktop directory
+        // so every copied child inherits this user's desktop ACL, not the package ACL.
+        check_bool(CreateDirectoryW(target.c_str(), nullptr));
+        check_bool(MoveFileExW(target.c_str(), stage.c_str(), MOVEFILE_WRITE_THROUGH));
+    }
     try {
         auto output = open_file(destination, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
         auto active = exists ? lock_store(destination) : handle{};
