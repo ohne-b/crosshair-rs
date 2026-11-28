@@ -23,9 +23,6 @@ pub(super) fn release() -> Manifest {
         platforms: Platforms { windows: Artifact {
             url: "https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe".into(),
             signature: SIGNATURE.into(),
-        }, gamebar: Artifact {
-            url: "https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-gamebar.exe".into(),
-            signature: WIDGET_SIGNATURE.into(),
         } },
     }
 }
@@ -52,23 +49,21 @@ fn streamed_signature_authenticates_bytes_and_version_comment() {
     let mut forged = release.clone();
     forged.version = "2.0.0".into();
     forged.notes = forged.notes.replace("1.2.3", "2.0.0");
-    for artifact in [&mut forged.platforms.windows, &mut forged.platforms.gamebar] {
-        artifact.url = artifact.url.replace("1.2.3", "2.0.0");
-        let signature = String::from_utf8(STANDARD.decode(&artifact.signature).unwrap())
-            .unwrap()
-            .replace(":1.2.3", ":2.0.0");
-        artifact.signature = STANDARD.encode(&signature);
-    }
+    let artifact = &mut forged.platforms.windows;
+    artifact.url = artifact.url.replace("1.2.3", "2.0.0");
+    let signature = String::from_utf8(STANDARD.decode(&artifact.signature).unwrap())
+        .unwrap()
+        .replace(":1.2.3", ":2.0.0");
+    artifact.signature = STANDARD.encode(signature);
     assert!(forged.validate().is_ok()); // Syntactic metadata is still untrusted.
     assert!(manifest::verify_setup(&mut &DATA[..], &forged, &key, || Ok(())).is_err());
 }
 
 #[test]
-fn desktop_and_widget_require_the_signature_for_the_requested_component() {
+fn a_signature_for_another_component_cannot_authorize_setup() {
     let key = PublicKey::from_base64(KEY).unwrap();
     let mut candidate = release();
     assert!(manifest::verify_setup(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
-    assert!(manifest::verify_gamebar(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
     candidate.platforms.windows.signature = WIDGET_SIGNATURE.into();
     assert!(candidate.validate().is_err());
     let decoded = String::from_utf8(STANDARD.decode(WIDGET_SIGNATURE).unwrap()).unwrap();
@@ -76,7 +71,6 @@ fn desktop_and_widget_require_the_signature_for_the_requested_component() {
         STANDARD.encode(decoded.replace("gamebar:", "desktop:"));
     assert!(candidate.validate().is_ok());
     assert!(manifest::verify_setup(&mut &DATA[..], &candidate, &key, || Ok(())).is_err());
-    assert!(manifest::verify_gamebar(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
 }
 
 #[test]

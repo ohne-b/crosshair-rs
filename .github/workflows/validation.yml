@@ -68,7 +68,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Rust lints failed.' }
           cargo test --locked --workspace
           if ($LASTEXITCODE) { throw 'Rust tests failed.' }
-      - name: Build and test desktop setup and optional Game Bar support
+      - name: Build and test offline Windows setup
         run: |
           $configured = !!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -and !!$env:CROSSHAIR_PACKAGE_PUBLISHER
           if (!!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -ne !!$env:CROSSHAIR_PACKAGE_PUBLISHER) { throw 'Configure both public release variables, or neither.' }
@@ -80,7 +80,6 @@ jobs:
           name: windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             target/validated/*.unsigned.msix
-            target/validated/*-gamebar.exe
             target/validated/*-setup.exe
             target/validated/build.json
             target/validated/Microsoft.VCLibs.x64.14.00.appx

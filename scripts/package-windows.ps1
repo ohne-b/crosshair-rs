@@ -158,12 +158,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot determine package source state.' }
 $hash = (Get-FileHash -LiteralPath $packageFile -Algorithm SHA256).Hash.ToLowerInvariant()
 & (Join-Path $PSScriptRoot 'get-vclibs.ps1') -OutputDirectory $packageRoot -Offline:$Offline | Out-Host
 $setup = Join-Path $packageRoot "crosshair-rs-$productVersion-windows-x64-setup.exe"
-& (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $desktop -Output $setup -Version $productVersion -Preview:(!$ReleaseCandidate) -Offline:$Offline | Out-Host
-$gamebar = Join-Path $packageRoot "crosshair-rs-$productVersion-windows-x64-gamebar.exe"
+$gamebar = Join-Path $packageRoot 'gamebar-bootstrap.exe'
 & (Join-Path $PSScriptRoot 'build-gamebar-setup.ps1') -Package $packageFile -Framework (Join-Path $packageRoot 'Microsoft.VCLibs.x64.14.00.appx') -Output $gamebar -Version $productVersion -Offline:$Offline | Out-Host
+& (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $desktop -GameBarSetup $gamebar -Output $setup -Version $productVersion -Preview:(!$ReleaseCandidate) -Offline:$Offline | Out-Host
 Assert-PrivatePathsRemoved @($setup,$gamebar)
 $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-$build = [ordered]@{ schemaVersion=2; gamebar=[IO.Path]::GetFileName($gamebar); gamebarSha256=(Get-FileHash -LiteralPath $gamebar).Hash.ToLowerInvariant(); version=$productVersion; packageVersion=$msixVersion; commit=$commit; dirty=$dirty; platform='windows-x86_64-nsis'; package=[IO.Path]::GetFileName($packageFile); sha256=$hash; setup=[IO.Path]::GetFileName($setup); setupSha256=$setupHash; signed=$false; releaseCandidate=[bool]$ReleaseCandidate; configuration=$buildConfiguration }
+$build = [ordered]@{ schemaVersion=3; gamebarSha256=(Get-FileHash -LiteralPath $gamebar).Hash.ToLowerInvariant(); version=$productVersion; packageVersion=$msixVersion; commit=$commit; dirty=$dirty; platform='windows-x86_64-nsis'; package=[IO.Path]::GetFileName($packageFile); sha256=$hash; setup=[IO.Path]::GetFileName($setup); setupSha256=$setupHash; signed=$false; releaseCandidate=[bool]$ReleaseCandidate; configuration=$buildConfiguration }
 [IO.File]::WriteAllText((Join-Path $packageRoot 'build.json'), ($build | ConvertTo-Json -Depth 4) + "`n", [Text.UTF8Encoding]::new($false))
 Write-Output "Package: $packageFile"
 Write-Output "Stage: $stage"

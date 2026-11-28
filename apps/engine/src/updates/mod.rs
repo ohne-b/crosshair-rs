@@ -365,59 +365,6 @@ impl Updates {
     }
 }
 
-/// Fetch the optional component only after the user chooses Install in Settings.
-pub fn install_gamebar() -> Result<()> {
-    let key = manifest::public_key()?;
-    let installed = package::current()?;
-    let version = manifest::release_version(&installed.version)?;
-    let cancellation = http::Cancellation::default();
-    let mut bytes = Vec::new();
-    let url =
-        format!("https://github.com/ohne-b/crosshair-rs/releases/download/v{version}/latest.json");
-    http::download(
-        &url,
-        &mut bytes,
-        manifest::MAX_MANIFEST,
-        Duration::from_secs(20),
-        &cancellation,
-        |_, _| {},
-    )?;
-    let manifest = discovery::checked_manifest(&bytes, Some(&version), true)?;
-    let job = Id::new_v4();
-    let root = crate::storage::default_data_directory()?.join("gamebar-download");
-    helper::private_directory(&root)?;
-    helper::clean_orphans(&root)?;
-    let _lock = helper::lock(&root)?;
-    let directory = root.join(job.to_string());
-    std::fs::create_dir(&directory)?;
-    let path = directory.join("setup.exe");
-    let result = (|| {
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        http::download(
-            &manifest.platforms.gamebar.url,
-            &mut output,
-            manifest::MAX_PACKAGE,
-            Duration::from_secs(600),
-            &cancellation,
-            |_, _| {},
-        )?;
-        output.sync_all()?;
-        drop(output);
-        let mut file = package::locked_file(&path)?;
-        manifest::verify_gamebar(&mut file, &manifest, &key, || Ok(()))?;
-        ensure!(
-            run_setup(&path, &["/S"])? == SetupResult::Complete,
-            "Restart Windows to finish installing Game Bar support."
-        );
-        Ok(())
-    })();
-    helper::clean_job(&root, job);
-    result
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum SetupResult {
     Complete,
@@ -436,9 +383,9 @@ impl SetupResult {
 }
 
 // The caller holds a verified file handle denying writes and deletion until exit.
-fn run_setup(setup: &Path, arguments: &[&str]) -> Result<SetupResult> {
+fn run_update_setup(setup: &Path) -> Result<SetupResult> {
     let status = Command::new(setup)
-        .args(arguments)
+        .args(["/S", "/UPDATE"])
         .current_dir(setup.parent().context("Missing installer directory")?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

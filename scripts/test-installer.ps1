@@ -42,6 +42,8 @@ try {
         $entry = $archive.CreateEntry('AppxManifest.xml')
         $writer = [IO.StreamWriter]::new($entry.Open())
         try { $writer.Write("<Package><Identity Name='OhneB.crosshair-rs.GameBar.Preview' Publisher='CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1' Version='0.1.0.1' ProcessorArchitecture='x64'/></Package>") } finally { $writer.Dispose() }
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry('AppxBlockMap.xml').Open())
+        try { $writer.Write('<BlockMap />') } finally { $writer.Dispose() }
     } finally { $archive.Dispose() }
     $fixture = Join-Path $directory 'fixture.exe'
     $buildWidgetSetup = Join-Path $PSScriptRoot 'build-gamebar-setup.ps1'
@@ -78,9 +80,12 @@ try {
     Run-Check $setup '/S /VERIFYONLY /DESKTOP=1 /STARTUP=1'
     Run-Check $setup '/S /VERIFYONLY /DESKTOP=invalid' $false
     Run-Check $setup '/S /VERIFYONLY /STARTUP=invalid' $false
+    Run-Check $setup '/S /VERIFYONLY /GAMEBAR=invalid' $false
     Run-Check $setup '/S /VERIFYONLY /EXTRACT' $false
     $widgetSetup = Join-Path $directory 'gamebar.exe'
-    Copy-Item -LiteralPath (Join-Path $ArtifactDirectory $build.gamebar) -Destination $widgetSetup
+    Run-Check $setup '/S /EXPORTGAMEBAR'
+    Run-Check $setup '/S /EXPORTGAMEBAR' $false
+    if ((Get-FileHash -LiteralPath $widgetSetup).Hash -ne $build.gamebarSha256) { throw 'Embedded Game Bar setup differs from Validation.' }
     Assert-ShellIcon $setup
     Assert-ShellIcon $widgetSetup
     $desktopBuild = @(Get-ChildItem -LiteralPath $ArtifactDirectory -Directory -Filter 'desktop-build-*')

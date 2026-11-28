@@ -30,8 +30,6 @@ pub struct Manifest {
 pub struct Platforms {
     #[serde(rename = "windows-x86_64-nsis")]
     pub windows: Artifact,
-    #[serde(rename = "windows-x86_64-gamebar")]
-    pub gamebar: Artifact,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -67,28 +65,24 @@ impl Manifest {
             "Unexpected release notes link"
         );
         ensure!(valid_date(&self.pub_date), "Invalid release date");
-        for (artifact, file, role) in [
-            (self.artifact(), "setup", "desktop"),
-            (&self.platforms.gamebar, "gamebar", "gamebar"),
-        ] {
-            ensure!(
-                artifact.url
-                    == format!(
-                        "{RELEASES}download/v{0}/crosshair-rs-{0}-windows-x64-{file}.exe",
-                        self.version
-                    ),
-                "Unexpected {role} asset URL"
-            );
-            ensure!(
-                artifact.signature.len() <= 4096,
-                "Signature exceeds its limit"
-            );
-            ensure!(
-                signature(&artifact.signature)?.trusted_comment()
-                    == format!("{role}:{}", self.version),
-                "Signature does not authenticate this component and version"
-            );
-        }
+        let artifact = self.artifact();
+        ensure!(
+            artifact.url
+                == format!(
+                    "{RELEASES}download/v{0}/crosshair-rs-{0}-windows-x64-setup.exe",
+                    self.version
+                ),
+            "Unexpected desktop installer URL"
+        );
+        ensure!(
+            artifact.signature.len() <= 4096,
+            "Signature exceeds its limit"
+        );
+        ensure!(
+            signature(&artifact.signature)?.trusted_comment()
+                == format!("desktop:{}", self.version),
+            "Signature does not authenticate this installer and version"
+        );
         Ok(version)
     }
 
@@ -189,34 +183,10 @@ pub fn verify_setup(
     reader: &mut impl Read,
     manifest: &Manifest,
     key: &PublicKey,
-    cancelled: impl FnMut() -> Result<()>,
-) -> Result<(u64, String)> {
-    manifest.validate()?;
-    verify_bytes(reader, &manifest.artifact().signature, key, cancelled)
-}
-
-pub fn verify_gamebar(
-    reader: &mut impl Read,
-    manifest: &Manifest,
-    key: &PublicKey,
-    cancelled: impl FnMut() -> Result<()>,
-) -> Result<(u64, String)> {
-    manifest.validate()?;
-    verify_bytes(
-        reader,
-        &manifest.platforms.gamebar.signature,
-        key,
-        cancelled,
-    )
-}
-
-fn verify_bytes(
-    reader: &mut impl Read,
-    encoded: &str,
-    key: &PublicKey,
     mut cancelled: impl FnMut() -> Result<()>,
 ) -> Result<(u64, String)> {
-    let signature = signature(encoded)?;
+    manifest.validate()?;
+    let signature = signature(&manifest.artifact().signature)?;
     // Release signatures must use Minisign's prehashed mode. This verifier
     // authenticates both the streamed bytes and the trusted version comment.
     let mut verifier = key
@@ -306,8 +276,7 @@ pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'sta
             .is_some_and(|(version, file)| {
                 release_version(version).is_ok()
                     && (file == "latest.json"
-                        || file == format!("crosshair-rs-{version}-windows-x64-setup.exe")
-                        || file == format!("crosshair-rs-{version}-windows-x64-gamebar.exe"))
+                        || file == format!("crosshair-rs-{version}-windows-x64-setup.exe"))
             });
         ensure!(
             initial == ENDPOINT || asset,

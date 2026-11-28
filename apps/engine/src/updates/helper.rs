@@ -421,9 +421,7 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
         wait_for_desktop_editor(&parent_identity)?;
         journal.phase = Phase::Deploying;
         write_journal(&root, &journal)?;
-        if super::run_setup(&job.join("setup.exe"), &["/S", "/UPDATE"])?
-            == super::SetupResult::RebootRequired
-        {
+        if super::run_update_setup(&job.join("setup.exe"))? == super::SetupResult::RebootRequired {
             journal.phase = Phase::RebootRequired;
             return Ok(());
         }
@@ -559,7 +557,9 @@ fn reconcile(journal: Journal, installed: Option<Installation>, running: &str) -
         .map(|app| manifest::release_version(&app.version))
         .transpose()?;
     let registered_target = registered.as_ref().is_some_and(|v| v >= &target);
-    let succeeded = registered_target && registered.as_ref() == Some(&running);
+    let desktop_updated = registered_target && registered.as_ref() == Some(&running);
+    let succeeded =
+        desktop_updated && matches!(journal.phase, Phase::Installed | Phase::RebootRequired);
     let awaiting_restart =
         matches!(journal.phase, Phase::RebootRequired) && registered_target && !succeeded;
     Ok(Recovery {
@@ -571,6 +571,13 @@ fn reconcile(journal: Journal, installed: Option<Installation>, running: &str) -
             None
         } else if awaiting_restart {
             Some("Restart Windows to finish updating crosshair-rs.".into())
+        } else if desktop_updated {
+            let error = journal
+                .error
+                .unwrap_or_else(|| "Setup was interrupted.".into());
+            Some(format!(
+                "{error} The desktop app was updated. Run the release installer again to finish setup."
+            ))
         } else {
             Some(journal.error.unwrap_or_else(|| "The update was interrupted. The installed version was preserved; retry from Settings.".into()))
         },
@@ -905,6 +912,27 @@ mod tests {
         assert!(restarted.succeeded && !restarted.awaiting_restart);
         let rolled_back = reconcile_version("1.2.2", "1.2.2");
         assert!(!rolled_back.succeeded && !rolled_back.awaiting_restart);
+    }
+
+    #[test]
+    fn a_desktop_version_change_cannot_hide_an_unfinished_component_install() {
+        for phase in [Phase::Deploying, Phase::Failed] {
+            let mut journal = journal();
+            journal.phase = phase;
+            let installed = Installation {
+                channel: Channel::Stable,
+                directory: journal.directory.clone(),
+                version: journal.manifest.version.clone(),
+            };
+            let result = reconcile(journal, Some(installed), "1.2.3").unwrap();
+            assert!(!result.succeeded && !result.awaiting_restart);
+            assert!(
+                result
+                    .error
+                    .unwrap()
+                    .contains("Run the release installer again")
+            );
+        }
     }
 
     #[test]

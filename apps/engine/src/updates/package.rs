@@ -11,7 +11,7 @@ use crosshair_platform::desktop::{self, Channel, Installation};
 pub fn current() -> Result<Installation> {
     let installed = desktop::current_installation()?
         .filter(|installation| installation.channel == Channel::Stable)
-        .context("Install the desktop release to use updates and Game Bar downloads")?;
+        .context("Install the desktop release to use updates")?;
     ensure!(
         installed.version == PRODUCT_VERSION,
         "The running and installed versions differ; reopen crosshair-rs"
