@@ -13,12 +13,17 @@ use std::{
 
 use anyhow::{Result, ensure};
 use crosshair_core::protocol::WidgetStatus;
+use crosshair_platform::desktop::Channel;
 use crosshair_platform::{
     identity::{Identity, raw},
     pipe::{Listener, Pipe, StopSignal},
 };
 use crosshair_renderer::Raster;
+use std::path::PathBuf;
 use windows::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
+use windows::{
+    Management::Deployment::PackageManager, System::ProcessorArchitecture, core::HSTRING,
+};
 
 enum LastHost {
     NeverConnected,
@@ -70,15 +75,50 @@ pub struct Widget {
     worker: Option<JoinHandle<()>>,
 }
 
+pub struct Package {
+    family: &'static str,
+    name: String,
+    directory: PathBuf,
+}
+
+pub fn installed(channel: Option<Channel>) -> Result<Option<Package>> {
+    use crate::updates::manifest::{mapped_version, release_version};
+    let Some(channel) = channel else {
+        return Ok(None);
+    };
+    let expected = mapped_version(&release_version(env!("CARGO_PKG_VERSION"))?);
+    let family = channel.widget_family();
+    let packages = PackageManager::new()?
+        .FindPackagesByUserSecurityIdPackageFamilyName(&HSTRING::new(), &family.into())?;
+    for package in packages {
+        let id = package.Id()?;
+        if package.IsResourcePackage()? || id.Architecture()? != ProcessorArchitecture::X64 {
+            continue;
+        }
+        let version = id.Version()?;
+        let version = u64::from(version.Major) << 48
+            | u64::from(version.Minor) << 32
+            | u64::from(version.Build) << 16
+            | u64::from(version.Revision);
+        if version != expected || !package.Status()?.VerifyIsOK()? {
+            continue;
+        }
+        let directory = PathBuf::from(package.InstalledPath()?.to_os_string()).canonicalize()?;
+        return Ok(Some(Package {
+            family,
+            name: id.FullName()?.to_string(),
+            directory,
+        }));
+    }
+    Ok(None)
+}
+
 impl Widget {
     pub fn start(
         identity: Identity,
+        package: Package,
         notify: impl Fn(Status) + Send + Sync + 'static,
     ) -> Result<Self> {
-        ensure!(
-            identity.package.is_some(),
-            "Game Bar requires the installed application"
-        );
         let shared = Arc::new(Shared {
             frame: Mutex::new(Frame {
                 generation: 1,
@@ -100,7 +140,12 @@ impl Widget {
         let worker = thread::Builder::new()
             .name("widget connection".into())
             .spawn(move || {
-                let mut listener = match Listener::bind_widget(identity.clone()) {
+                let mut listener = match Listener::bind_widget(
+                    identity.clone(),
+                    package.family,
+                    package.name,
+                    package.directory,
+                ) {
                     Ok(listener) => listener,
                     Err(error) => {
                         let _ = started.send(Err(error));

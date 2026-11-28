@@ -323,6 +323,7 @@ pub struct Listener {
     descriptor: SecurityDescriptor,
     pending: Pipe,
     allowed_clients: Vec<String>,
+    widget_package: Option<(String, std::path::PathBuf)>,
     stop: StopSignal,
 }
 
@@ -331,14 +332,21 @@ impl Listener {
         Self::new(name, identity, None)
     }
 
-    pub fn bind_widget(identity: Identity) -> Result<Self> {
-        let sid = widget::prepare_access(&identity)?;
+    pub fn bind_widget(
+        identity: Identity,
+        family: &str,
+        full_name: String,
+        directory: std::path::PathBuf,
+    ) -> Result<Self> {
+        let sid = widget::prepare_access(family)?;
         let session = identity.session;
         // The UWP client's LOCAL pipe resolves inside its AppContainer namespace.
         let name = format!(
             r"\\.\pipe\Sessions\{session}\AppContainerNamedObjects\{sid}\crosshair-rs.widget.v1.{session}"
         );
-        Self::new(&name, identity, Some(&sid))
+        let mut listener = Self::new(&name, identity, Some(&sid))?;
+        listener.widget_package = Some((full_name, directory));
+        Ok(listener)
     }
 
     fn new(name: &str, identity: Identity, widget_sid: Option<&str>) -> Result<Self> {
@@ -355,6 +363,7 @@ impl Listener {
             descriptor,
             pending,
             allowed_clients,
+            widget_package: None,
             stop: StopSignal::new()?,
         })
     }
@@ -388,7 +397,12 @@ impl Listener {
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>();
-        self.identity.verify_peer(&peer, &allowed)?;
+        if let Some((package, directory)) = &self.widget_package {
+            self.identity
+                .verify_peer_at(&peer, &allowed, Some(package), Some(directory))?;
+        } else {
+            self.identity.verify_peer(&peer, &allowed)?;
+        }
         Ok(pipe)
     }
 }

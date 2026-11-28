@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="$(var.ProductName)" Manufacturer="ohne-b" Language="1033"
+           Version="$(var.MsiVersion)" UpgradeCode="$(var.UpgradeCode)">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is installed."/>
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1"/>
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown"/>
+    <Property Id="REBOOT" Value="ReallySuppress"/>
+    <Property Id="INSTALLFOLDER" Secure="yes"/>
+    <!-- MSI compares only three product version fields. Include prerelease order too. -->
+    <Property Id="EXISTINGORDER">
+      <RegistrySearch Id="InstalledOrder" Root="HKLM" Key="$(var.ArpKey)" Name="VersionOrder" Type="raw" Win64="yes"/>
+    </Property>
+    <Condition Message="A newer version of [ProductName] is installed.">
+      Installed OR NOT EXISTINGORDER OR EXISTINGORDER &lt;= "$(var.VersionOrder)"
+    </Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="$(var.ProductName)"/>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="ShellRegistration" Guid="$(var.ShellGuid)" Win64="yes">
+        <CreateFolder>
+          <PermissionEx Sddl="O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;AC)(A;OICI;0x1200a9;;;S-1-15-2-2)"/>
+        </CreateFolder>
+        <RegistryKey Root="HKLM" Key="$(var.ArpKey)">
+          <RegistryValue Name="DisplayName" Value="$(var.ProductName)" Type="string" KeyPath="yes"/>
+          <RegistryValue Name="DisplayVersion" Value="$(var.Version)" Type="string"/>
+          <RegistryValue Name="VersionOrder" Value="$(var.VersionOrder)" Type="string"/>
+          <RegistryValue Name="Publisher" Value="ohne-b" Type="string"/>
+          <RegistryValue Name="URLInfoAbout" Value="https://github.com/ohne-b/crosshair-rs" Type="string"/>
+          <RegistryValue Name="InstallLocation" Value="[INSTALLFOLDER]" Type="string"/>
+          <RegistryValue Name="DisplayIcon" Value="[INSTALLFOLDER]crosshair-editor.exe,0" Type="string"/>
+          <RegistryValue Name="ProductCode" Value="[ProductCode]" Type="string"/>
+          <RegistryValue Name="UninstallString" Value="&quot;[INSTALLFOLDER]Uninstall.exe&quot;" Type="string"/>
+          <RegistryValue Name="QuietUninstallString" Value="&quot;[INSTALLFOLDER]Uninstall.exe&quot; /S" Type="string"/>
+          <RegistryValue Name="NoModify" Value="1" Type="integer"/>
+          <RegistryValue Name="NoRepair" Value="1" Type="integer"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\$(var.Protocol)">
+          <RegistryValue Value="URL:$(var.ProductName)" Type="string"/>
+          <RegistryValue Name="URL Protocol" Value="" Type="string"/>
+          <RegistryValue Key="DefaultIcon" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot;,0" Type="string"/>
+          <RegistryValue Key="shell\open\command" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot;" Type="string"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\$(var.Protocol)-engine">
+          <RegistryValue Value="URL:$(var.ProductName) engine" Type="string"/>
+          <RegistryValue Name="URL Protocol" Value="" Type="string"/>
+          <RegistryValue Key="shell\open\command" Value="&quot;[INSTALLFOLDER]crosshair-engine.exe&quot;" Type="string"/>
+        </RegistryKey>
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="$(var.ProductName)"
+                  Target="[INSTALLFOLDER]crosshair-editor.exe" WorkingDirectory="INSTALLFOLDER"/>
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Desktop" Title="$(var.ProductName)" Level="1">
+      <ComponentGroupRef Id="DesktopFiles"/>
+      <ComponentRef Id="ShellRegistration"/>
+    </Feature>
+  </Product>
+</Wix>

@@ -21,6 +21,10 @@ BEGIN
             VALUE "FileDescription", "crosshair-engine"
 #elif defined(GAMEBAR)
             VALUE "FileDescription", "crosshair-gamebar"
+#elif defined(GAMEBAR_SETUP)
+            VALUE "FileDescription", "crosshair-rs Game Bar Setup"
+#elif defined(DESKTOP_SETUP)
+            VALUE "FileDescription", "crosshair-rs desktop setup helper"
 #else
 #error Missing process role
 #endif

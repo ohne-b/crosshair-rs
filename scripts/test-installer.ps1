@@ -17,25 +17,43 @@ function Run-Check([string]$Executable, [string]$Arguments, [bool]$Success = $tr
         if ($null -ne $ExpectedExitCode -and $process.ExitCode -ne $ExpectedExitCode) { throw 'Setup did not preserve the native helper error code.' }
     } finally { $process.Dispose() }
 }
+function Assert-ShellIcon([string]$Path) {
+    $icon = [Drawing.Icon]::ExtractAssociatedIcon($Path)
+    try {
+        $actual = $icon.ToBitmap()
+        $expected = [Drawing.Bitmap]::new((Join-Path $PSScriptRoot "../packaging/windows/Assets/Square44x44Logo.targetsize-$($actual.Width).png"))
+        try {
+            for ($y = 0; $y -lt $actual.Height; $y++) {
+                for ($x = 0; $x -lt $actual.Width; $x++) {
+                    $pixel = $actual.GetPixel($x, $y)
+                    $reference = $expected.GetPixel($x, $y)
+                    if ($pixel.A -ne $reference.A -or ($pixel.A -eq 255 -and $pixel.ToArgb() -ne $reference.ToArgb())) {
+                        throw "Windows did not resolve the project logo for $([IO.Path]::GetFileName($Path))."
+                    }
+                }
+            }
+        } finally { $expected.Dispose(); $actual.Dispose() }
+    } finally { $icon.Dispose() }
+}
 try {
     Copy-Item -LiteralPath (Join-Path $ArtifactDirectory 'Microsoft.VCLibs.x64.14.00.appx') -Destination $framework
     $archive = [IO.Compression.ZipFile]::Open($package, 'Create')
     try {
         $entry = $archive.CreateEntry('AppxManifest.xml')
         $writer = [IO.StreamWriter]::new($entry.Open())
-        try { $writer.Write("<Package><Identity Name='OhneB.crosshair-rs' Publisher='CN=fixture' Version='0.1.0.1' ProcessorArchitecture='x64'/></Package>") } finally { $writer.Dispose() }
+        try { $writer.Write("<Package><Identity Name='OhneB.crosshair-rs.GameBar.Preview' Publisher='CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1' Version='0.1.0.1' ProcessorArchitecture='x64'/></Package>") } finally { $writer.Dispose() }
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry('AppxBlockMap.xml').Open())
+        try { $writer.Write('<BlockMap />') } finally { $writer.Dispose() }
     } finally { $archive.Dispose() }
     $fixture = Join-Path $directory 'fixture.exe'
-    & (Join-Path $PSScriptRoot 'build-setup.ps1') -Package $package -Framework $framework -Output $fixture -Version '0.1.0-alpha.1' -Offline | Out-Null
+    $buildWidgetSetup = Join-Path $PSScriptRoot 'build-gamebar-setup.ps1'
+    & $buildWidgetSetup -Package $package -Framework $framework -Output $fixture -Version '0.1.0-alpha.1' -Offline | Out-Null
     $compilerPath = $env:Path
     Run-Check $fixture '/S /VERIFYONLY'
-    Run-Check $fixture '/S /VERIFYONLY /DESKTOP=1 /STARTUP=1'
-    Run-Check $fixture '/S /VERIFYONLY /DESKTOP=invalid' $false
-    Run-Check $fixture '/S /VERIFYONLY /STARTUP=invalid' $false
-    $helpers = @(Get-ChildItem -LiteralPath $directory -Filter 'setup-*' -Directory | ForEach-Object { Join-Path $_.FullName 'install.exe' })
+    $helpers = @(Get-ChildItem -LiteralPath $directory -Filter 'install.exe' -Recurse -File)
     if ($helpers.Count -ne 1) { throw 'Expected exactly one fixture helper.' }
     $helper = Join-Path $directory 'install.exe'
-    Copy-Item -LiteralPath $helpers[0] -Destination $helper
+    Copy-Item -LiteralPath $helpers[0].FullName -Destination $helper
     Run-Check $helper '--verify'
     $original = [IO.File]::ReadAllBytes($package)
     [IO.File]::AppendAllText($package, 'tampered')
@@ -44,14 +62,14 @@ try {
     [IO.File]::AppendAllText($framework, 'tampered')
     Run-Check $helper '--verify' $false
     $damagedSetup = Join-Path $directory 'damaged-framework.exe'
-    & (Join-Path $PSScriptRoot 'build-setup.ps1') -Package $package -Framework $framework -Output $damagedSetup -Version '0.1.0-alpha.1' -Offline | Out-Null
+    & $buildWidgetSetup -Package $package -Framework $framework -Output $damagedSetup -Version '0.1.0-alpha.1' -Offline | Out-Null
     if ($env:Path -cne $compilerPath) { throw 'Repeated setup builds changed the compiler PATH.' }
     Run-Check $damagedSetup '/S /VERIFYONLY' $false -2147467259 # E_FAIL from the native hash check.
     Copy-Item -LiteralPath (Join-Path $ArtifactDirectory 'Microsoft.VCLibs.x64.14.00.appx') -Destination $framework -Force
     Run-Check $helper '--verify'
     $wrongVersionRejected = $false
     try {
-        & (Join-Path $PSScriptRoot 'build-setup.ps1') -Package $package -Framework $framework -Output (Join-Path $directory 'wrong.exe') -Version '0.1.0-alpha.2' -Offline | Out-Null
+        & $buildWidgetSetup -Package $package -Framework $framework -Output (Join-Path $directory 'wrong.exe') -Version '0.1.0-alpha.2' -Offline | Out-Null
     } catch { $wrongVersionRejected = $true }
     if (!$wrongVersionRejected) { throw 'Installer accepted mismatched package metadata.' }
     Remove-Item -LiteralPath $package
@@ -59,21 +77,40 @@ try {
     $setup = Join-Path $directory 'installer.exe'
     Copy-Item -LiteralPath (Join-Path $ArtifactDirectory $build.setup) -Destination $setup
     Run-Check $setup '/S /VERIFYONLY'
-    Run-Check $setup '/S /EXTRACT'
-    Run-Check $setup '/S /EXTRACT' $false
-    if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() -cne $build.sha256) { throw 'Setup does not contain the validated MSIX bytes.' }
+    Run-Check $setup '/S /VERIFYONLY /DESKTOP=1 /STARTUP=1'
+    Run-Check $setup '/S /VERIFYONLY /DESKTOP=invalid' $false
+    Run-Check $setup '/S /VERIFYONLY /STARTUP=invalid' $false
+    Run-Check $setup '/S /VERIFYONLY /GAMEBAR=invalid' $false
+    Run-Check $setup '/S /VERIFYONLY /EXTRACT' $false
+    $widgetSetup = Join-Path $directory 'gamebar.exe'
+    Run-Check $setup '/S /EXPORTGAMEBAR'
+    Run-Check $setup '/S /EXPORTGAMEBAR' $false
+    if ((Get-FileHash -LiteralPath $widgetSetup).Hash -ne $build.gamebarSha256) { throw 'Embedded Game Bar setup differs from Validation.' }
+    Assert-ShellIcon $setup
+    Assert-ShellIcon $widgetSetup
+    $desktopBuild = @(Get-ChildItem -LiteralPath $ArtifactDirectory -Directory -Filter 'desktop-build-*')
+    if ($desktopBuild.Count -ne 1) { throw 'Expected one desktop installer staging directory.' }
+    & (Join-Path $PSScriptRoot 'test-desktop-data.ps1') -BuildDirectory $desktopBuild[0].FullName
+    foreach ($name in @('Uninstall.exe', 'crosshair-editor.exe', 'crosshair-engine.exe', 'desktop-user.exe')) {
+        Assert-ShellIcon (Join-Path $desktopBuild[0].FullName "files/$name")
+    }
+    Run-Check $widgetSetup '/S /VERIFYONLY'
+    Run-Check $widgetSetup '/S /EXTRACT'
+    Run-Check $widgetSetup '/S /EXTRACT' $false
+    if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $ArtifactDirectory $build.package)).Hash) { throw 'The Game Bar installer contains a different widget package from Validation.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($package)
     try {
         $reader = [IO.StreamReader]::new($archive.GetEntry('AppxManifest.xml').Open())
         try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
-        $visuals = $manifest.SelectSingleNode("//*[local-name()='Application' and @Id='Editor']/*[local-name()='VisualElements']")
-        $engineVisuals = $manifest.SelectSingleNode("//*[local-name()='Application' and @Id='Engine']/*[local-name()='VisualElements']")
         $widget = $manifest.SelectSingleNode("//*[local-name()='AppExtension' and @Id='CrosshairOverlay']")
         $widgetVisuals = $manifest.SelectSingleNode("//*[local-name()='Application' and @Id='Widget']/*[local-name()='VisualElements']")
         $displayName = if ($manifest.Package.Identity.Name.EndsWith('.Preview')) { 'crosshair-rs Preview' } else { 'crosshair-rs' }
-        if ($visuals.DisplayName -cne $displayName -or $engineVisuals.DisplayName -cne $displayName -or $widget.DisplayName -cne $displayName) { throw 'The editor, overlay group and Game Bar widget picker must identify their installed channel.' }
+        if ($manifest.SelectNodes("//*[local-name()='Application']").Count -ne 1 -or $widget.DisplayName -cne $displayName) { throw 'Expected one Game Bar application with the channel name in the widget picker.' }
+        foreach ($name in @('crosshair-editor.exe', 'crosshair-engine.exe')) {
+            if ($archive.GetEntry($name)) { throw "The optional widget package includes a desktop executable: $name" }
+        }
         if ($widgetVisuals.DisplayName -cne 'crosshair-gamebar') { throw 'The widget process must be named crosshair-gamebar.' }
-        if ($visuals.BackgroundColor -ne 'transparent') { throw 'Editor icon background must be transparent.' }
+        if ($widgetVisuals.BackgroundColor -ne 'transparent') { throw 'The Game Bar icon background must be transparent.' }
         $pri = Join-Path $directory 'resources.pri'
         $entry = $archive.GetEntry('resources.pri')
         if (!$entry) { throw 'Package resource index is missing.' }
@@ -84,21 +121,16 @@ try {
         [xml]$index = Get-Content -LiteralPath $dump -Raw
         # A single-byte encoding lets us compare embedded PNG payloads without changing any bytes.
         $bytes = [Text.Encoding]::GetEncoding(28591)
-        $executables = foreach ($processName in @('crosshair-editor', 'crosshair-engine', 'crosshair-gamebar')) {
-            $fileName = "$processName.exe"
-            $path = Join-Path $directory $fileName
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($fileName), $path)
-            $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
-            if ($info.FileDescription -cne $processName -or $info.FileVersion -cne $build.version) { throw "Incorrect process description or version on $fileName." }
-            $bytes.GetString([IO.File]::ReadAllBytes($path))
-        }
+        $widgetPath = Join-Path $directory 'crosshair-gamebar.exe'
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('crosshair-gamebar.exe'), $widgetPath)
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($widgetPath)
+        if ($info.FileDescription -cne 'crosshair-gamebar' -or $info.FileVersion -cne $build.version) { throw 'Incorrect widget process description or version.' }
+        $widgetBytes = $bytes.GetString([IO.File]::ReadAllBytes($widgetPath))
         foreach ($size in @(16, 24, 32, 48, 256)) {
             $entry = $archive.GetEntry("Assets/Square44x44Logo.targetsize-$size.png")
             $reader = [IO.BinaryReader]::new($entry.Open())
             try { $logo = $bytes.GetString($reader.ReadBytes([int]$entry.Length)) } finally { $reader.Dispose() }
-            foreach ($executable in $executables) {
-                if (!$executable.Contains($logo)) { throw "An executable is missing the packaged $size px logo." }
-            }
+            if (!$widgetBytes.Contains($logo)) { throw "Widget executable is missing the packaged $size px logo." }
             foreach ($form in @('UNPLATED', 'LIGHTUNPLATED')) {
                 $candidate = $index.SelectSingleNode("//NamedResource[@name='Square44x44Logo.png']/Candidate[QualifierSet/Qualifier[@name='TargetSize' and @value='$size'] and QualifierSet/Qualifier[@name='AlternateForm' and @value='$form']]")
                 if (!$candidate) { throw "Missing indexed taskbar icon: $size $form" }

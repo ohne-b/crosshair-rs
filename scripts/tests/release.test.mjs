@@ -42,16 +42,17 @@ test('stable notes compare stable releases and prerelease notes compare adjacent
   assert.equal(footer('0.1.0'), `${repo}/commits/v0.1.0`);
 });
 test('artifact promotion binds clean source, compiled trust and package hash', () => {
-  const build = { schemaVersion: 1, version: '1.2.3', packageVersion: '1.2.3.65535', commit: 'a'.repeat(40), dirty: false,
+  const build = { schemaVersion: 3, version: '1.2.3', packageVersion: '1.2.3.65535', commit: 'a'.repeat(40), dirty: false,
     platform: 'windows-x86_64-nsis', signed: false, releaseCandidate: true, sha256: 'b'.repeat(64),
     setup: 'crosshair-rs-1.2.3-windows-x64-setup.exe', setupSha256: 'c'.repeat(64),
-    package: 'crosshair-rs-1.2.3-windows-x64.unsigned.msix', configuration: { version: '1.2.3', packageName: 'OhneB.crosshair-rs',
+    gamebarSha256: 'd'.repeat(64),
+    package: 'crosshair-rs-1.2.3-windows-x64-gamebar.unsigned.msix', configuration: { version: '1.2.3', packageName: 'OhneB.crosshair-rs',
       updatesConfigured: true, updatePublicKey: 'fixture', packagePublisher: 'CN=fixture' } };
   const validate = value => validateBuild(value, '1.2.3', 'a'.repeat(40), 'fixture', 'CN=fixture');
   validate(build);
   for (const patch of [{ dirty: true }, { signed: true }, { commit: 'c'.repeat(40) }, { releaseCandidate: false }, { sha256: 'wrong' },
     { configuration: { ...build.configuration, updatePublicKey: 'wrong' } }, { package: '../elsewhere.msix' },
-    { setup: '../elsewhere.exe' }, { setupSha256: 'wrong' }]) assert.throws(() => validate({ ...build, ...patch }));
+    { setup: '../elsewhere.exe' }, { setupSha256: 'wrong' }, { gamebarSha256: 'wrong' }]) assert.throws(() => validate({ ...build, ...patch }));
 });
 test('only latest successful canonical-main validation can be promoted', () => {
   const run = { id: 42, run_number: 5, run_attempt: 2, repository: { full_name: 'ohne-b/crosshair-rs' },
@@ -68,17 +69,17 @@ test('only latest successful canonical-main validation can be promoted', () => {
 });
 test('latest manifest rejects wrong signed version and legacy signatures', () => {
   const data = Buffer.alloc(74); data.write('ED');
-  const signature = `untrusted comment: fixture\n${data.toString('base64')}\ntrusted comment: version:1.2.3\n${Buffer.alloc(64).toString('base64')}\n`;
-  const result = manifest('1.2.3', signature, '2026-11-11T12:00:00Z', signature);
+  const signature = `untrusted comment: fixture\n${data.toString('base64')}\ntrusted comment: desktop:1.2.3\n${Buffer.alloc(64).toString('base64')}\n`;
+  const result = manifest('1.2.3', signature, '2026-11-11T12:00:00Z');
   assert.equal(result.notes, '[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)');
+  assert.deepEqual(Object.keys(result.platforms), ['windows-x86_64-nsis']);
   assert.equal(Buffer.from(result.platforms['windows-x86_64-nsis'].signature, 'base64').toString(), signature);
-  assert.equal(Buffer.from(result.platforms['windows-x86_64-nsis'].package_signature, 'base64').toString(), signature);
-  assert.throws(() => manifest('1.2.3', signature, result.pub_date));
-  assert.throws(() => manifest('1.2.4', signature, result.pub_date, signature));
-  assert.throws(() => manifest('1.2.3', signature, '2026-02-31T12:00:00Z', signature));
-  assert.throws(() => manifest('1.2.3', signature, result.pub_date, signature.replace('version:1.2.3', 'version:1.2.4')));
+  assert.throws(() => manifest('1.2.3', undefined, result.pub_date));
+  assert.throws(() => manifest('1.2.4', signature, result.pub_date));
+  assert.throws(() => manifest('1.2.3', signature, '2026-02-31T12:00:00Z'));
+  assert.throws(() => manifest('1.2.3', signature.replace('desktop:', 'gamebar:'), result.pub_date));
   data.write('Ed');
-  assert.throws(() => manifest('1.2.3', signature.replace(signature.split('\n')[1], data.toString('base64')), result.pub_date, signature));
+  assert.throws(() => manifest('1.2.3', signature.replace(signature.split('\n')[1], data.toString('base64')), result.pub_date));
 });
 
 test('release asset verification rejects changed installers, missing files and extra files', () => {
@@ -89,11 +90,11 @@ test('release asset verification rejects changed installers, missing files and e
     const version = '0.1.0-alpha.1';
     const filename = `crosshair-rs-${version}-windows-x64-setup.exe`;
     const data = Buffer.alloc(74); data.write('ED');
-    const signature = `untrusted comment: fixture\n${data.toString('base64')}\ntrusted comment: version:${version}\n${Buffer.alloc(64).toString('base64')}\n`;
+    const signature = `untrusted comment: fixture\n${data.toString('base64')}\ntrusted comment: desktop:${version}\n${Buffer.alloc(64).toString('base64')}\n`;
     writeFileSync(join(directory, filename), 'fixture');
     const signatureFile = join(root, 'private.minisig');
     writeFileSync(signatureFile, signature);
-    metadata(directory, version, signatureFile, signatureFile);
+    metadata(directory, version, signatureFile);
     verifyAssets(directory, version);
     writeFileSync(join(directory, filename), 'changed');
     assert.throws(() => verifyAssets(directory, version));
@@ -103,7 +104,7 @@ test('release asset verification rejects changed installers, missing files and e
     writeFileSync(manifestPath, original.toString().replace('0.1.0-alpha.1', '0.1.0-alpha.2'));
     assert.throws(() => verifyAssets(directory, version));
     writeFileSync(manifestPath, original);
-    for (const extra of ['minisign.exe', 'Install.ps1', 'package.msix', `${filename}.minisig`, 'Microsoft.VCLibs.x64.14.00.appx', 'Minisign-LICENSE.txt']) {
+    for (const extra of [filename.replace('-setup.exe', '-gamebar.exe'), 'minisign.exe', 'Install.ps1', 'package.msix', `${filename}.minisig`, 'Microsoft.VCLibs.x64.14.00.appx', 'Minisign-LICENSE.txt']) {
       writeFileSync(join(directory, extra), 'extra');
       assert.throws(() => verifyAssets(directory, version));
       rmSync(join(directory, extra));

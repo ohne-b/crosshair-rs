@@ -679,6 +679,29 @@ fn action_picker_cancellation_and_late_profile_events_do_not_commit() -> Result<
 }
 
 #[test]
+fn missing_widget_points_to_setup_and_keeps_desktop_active() -> Result<()> {
+    let ui = window();
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.refresh_status();
+    app.action("output-mode", "1")?;
+    let store = ui.global::<Store>();
+    assert!(store.get_gamebar_setup());
+    assert!(!store.get_widget_installed());
+    assert_eq!(
+        store.get_widget_status(),
+        "Run crosshair-rs Setup and select Game Bar support"
+    );
+    assert_eq!(store.get_output_mode(), 0);
+    assert!(
+        matches!(&commands()[..], [Command::SetSettings { settings, .. }] if settings.output_mode == OutputMode::GameBar)
+    );
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn game_bar_setup_keeps_desktop_selected_and_allows_retry() -> Result<()> {
     let ui = window();
     let mut app = app(&ui);

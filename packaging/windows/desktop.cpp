@@ -1,0 +1,648 @@
+#include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <propkey.h>
+#include <msi.h>
+#include <msiquery.h>
+#include <restartmanager.h>
+#include <bcrypt.h>
+#include <winrt/Windows.ApplicationModel.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Management.Deployment.h>
+#include <array>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace winrt;
+using namespace Windows::Management::Deployment;
+
+#ifdef PREVIEW_CHANNEL
+constexpr auto channel = L"crosshair-rs.Preview";
+constexpr auto product = L"crosshair-rs Preview";
+constexpr auto store_name = L"Desktop.Preview";
+constexpr auto legacy_family = L"OhneB.crosshair-rs.Preview_0c0cqzve6jhp6";
+constexpr auto widget_family = L"OhneB.crosshair-rs.GameBar.Preview_0c0cqzve6jhp6";
+#else
+constexpr auto channel = L"crosshair-rs";
+constexpr auto product = L"crosshair-rs";
+constexpr auto store_name = L"Desktop";
+constexpr auto legacy_family = L"OhneB.crosshair-rs_0c0cqzve6jhp6";
+constexpr auto widget_family = L"OhneB.crosshair-rs.GameBar_0c0cqzve6jhp6";
+#endif
+
+constexpr auto run_key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const std::wstring arp_key = std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\") + channel;
+const std::wstring pending_key = std::wstring(L"Software\\ohne-b\\") + channel + L"\\Uninstall";
+
+void fail(wchar_t const* message) { throw hresult_error(E_FAIL, message); }
+
+std::wstring registry_string(HKEY hive, std::wstring const& key, std::wstring const& name) {
+    DWORD length{};
+    auto status = RegGetValueW(hive, key.c_str(), name.c_str(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                                nullptr, nullptr, &length);
+    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return {};
+    check_win32(status);
+    if (length < sizeof(wchar_t) || length > 65536) fail(L"Invalid Windows registration.");
+    std::vector<wchar_t> text(length / sizeof(wchar_t));
+    check_win32(RegGetValueW(hive, key.c_str(), name.c_str(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                             nullptr, text.data(), &length));
+    return text.data();
+}
+
+fs::path known_folder(REFKNOWNFOLDERID id) {
+    PWSTR raw{};
+    check_hresult(SHGetKnownFolderPath(id, 0, nullptr, &raw));
+    fs::path result(raw);
+    CoTaskMemFree(raw);
+    return result;
+}
+
+DWORD attributes(fs::path const& path) {
+    auto value = GetFileAttributesW(path.c_str());
+    if (value == INVALID_FILE_ATTRIBUTES) {
+        auto error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) check_win32(error);
+    }
+    return value;
+}
+
+handle open_file(fs::path const& path, DWORD access, DWORD share, DWORD creation = OPEN_EXISTING) {
+    auto raw = CreateFileW(path.c_str(), access, share, nullptr, creation,
+                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) throw_last_error();
+    handle file(raw);
+    BY_HANDLE_FILE_INFORMATION info{};
+    check_bool(GetFileInformationByHandle(file.get(), &info));
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) fail(L"Setup cannot follow a linked file or folder.");
+    return file;
+}
+
+// Keep directories in the selected path in place during user-data operations.
+std::vector<handle> lock_parents(fs::path path) {
+    std::vector<handle> locks;
+    while (path.has_relative_path()) {
+        locks.emplace_back(open_file(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE));
+        path = path.parent_path();
+    }
+    return locks;
+}
+
+std::wstring digest(HANDLE file) {
+    LARGE_INTEGER zero{};
+    check_bool(SetFilePointerEx(file, zero, nullptr, FILE_BEGIN));
+    struct Hash {
+        BCRYPT_HASH_HANDLE value{};
+        ~Hash() { if (value) BCryptDestroyHash(value); }
+    } hash;
+    check_nt(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash.value, nullptr, 0, nullptr, 0, 0));
+    std::array<BYTE, 65536> buffer{};
+    DWORD count{};
+    do {
+        check_bool(ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr));
+        check_nt(BCryptHashData(hash.value, buffer.data(), count, 0));
+    } while (count);
+    std::array<BYTE, 32> bytes{};
+    check_nt(BCryptFinishHash(hash.value, bytes.data(), static_cast<ULONG>(bytes.size()), 0));
+    std::wstring result;
+    for (auto b : bytes) {
+        result += L"0123456789abcdef"[b >> 4];
+        result += L"0123456789abcdef"[b & 15];
+    }
+    return result;
+}
+
+void erase_tree(fs::path const& path) {
+    auto attr = attributes(path);
+    if (attr == INVALID_FILE_ATTRIBUTES) return;
+    if ((attr & FILE_ATTRIBUTE_DIRECTORY) && !(attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        auto lock = open_file(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        for (auto const& entry : fs::directory_iterator(path)) erase_tree(entry.path());
+    }
+    // Delete the entry itself. Clearing read-only by path could change an external hardlink.
+    auto raw = CreateFileW(path.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) throw_last_error();
+    handle entry(raw);
+    FILE_DISPOSITION_INFO_EX flags{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+    check_bool(SetFileInformationByHandle(entry.get(), FileDispositionInfoEx, &flags, sizeof(flags)));
+}
+
+fs::path data_directory() { return known_folder(FOLDERID_LocalAppData) / L"crosshair-rs" / store_name; }
+
+handle lock_store(fs::path const& directory) {
+    if (attributes(directory) == INVALID_FILE_ATTRIBUTES) return {};
+    try {
+        return open_file(directory / L"state.lock", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_DELETE, OPEN_ALWAYS);
+    } catch (hresult_error const& error) {
+        if (error.code() == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION))
+            fail(L"Save your edits and choose Quit from the crosshair-rs tray menu, then try again.");
+        throw;
+    }
+}
+
+void remove_package(PackageManager const& manager, Windows::ApplicationModel::Package const& package) {
+    auto operation = manager.RemovePackageAsync(package.Id().FullName());
+    auto result = operation.get();
+    if (FAILED(result.ExtendedErrorCode())) throw hresult_error(result.ExtendedErrorCode(), result.ErrorText());
+}
+
+void copy_tree(fs::path const& source, fs::path const& target, bool check_only) {
+    auto attr = attributes(source);
+    auto input = open_file(source, GENERIC_READ, FILE_SHARE_READ);
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) {
+        if (!check_only) check_bool(CreateDirectoryW(target.c_str(), nullptr));
+        auto output = open_file(target, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        for (auto const& entry : fs::directory_iterator(source))
+            copy_tree(entry.path(), target / entry.path().filename(), check_only);
+    } else {
+        if (!check_only) check_bool(CopyFileW(source.c_str(), target.c_str(), TRUE));
+        auto output = open_file(target, GENERIC_READ, FILE_SHARE_READ);
+        if (digest(input.get()) != digest(output.get()))
+            fail(L"Your desktop and previous installation have different saved data. Both copies have been kept.");
+    }
+}
+
+bool transient(fs::path const& name) {
+    return name == L"state.lock" || name == L"updates" || name == L"staging" || name == L"Shell" ||
+           name.wstring().starts_with(L"startup-");
+}
+
+handle migrate_data(fs::path const& source, fs::path const& target) {
+    if (attributes(source) == INVALID_FILE_ATTRIBUTES) return {};
+    auto parents = lock_parents(source);
+    auto old_store = lock_store(source);
+    // A killed copy is retried in this package's own transient storage under the same store lock.
+    auto staging = source / L"staging";
+    fs::create_directory(staging);
+    auto staging_lock = open_file(staging, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    auto stage = staging / L"desktop-migration";
+    erase_tree(stage);
+    auto target_parents = lock_parents(target.parent_path().parent_path());
+    fs::create_directory(target.parent_path());
+    auto parent = open_file(target.parent_path(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    auto exists = attributes(target) != INVALID_FILE_ATTRIBUTES;
+    if (exists) {
+        auto folder = open_file(target, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        if (fs::is_empty(target)) {
+            folder.close();
+            check_bool(RemoveDirectoryW(target.c_str()));
+            exists = false;
+        }
+    }
+    auto destination = exists ? target : stage;
+    if (!exists) {
+        // NTFS preserves permissions on rename. Start with a fresh desktop directory
+        // so every copied child inherits this user's desktop ACL, not the package ACL.
+        check_bool(CreateDirectoryW(target.c_str(), nullptr));
+        check_bool(MoveFileExW(target.c_str(), stage.c_str(), MOVEFILE_WRITE_THROUGH));
+    }
+    try {
+        auto output = open_file(destination, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        auto active = exists ? lock_store(destination) : handle{};
+        for (auto const& entry : fs::directory_iterator(source)) {
+            auto name = entry.path().filename();
+            if (!transient(name)) copy_tree(entry.path(), destination / name, exists);
+        }
+        output.close();
+        if (!exists) check_bool(MoveFileExW(stage.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH));
+    } catch (...) {
+        if (!exists) erase_tree(stage);
+        throw;
+    }
+    return old_store;
+}
+
+void set_startup(fs::path const&, bool);
+void set_shortcut(fs::path const&, bool, bool = false);
+
+bool legacy_startup() {
+    auto key = std::wstring(L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\") +
+               legacy_family + L"\\CrosshairEngineStartup";
+    DWORD value{}, bytes = sizeof(value);
+    auto status = RegGetValueW(HKEY_CURRENT_USER, key.c_str(), L"State", RRF_RT_REG_DWORD, nullptr, &value, &bytes);
+    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return false;
+    check_win32(status);
+    using State = Windows::ApplicationModel::StartupTaskState;
+    return value == static_cast<DWORD>(State::Enabled) || value == static_cast<DWORD>(State::EnabledByPolicy);
+}
+
+void migrate_legacy() {
+    PackageManager manager;
+    for (auto const& package : manager.FindPackagesForUser(L"", legacy_family)) {
+        const auto version = package.Id().Version();
+        wchar_t order[32]{};
+        swprintf_s(order, L"v%05u.%05u.%05u.%05u", version.Major, version.Minor, version.Build, version.Revision);
+        if (registry_string(HKEY_LOCAL_MACHINE, arp_key, L"VersionOrder") < order)
+            fail(L"The packaged app is newer than this desktop installer. Download a newer release to migrate it.");
+        auto source = known_folder(FOLDERID_LocalAppData) / L"Packages" / legacy_family / L"LocalState";
+        auto lock = migrate_data(source, data_directory());
+        fs::path installed(registry_string(HKEY_LOCAL_MACHINE, arp_key, L"InstallLocation"));
+        if (legacy_startup()) set_startup(installed, true);
+        set_shortcut(installed, true, true);
+        remove_package(manager, package);
+        break;
+    }
+}
+
+fs::path clean_path(fs::path path) {
+    if (path.empty()) return {};
+    if (!path.is_absolute() || path.root_name().wstring().size() != 2 ||
+        path.wstring().find_first_of(L"\"*?") != std::wstring::npos ||
+        path.wstring().find(L':', 2) != std::wstring::npos)
+        fail(L"Choose a folder on a local drive.");
+    for (auto const& part : path.relative_path()) {
+        auto name = part.wstring();
+        if (!name.empty() && (name.back() == L'.' || name.back() == L' '))
+            fail(L"Choose a folder without trailing spaces or dots.");
+    }
+    while (path != path.root_path() && path.filename().empty()) path = path.parent_path();
+    if (path == path.root_path() || GetDriveTypeW(path.root_path().c_str()) != DRIVE_FIXED)
+        fail(L"Choose a dedicated folder on a local drive.");
+    return path;
+}
+
+bool administrator_sid(PSID sid) {
+    if (IsWellKnownSid(sid, WinBuiltinAdministratorsSid) || IsWellKnownSid(sid, WinLocalSystemSid)) return true;
+    PSID service{};
+    check_bool(ConvertStringSidToSidW(L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", &service));
+    auto trusted_installer = EqualSid(sid, service);
+    LocalFree(service);
+    return trusted_installer != FALSE;
+}
+
+void require_protected_directory(HANDLE directory, bool children) {
+    PSID owner{};
+    PACL acl{};
+    PSECURITY_DESCRIPTOR raw{};
+    check_win32(GetSecurityInfo(directory, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                                &owner, nullptr, &acl, nullptr, &raw));
+    struct Descriptor { PSECURITY_DESCRIPTOR value; ~Descriptor() { LocalFree(value); } } descriptor{raw};
+    auto writable = DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | GENERIC_ALL | GENERIC_WRITE;
+    if (children) writable |= FILE_ADD_SUBDIRECTORY | FILE_ADD_FILE | FILE_WRITE_ATTRIBUTES;
+    bool safe = acl && administrator_sid(owner);
+    for (WORD i = 0; safe && i < acl->AceCount; ++i) {
+        void* value{};
+        check_bool(GetAce(acl, i, &value));
+        auto ace = static_cast<ACCESS_ALLOWED_ACE*>(value);
+        if (ace->Header.AceFlags & INHERIT_ONLY_ACE) continue;
+        if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
+            safe = !(ace->Mask & writable) || administrator_sid(&ace->SidStart);
+        else if (ace->Header.AceType != ACCESS_DENIED_ACE_TYPE) safe = false;
+    }
+    if (!safe) fail(L"Choose a protected location such as Program Files. Other Windows users must not be able to replace the installed app.");
+}
+
+std::vector<handle> protect_install_path(fs::path const& target) {
+    auto parent = target.parent_path();
+    if (attributes(parent) == INVALID_FILE_ATTRIBUTES)
+        fail(L"Select a folder inside an existing protected location, such as Program Files.");
+    std::vector<handle> locks;
+    for (auto path = parent;; path = path.parent_path()) {
+        locks.emplace_back(open_file(path, READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE));
+        require_protected_directory(locks.back().get(), path == parent);
+        if (path == path.root_path()) break;
+    }
+    if (attributes(target) != INVALID_FILE_ATTRIBUTES) {
+        auto current = open_file(target, READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        require_protected_directory(current.get(), true);
+    }
+    return locks;
+}
+
+void check_closed(fs::path const& installed) {
+    if (installed.empty()) return;
+    struct Session {
+        DWORD id{};
+        ~Session() { RmEndSession(id); }
+    } session;
+    wchar_t key[CCH_RM_SESSION_KEY + 1]{};
+    check_win32(RmStartSession(&session.id, 0, key));
+    auto editor = installed / L"crosshair-editor.exe";
+    auto engine = installed / L"crosshair-engine.exe";
+    LPCWSTR files[]{editor.c_str(), engine.c_str()};
+    check_win32(RmRegisterResources(session.id, 2, files, 0, nullptr, 0, nullptr));
+    UINT needed{}, count{};
+    DWORD reasons{};
+    auto status = RmGetList(session.id, &needed, &count, nullptr, &reasons);
+    if (status == ERROR_MORE_DATA || needed) fail(L"Save your edits and choose Quit from the crosshair-rs tray menu, then try again.");
+    check_win32(status);
+}
+
+void set_shortcut(fs::path const& installed, bool enabled, bool existing_only) {
+    auto path = known_folder(FOLDERID_Desktop) / (std::wstring(product) + L".lnk");
+    auto target = installed / L"crosshair-editor.exe";
+    auto link = create_instance<IShellLinkW>(CLSID_ShellLink);
+    auto attr = attributes(path);
+    if (attr != INVALID_FILE_ATTRIBUTES) {
+        if (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+            if (enabled && !existing_only) fail(L"A different desktop item already uses this name.");
+            return;
+        }
+        auto file = open_file(path, GENERIC_READ, FILE_SHARE_READ);
+        if (FAILED(link.as<IPersistFile>()->Load(path.c_str(), STGM_READ))) {
+            if (enabled && !existing_only) fail(L"A different desktop item already uses this name.");
+            return;
+        }
+        std::array<wchar_t,32768> current{};
+        check_hresult(link->GetPath(current.data(), static_cast<int>(current.size()), nullptr, SLGP_RAWPATH));
+        auto ours = _wcsicmp(current.data(), target.c_str()) == 0;
+        if (ours && enabled) return;
+        if (!ours) {
+            PROPVARIANT identity{};
+            if (SUCCEEDED(link.as<IPropertyStore>()->GetValue(PKEY_AppUserModel_ID, &identity)))
+                ours = identity.vt == VT_LPWSTR && identity.pwszVal &&
+                       std::wstring(legacy_family) + L"!Editor" == identity.pwszVal;
+            PropVariantClear(&identity);
+        }
+        if (!ours) {
+            if (enabled && !existing_only) fail(L"A different desktop shortcut already uses this name.");
+            return;
+        }
+        file.close();
+        if (!enabled) { check_bool(DeleteFileW(path.c_str())); return; }
+    } else if (!enabled || existing_only) return;
+    link = create_instance<IShellLinkW>(CLSID_ShellLink);
+    check_hresult(link->SetPath(target.c_str()));
+    check_hresult(link->SetWorkingDirectory(installed.c_str()));
+    check_hresult(link->SetIconLocation(target.c_str(), 0));
+    check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
+}
+
+void set_startup(fs::path const& installed, bool enabled) {
+    auto value = L"\"" + (installed / L"crosshair-engine.exe").wstring() + L"\" --startup";
+    auto current = registry_string(HKEY_CURRENT_USER, run_key, channel);
+    if (!current.empty() && current != value) {
+        if (enabled) fail(L"Another startup command already uses this name.");
+        return;
+    }
+    if (enabled) check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, run_key, channel, REG_SZ,
+                              value.c_str(), static_cast<DWORD>((value.size()+1)*sizeof(wchar_t))));
+    else if (!current.empty()) check_win32(RegDeleteKeyValueW(HKEY_CURRENT_USER, run_key, channel));
+}
+
+bool startup_default() {
+    if (registry_string(HKEY_CURRENT_USER, run_key, channel).empty()) return legacy_startup();
+    std::array<BYTE, 12> bytes{};
+    DWORD size = static_cast<DWORD>(bytes.size());
+    auto status = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+                               channel, RRF_RT_REG_BINARY, nullptr, bytes.data(), &size);
+    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return true;
+    return status == ERROR_SUCCESS && size >= 4 && (bytes[0] == 2 || bytes[0] == 6);
+}
+
+DWORD run_setup_child(fs::path const& program, std::wstring const& options, DWORD timeout = INFINITE) {
+    auto arguments = L"\"" + program.wstring() + L"\" " + options;
+    STARTUPINFOW start{sizeof(start)};
+    PROCESS_INFORMATION process{};
+    check_bool(CreateProcessW(program.c_str(), arguments.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                              nullptr, nullptr, &start, &process));
+    handle child(process.hProcess), thread(process.hThread);
+    auto wait = WaitForSingleObject(child.get(), timeout);
+    if (wait == WAIT_TIMEOUT) return ERROR_TIMEOUT;
+    if (wait != WAIT_OBJECT_0) throw_last_error();
+    DWORD result{};
+    check_bool(GetExitCodeProcess(child.get(), &result));
+    return result;
+}
+
+void configure_startup(fs::path const& installed, bool enabled) {
+    auto result = run_setup_child(installed / L"crosshair-engine.exe",
+                                   enabled ? L"--configure-startup true" : L"--configure-startup false", 30000);
+    if (result) fail(L"Windows could not change launch at sign-in. Check Settings and Windows Startup apps.");
+}
+
+bool has_gamebar() {
+    return PackageManager().FindPackagesForUser(L"", widget_family).First().HasCurrent();
+}
+
+void remove_gamebar() {
+    PackageManager manager;
+    for (auto const& package : manager.FindPackagesForUser(L"", widget_family)) {
+        remove_package(manager, package);
+        break;
+    }
+}
+
+std::wstring gamebar_install_error(HRESULT error) {
+    if (error == HRESULT_FROM_WIN32(ERROR_CANCELLED) || error == HRESULT_FROM_WIN32(ERROR_INSTALL_USEREXIT))
+        return L"Game Bar setup was canceled. Retry to install the widget, or clear Game Bar support to keep the desktop app only.";
+    if (error == E_ACCESSDENIED)
+        return L"Game Bar support requires administrator approval from the same Windows account. Run setup with Game Bar support cleared to use the desktop app only.";
+    if (error == HRESULT_FROM_WIN32(ERROR_PACKAGES_IN_USE))
+        return L"Close the crosshair widget in Xbox Game Bar, then run setup again.";
+    if (error == HRESULT_FROM_WIN32(ERROR_PACKAGE_ALREADY_EXISTS) || error == HRESULT_FROM_WIN32(ERROR_INSTALL_PACKAGE_DOWNGRADE))
+        return L"Windows already has a different widget build with this or a newer version. Use a newer crosshair-rs setup to update it.";
+    return L"Windows could not install Game Bar support.\n" + std::wstring(hresult_error(error).message());
+}
+
+bool needs_reboot(UINT result) {
+    return result == ERROR_SUCCESS_REBOOT_REQUIRED || result == ERROR_SUCCESS_REBOOT_INITIATED;
+}
+
+void deferred_startup(fs::path const& installed, std::wstring const& enabled) {
+    auto prefix = L"\"" + (installed / L"crosshair-engine.exe").wstring() + L"\" --configure-startup ";
+    constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+    auto name = std::wstring(channel) + L" Finish setup";
+    auto existing = registry_string(HKEY_CURRENT_USER, key, name);
+    if (!existing.empty() && existing != prefix + L"true" && existing != prefix + L"false") {
+        if (!enabled.empty()) fail(L"A different startup command already uses the setup name.");
+        return;
+    }
+    if (enabled.empty()) {
+        if (!existing.empty()) check_win32(RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name.c_str()));
+    } else {
+        auto value = prefix + enabled;
+        check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, key, name.c_str(), REG_SZ, value.c_str(),
+                   static_cast<DWORD>((value.size()+1)*sizeof(wchar_t))));
+    }
+}
+
+int install(std::vector<std::wstring> const& args) {
+    if (args.size() != 8 || (args[7] != L"1" && args[7] != L"0" && args[7] != L"keep")) throw hresult_invalid_argument();
+    auto msi = fs::path(args[1]);
+    auto parents = lock_parents(msi.parent_path());
+    auto file = open_file(msi, GENERIC_READ, FILE_SHARE_READ);
+    if (digest(file.get()) != args[2] || MsiVerifyPackageW(msi.c_str()) != ERROR_SUCCESS)
+        fail(L"The installer is damaged. Download a fresh copy of setup.");
+    auto component = msi.parent_path() / L"gamebar.exe";
+    auto widget = open_file(component, GENERIC_READ, FILE_SHARE_READ);
+    if (digest(widget.get()) != args[6]) fail(L"The bundled Game Bar component is damaged. Download setup again.");
+    if (args[0] == L"--export-gamebar") {
+        check_bool(CopyFileW(component.c_str(), args[3].c_str(), TRUE));
+        return 0;
+    }
+    bool add_widget = args[7] == L"1" || (args[7] == L"keep" && has_gamebar());
+    if (add_widget || args[0] == L"--verify") {
+        if (run_setup_child(component, L"/S /VERIFYONLY"))
+            fail(L"The bundled Game Bar component could not be verified. Download setup again.");
+    }
+    if (args[0] == L"--verify") return 0;
+    auto installed = clean_path(registry_string(HKEY_LOCAL_MACHINE, arp_key, L"InstallLocation"));
+    auto requested = clean_path(args[3]);
+    if (requested.empty()) throw hresult_invalid_argument();
+    if (args[0] == L"--update" && installed.empty()) fail(L"The installed desktop application could not be found.");
+    if (!installed.empty() && _wcsicmp(requested.c_str(), installed.c_str()) != 0)
+        fail(L"Run setup using the current installation folder.");
+    auto protected_path = protect_install_path(requested);
+    if (installed.empty() && fs::exists(requested) && !fs::is_empty(requested))
+        fail(L"The selected folder already contains files. Choose a new or empty folder.");
+    check_closed(installed);
+    HWND owner{};
+    MsiSetInternalUI(static_cast<INSTALLUILEVEL>(INSTALLUILEVEL_NONE | INSTALLUILEVEL_UACONLY), &owner);
+    auto options = L"REBOOT=ReallySuppress INSTALLFOLDER=\"" + requested.wstring() + L"\"";
+    if (!installed.empty()) {
+        MSIHANDLE handle{};
+        check_win32(MsiOpenPackageExW(msi.c_str(), MSIOPENPACKAGEFLAGS_IGNOREMACHINESTATE, &handle));
+        wchar_t code[40]{};
+        DWORD length = static_cast<DWORD>(std::size(code));
+        auto status = MsiGetPropertyW(handle, L"ProductCode", code, &length);
+        MsiCloseHandle(handle);
+        check_win32(status);
+        if (registry_string(HKEY_LOCAL_MACHINE, arp_key, L"ProductCode") == code)
+            options += L" REINSTALL=ALL REINSTALLMODE=amus";
+    }
+    auto result = MsiInstallProductW(msi.c_str(), options.c_str());
+    if (!needs_reboot(result)) check_win32(result);
+    try {
+        migrate_legacy();
+        if (args[4] == L"1" || args[4] == L"0") set_shortcut(requested, args[4] == L"1");
+        if (args[5] == L"1" || args[5] == L"disable") {
+            if (needs_reboot(result)) deferred_startup(requested, args[5] == L"1" ? L"true" : L"false");
+            else { configure_startup(requested, args[5] == L"1"); deferred_startup(requested, L""); }
+        }
+        RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str());
+        if (add_widget) {
+            auto status = run_setup_child(component, L"/S");
+            if (status) {
+                auto error = HRESULT_FROM_WIN32(status);
+                throw hresult_error(error, gamebar_install_error(error));
+            }
+        } else if (args[7] == L"0") {
+            remove_gamebar();
+        }
+    } catch (...) {
+        throw hresult_error(to_hresult(), L"Desktop files were installed. Run setup again to finish.\n\n" + std::wstring(to_message()));
+    }
+    return static_cast<int>(result);
+}
+
+void save_removal_choice(bool remove_data) {
+    DWORD value = remove_data ? 1 : 0;
+    check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, pending_key.c_str(), L"RemoveData", REG_DWORD, &value, sizeof(value)));
+}
+
+std::array<handle, 2> lock_update_cache(fs::path const& data) {
+    auto updates = data / L"updates";
+    auto attr = attributes(updates);
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY) || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
+    auto directory = open_file(updates, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    try {
+        return {std::move(directory), open_file(updates / L"update.lock", GENERIC_READ | GENERIC_WRITE, 0, OPEN_ALWAYS)};
+    } catch (hresult_error const& error) {
+        if (error.code() == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION))
+            fail(L"An update is running. Wait for it to finish before uninstalling crosshair-rs.");
+        throw;
+    }
+}
+
+void erase_caches(fs::path const& data) {
+    for (auto name : {L"updates", L"staging"}) {
+        auto path = data / name;
+        auto attr = attributes(path);
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) erase_tree(path);
+    }
+}
+
+int uninstall(bool remove_data) {
+    auto installed = clean_path(registry_string(HKEY_LOCAL_MACHINE, arp_key, L"InstallLocation"));
+    auto code = registry_string(HKEY_LOCAL_MACHINE, arp_key, L"ProductCode");
+    auto pending = code.empty();
+    if (pending) installed = clean_path(registry_string(HKEY_CURRENT_USER, pending_key, L"InstallLocation"));
+    GUID id{};
+    if (installed.empty() || (!pending && FAILED(CLSIDFromString(code.c_str(), &id)))) fail(L"The desktop installation could not be found.");
+    if (pending) save_removal_choice(remove_data);
+    else check_closed(installed);
+    auto data = data_directory();
+    std::vector<handle> parents;
+    handle directory, writer;
+    std::array<handle, 2> updater;
+    if (attributes(data) != INVALID_FILE_ATTRIBUTES) {
+        parents = lock_parents(data.parent_path());
+        directory = open_file(data, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE);
+        writer = lock_store(data);
+        updater = lock_update_cache(data);
+    }
+    UINT result{};
+    if (!pending) {
+        save_removal_choice(remove_data);
+        check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, pending_key.c_str(), L"InstallLocation", REG_SZ,
+                    installed.c_str(), static_cast<DWORD>((installed.native().size()+1)*sizeof(wchar_t))));
+        HWND owner{};
+        MsiSetInternalUI(static_cast<INSTALLUILEVEL>(INSTALLUILEVEL_NONE | INSTALLUILEVEL_UACONLY), &owner);
+        result = MsiConfigureProductExW(code.c_str(), INSTALLLEVEL_DEFAULT, INSTALLSTATE_ABSENT, L"REBOOT=ReallySuppress");
+        if (result != ERROR_SUCCESS && !needs_reboot(result)) {
+            RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str());
+            check_win32(result);
+        }
+    }
+    try {
+        deferred_startup(installed, L"");
+        set_startup(installed, false);
+        set_shortcut(installed, false);
+        remove_gamebar();
+        updater = {};
+        if (directory) {
+            if (remove_data) {
+                writer.close();
+                directory.close();
+                erase_tree(data);
+            } else erase_caches(data);
+        }
+        check_win32(RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str()));
+    } catch (...) {
+        auto message = L"The application was removed. Run the setup EXE with /UNINSTALL to finish cleaning up this account.\n\n" +
+                       std::wstring(to_message());
+        throw hresult_error(to_hresult(), message);
+    }
+    return static_cast<int>(result);
+}
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    bool quiet{};
+    try {
+        init_apartment(apartment_type::multi_threaded);
+        int count{};
+        auto raw = CommandLineToArgvW(GetCommandLineW(), &count);
+        if (!raw) throw_last_error();
+        std::vector<std::wstring> args(raw + 1, raw + count);
+        LocalFree(raw);
+        if (!args.empty() && args.front() == L"--silent") { quiet = true; args.erase(args.begin()); }
+        if (args.empty()) throw hresult_invalid_argument();
+        if (args == std::vector<std::wstring>{L"--startup-default"})
+            return startup_default();
+        if (args == std::vector<std::wstring>{L"--has-gamebar"}) {
+            // Reserve 1 for a successful lookup that found no widget.
+            try { return has_gamebar() ? 0 : 1; }
+            catch (...) { return 2; }
+        }
+        if (args == std::vector<std::wstring>{L"--migrate"}) migrate_legacy();
+        else if (args.size() == 2 && args[0] == L"--uninstall" && (args[1] == L"0" || args[1] == L"1"))
+            return uninstall(args[1] == L"1");
+        else if (args[0] == L"--install" || args[0] == L"--verify" || args[0] == L"--update" ||
+                 args[0] == L"--export-gamebar") return install(args);
+        else throw hresult_invalid_argument();
+        return 0;
+    } catch (...) {
+        auto error = to_hresult();
+        if (!quiet && error != HRESULT_FROM_WIN32(ERROR_INSTALL_USEREXIT)) {
+            auto message = to_message();
+            MessageBoxW(nullptr, message.c_str(), product, MB_OK | MB_ICONERROR);
+        }
+        return HRESULT_FACILITY(error) == FACILITY_WIN32 ? HRESULT_CODE(error) : static_cast<int>(error);
+    }
+}

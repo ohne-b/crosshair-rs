@@ -97,7 +97,7 @@ impl Runtime {
         if candidate.settings.output_mode == OutputMode::GameBar
             && candidate.settings.output_mode != self.app.state.settings.output_mode
         {
-            ensure!(self.widget.is_some(), "{}", self.widget_unavailable());
+            self.ensure_widget()?;
             if let Some(hint) = self.app.status.widget.setup_hint() {
                 anyhow::bail!(hint);
             }

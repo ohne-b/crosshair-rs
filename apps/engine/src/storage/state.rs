@@ -9,9 +9,12 @@ use anyhow::{Context, Result, ensure};
 use crosshair_core::{AppState, Id, MAX_CONFIG_BYTES, migrate_state, validate_state};
 
 pub fn default_data_directory() -> Result<PathBuf> {
-    #[cfg(windows)]
-    if let Ok(data) = windows::Storage::ApplicationData::Current() {
-        return Ok(PathBuf::from(data.LocalFolder()?.Path()?.to_string()));
+    use crosshair_platform::desktop::{current_installation, local_app_data};
+
+    if let Some(installation) = current_installation()? {
+        return Ok(local_app_data()?
+            .join("crosshair-rs")
+            .join(installation.channel.data_folder()));
     }
     Ok(PathBuf::from(
         std::env::var_os("LOCALAPPDATA").context("Windows local app data is unavailable")?,
@@ -121,13 +124,21 @@ impl Store {
             "Settings exceed the storage limit"
         );
         let destination = self.root.join("state.json");
-        if destination.try_exists()? {
+        let backup = self.root.join("state.backup.json");
+        let previous = if destination.try_exists()? {
             let original = read_bounded(open_read(&destination)?, MAX_CONFIG_BYTES as u64)?;
             let old =
                 decode_state(&original).context("Current settings need recovery before saving")?;
             self.verify_assets(&old, false)?;
-            atomic_write(&self.root.join("state.backup.json"), |writer| {
-                writer.write_all(&original)?;
+            Some(original)
+        } else {
+            None
+        };
+        let changed = previous.as_deref() != Some(bytes.as_slice());
+        // Launch also saves. Keep the previous distinct snapshot until the live bytes change.
+        if (changed && previous.is_some()) || !backup.try_exists()? {
+            atomic_write(&backup, |writer| {
+                writer.write_all(previous.as_deref().unwrap_or(&bytes))?;
                 Ok(())
             })?;
         }
@@ -137,11 +148,13 @@ impl Store {
                 Ok(())
             })?;
         }
-        atomic_write(&destination, |writer| {
-            writer.write_all(&bytes)?;
-            Ok(())
-        })
-        .context("Settings could not be saved; the last durable state is preserved")?;
+        if changed {
+            atomic_write(&destination, |writer| {
+                writer.write_all(&bytes)?;
+                Ok(())
+            })
+            .context("Settings could not be saved; the last durable state is preserved")?;
+        }
         self.pending_assets
             .borrow_mut()
             .retain(|id, _| !state.assets.contains_key(id));
@@ -427,6 +440,28 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_save_keeps_the_previous_backup_or_rebuilds_a_missing_one() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let first = AppState::default();
+        let mut current = first.clone();
+        current.base_visible = !first.base_visible;
+        current.revision += 1;
+        {
+            let store = Store::open(directory.path())?;
+            store.save(&first)?;
+            store.save(&current)?;
+        }
+        let store = Store::open(directory.path())?;
+        let loaded = store.load()?;
+        store.save(&loaded)?;
+        assert_eq!(store.backup_state()?, first);
+        fs::remove_file(directory.path().join("state.backup.json"))?;
+        store.save(&loaded)?;
+        assert_eq!(store.backup_state()?, current);
+        Ok(())
+    }
+
+    #[test]
     fn migrating_old_versions_does_not_write_until_save_and_backup_preserves_original_bytes()
     -> Result<()> {
         for version in [1, 2, 3, 4] {
@@ -456,6 +491,7 @@ mod tests {
             assert_eq!(state.schema_version, crosshair_core::SCHEMA_VERSION);
             assert_eq!(fs::read(&path)?, original);
             assert!(!directory.path().join("state.backup.json").exists());
+            store.save(&state)?;
             store.save(&state)?;
             assert_eq!(
                 fs::read(directory.path().join("state.backup.json"))?,

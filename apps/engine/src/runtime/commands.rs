@@ -430,9 +430,11 @@ impl Runtime {
                 )?));
             }
             Command::OpenGameBar => {
-                let family = Identity::current()?
-                    .package_family
-                    .context("Install the Windows package to open its Game Bar widget")?;
+                let channel = self
+                    .widget_channel
+                    .context("Open the installed desktop app to use Game Bar")?;
+                self.ensure_widget()?;
+                let family = channel.widget_family();
                 let target =
                     format!("ms-gamebar://launch/activate/{family}_Widget_CrosshairOverlay");
                 return Ok(Some(lifecycle::open(&target, self.window.0)?));

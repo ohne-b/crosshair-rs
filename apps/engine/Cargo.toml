@@ -18,7 +18,6 @@ sha2 = "0.10.9"
 base64 = "0.22.1"
 minisign-verify = "0.3.0"
 semver = "1.0"
-windows-future = "0.3.2"
 
 [target.'cfg(windows)'.dependencies]
 sdl3 = { version = "0.22.1", features = ["build-from-source-static"] }
@@ -31,19 +30,12 @@ windows = { workspace = true, features = [
   "Win32_System_Registry",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Com",
-  "Win32_System_Com_StructuredStorage",
-  "Win32_System_Environment",
   "Win32_System_RemoteDesktop",
   "Win32_System_Power",
   "Win32_Networking_WinHttp",
-  "Win32_Storage_Packaging_Appx",
   "Win32_Storage_FileSystem",
-  "Storage",
-  "Storage_Search",
   "Management_Deployment",
   "ApplicationModel",
-  "Foundation",
-  "Foundation_Collections",
   "System",
   "Win32_UI_Controls",
   "Win32_UI_Accessibility",

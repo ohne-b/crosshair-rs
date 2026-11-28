@@ -14,7 +14,7 @@ use windows::{
             Authorization::ConvertSidToStringSidW, GetTokenInformation, PSID, TOKEN_GROUPS,
             TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER, TokenLogonSid, TokenUser,
         },
-        Storage::Packaging::Appx::{GetPackageFamilyName, GetPackageFullName},
+        Storage::Packaging::Appx::GetPackageFullName,
         System::{
             RemoteDesktop::ProcessIdToSessionId,
             Threading::{
@@ -33,7 +33,6 @@ pub struct Identity {
     pub logon_sid: String,
     pub session: u32,
     pub package: Option<String>,
-    pub package_family: Option<String>,
     pub image: PathBuf,
 }
 
@@ -79,20 +78,33 @@ impl Identity {
             )?;
             let image =
                 PathBuf::from(String::from_utf16(&path[..length as usize])?).canonicalize()?;
-            let package = package_name(process, false)?;
-            let package_family = package_name(process, true)?;
+            let package = package_name(process)?;
             Ok(Self {
                 user_sid,
                 logon_sid,
                 session,
                 package,
-                package_family,
                 image,
             })
         }
     }
 
     pub fn verify_peer(&self, peer: &Self, allowed_files: &[&str]) -> Result<()> {
+        self.verify_peer_at(
+            peer,
+            allowed_files,
+            self.package.as_deref(),
+            self.image.parent(),
+        )
+    }
+
+    pub(crate) fn verify_peer_at(
+        &self,
+        peer: &Self,
+        allowed_files: &[&str],
+        package: Option<&str>,
+        directory: Option<&std::path::Path>,
+    ) -> Result<()> {
         ensure!(
             peer.user_sid == self.user_sid
                 && peer.logon_sid == self.logon_sid
@@ -100,7 +112,7 @@ impl Identity {
             "IPC peer belongs to another user or logon session"
         );
         ensure!(
-            peer.package == self.package,
+            peer.package.as_deref() == package,
             "IPC peer package version does not match"
         );
         let name = peer
@@ -115,7 +127,7 @@ impl Identity {
             "Unexpected IPC executable"
         );
         ensure!(
-            peer.image.parent() == self.image.parent(),
+            peer.image.parent() == directory,
             "IPC executable is outside the application directory"
         );
         Ok(())
@@ -123,8 +135,9 @@ impl Identity {
 }
 
 pub fn instance_scope(scope: &str) -> Result<String> {
-    let family = unsafe { package_name(GetCurrentProcess(), true)? };
-    qualified_scope(scope, family.as_deref())
+    let installation = crate::desktop::current_installation()?;
+    let channel = installation.as_ref().map(|app| app.channel.name());
+    qualified_scope(scope, channel)
 }
 
 fn qualified_scope(scope: &str, family: Option<&str>) -> Result<String> {
@@ -196,14 +209,10 @@ pub(crate) unsafe fn sid_string(sid: PSID) -> Result<String> {
     }
 }
 
-unsafe fn package_name(process: HANDLE, family: bool) -> Result<Option<String>> {
+unsafe fn package_name(process: HANDLE) -> Result<Option<String>> {
     unsafe {
         let mut length = 0;
-        let result = if family {
-            GetPackageFamilyName(process, &mut length, None)
-        } else {
-            GetPackageFullName(process, &mut length, None)
-        };
+        let result = GetPackageFullName(process, &mut length, None);
         if result == APPMODEL_ERROR_NO_PACKAGE {
             return Ok(None);
         }
@@ -212,11 +221,7 @@ unsafe fn package_name(process: HANDLE, family: bool) -> Result<Option<String>> 
             "Could not inspect package identity"
         );
         let mut buffer = vec![0; length as usize];
-        let result = if family {
-            GetPackageFamilyName(process, &mut length, Some(PWSTR(buffer.as_mut_ptr())))
-        } else {
-            GetPackageFullName(process, &mut length, Some(PWSTR(buffer.as_mut_ptr())))
-        };
+        let result = GetPackageFullName(process, &mut length, Some(PWSTR(buffer.as_mut_ptr())));
         result.ok()?;
         Ok(Some(PCWSTR(buffer.as_ptr()).to_string()?))
     }
@@ -234,6 +239,33 @@ mod tests {
         assert_ne!(stable, qualified_scope("app", None)?);
         assert_eq!(qualified_scope("app", None)?, "app");
         assert!(qualified_scope("app.Crosshair.Example_publisher", None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn widget_peers_must_match_the_registered_package_path_and_logon() -> Result<()> {
+        let own = Identity::current()?;
+        let directory = own.image.with_file_name("registered-widget");
+        let mut peer = own.clone();
+        peer.image = directory.join("crosshair-gamebar.exe");
+        peer.package = Some("widget_1_x64".into());
+        let check = |identity: &Identity| {
+            own.verify_peer_at(
+                identity,
+                &["crosshair-gamebar.exe"],
+                Some("widget_1_x64"),
+                Some(&directory),
+            )
+        };
+        check(&peer)?;
+        peer.session += 1;
+        assert!(check(&peer).is_err());
+        peer.session = own.session;
+        peer.package = Some("widget_2_x64".into());
+        assert!(check(&peer).is_err());
+        peer.package = Some("widget_1_x64".into());
+        peer.image = directory.join("other").join("crosshair-gamebar.exe");
+        assert!(check(&peer).is_err());
         Ok(())
     }
 

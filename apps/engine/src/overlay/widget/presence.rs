@@ -1,6 +1,7 @@
 use std::{ffi::c_void, fs::File, path::PathBuf};
 
 use anyhow::Result;
+use crosshair_platform::desktop::local_app_data;
 use windows::{
     Win32::{
         Foundation::{ERROR_SHARING_VIOLATION, HANDLE, HWND, LPARAM, WPARAM},
@@ -26,11 +27,13 @@ pub struct WindowPresence {
 }
 
 impl WindowPresence {
-    pub fn for_package(session: u32, hwnd: HWND) -> Result<Self> {
-        let folder = windows::Storage::ApplicationData::Current()?
-            .TemporaryFolder()?
-            .Path()?;
-        Self::watch(folder.to_os_string().into(), session, hwnd)
+    pub fn for_package(family: &str, session: u32, hwnd: HWND) -> Result<Self> {
+        let folder = local_app_data()?
+            .join("Packages")
+            .join(family)
+            .join("TempState");
+        std::fs::create_dir_all(&folder)?;
+        Self::watch(folder, session, hwnd)
     }
 
     fn watch(folder: PathBuf, session: u32, hwnd: HWND) -> Result<Self> {

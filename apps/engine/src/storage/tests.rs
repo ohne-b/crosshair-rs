@@ -236,6 +236,25 @@ fn png_and_svg_export_the_base_pose_with_animation_definitions_present() -> Resu
 }
 
 #[test]
+fn first_save_leaves_a_recoverable_backup_when_the_primary_is_missing() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let state = AppState {
+        base_visible: false,
+        ..AppState::default()
+    };
+    let store = Store::open(directory.path())?;
+    store.save(&state)?;
+    drop(store);
+    // This is the on-disk state after publishing the backup but before publishing the primary.
+    fs::remove_file(directory.path().join("state.json"))?;
+    let store = Store::open(directory.path())?;
+    assert!(store.load().is_err());
+    assert_eq!(store.recover_backup()?, state);
+    assert_eq!(store.load()?, state);
+    Ok(())
+}
+
+#[test]
 fn existing_assets_or_backup_prevent_missing_settings_defaults() -> Result<()> {
     for evidence in ["asset", "backup", "marker"] {
         let directory = tempfile::tempdir()?;
@@ -469,19 +488,24 @@ fn backup_recovery_preserves_corruption_and_gc_respects_backup_and_history() -> 
     store.save(&state)?;
     assert_eq!(store.collect_assets(&state, &BTreeSet::new())?, 0);
     store.save(&state)?;
+    assert_eq!(store.collect_assets(&state, &BTreeSet::new())?, 0);
+    let previous = state.clone();
+    state.base_visible = !state.base_visible;
+    state.revision += 1;
+    store.save(&state)?;
     assert_eq!(store.collect_assets(&state, &BTreeSet::from([image]))?, 0);
     assert_eq!(store.collect_assets(&state, &BTreeSet::new())?, 1);
     fs::write(directory.path().join("state.json"), b"{broken")?;
     assert!(store.save(&state).is_err());
-    assert_eq!(store.recover_backup()?, state);
-    assert_eq!(store.load()?, state);
+    assert_eq!(store.recover_backup()?, previous);
+    assert_eq!(store.load()?, previous);
     assert!(
         fs::read_dir(directory.path())?.any(|entry| entry.is_ok_and(|entry| entry
             .file_name()
             .to_string_lossy()
             .starts_with("state-recovery-")))
     );
-    assert!(store.collect_assets(&state, &BTreeSet::new()).is_err());
+    assert!(store.collect_assets(&previous, &BTreeSet::new()).is_err());
     Ok(())
 }
 

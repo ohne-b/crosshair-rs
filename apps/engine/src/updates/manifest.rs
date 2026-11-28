@@ -37,7 +37,6 @@ pub struct Platforms {
 pub struct Artifact {
     pub url: String,
     pub signature: String,
-    pub package_signature: String,
 }
 
 impl Manifest {
@@ -53,7 +52,7 @@ impl Manifest {
 
     pub fn validate(&self) -> Result<Version> {
         ensure!(
-            self.schema_version == 1,
+            self.schema_version == 2,
             "Unsupported update metadata version"
         );
         let version = release_version(&self.version)?;
@@ -73,15 +72,17 @@ impl Manifest {
                     "{RELEASES}download/v{0}/crosshair-rs-{0}-windows-x64-setup.exe",
                     self.version
                 ),
-            "Unexpected update asset URL"
+            "Unexpected desktop installer URL"
         );
-        for encoded in [&artifact.signature, &artifact.package_signature] {
-            ensure!(encoded.len() <= 4096, "Update signature exceeds its limit");
-            ensure!(
-                signature(encoded)?.trusted_comment() == format!("version:{}", self.version),
-                "Signature does not authenticate this release version"
-            );
-        }
+        ensure!(
+            artifact.signature.len() <= 4096,
+            "Signature exceeds its limit"
+        );
+        ensure!(
+            signature(&artifact.signature)?.trusted_comment()
+                == format!("desktop:{}", self.version),
+            "Signature does not authenticate this installer and version"
+        );
         Ok(version)
     }
 
@@ -138,6 +139,7 @@ pub fn mapped_version(version: &Version) -> u64 {
     (version.major << 48) | (version.minor << 32) | (version.patch << 16) | revision
 }
 
+#[cfg(test)]
 pub fn product_version(package: u64) -> String {
     let base = format!(
         "{}.{}.{}",
@@ -177,38 +179,14 @@ fn signature(encoded: &str) -> Result<Signature> {
     Signature::decode(std::str::from_utf8(&decoded)?).context("Invalid Minisign signature")
 }
 
-pub fn verify(
-    reader: &mut impl Read,
-    manifest: &Manifest,
-    key: &PublicKey,
-    cancelled: impl FnMut() -> Result<()>,
-) -> Result<(u64, String)> {
-    manifest.validate()?;
-    verify_bytes(
-        reader,
-        &manifest.artifact().package_signature,
-        key,
-        cancelled,
-    )
-}
-
 pub fn verify_setup(
     reader: &mut impl Read,
     manifest: &Manifest,
     key: &PublicKey,
-    cancelled: impl FnMut() -> Result<()>,
-) -> Result<(u64, String)> {
-    manifest.validate()?;
-    verify_bytes(reader, &manifest.artifact().signature, key, cancelled)
-}
-
-fn verify_bytes(
-    reader: &mut impl Read,
-    encoded: &str,
-    key: &PublicKey,
     mut cancelled: impl FnMut() -> Result<()>,
 ) -> Result<(u64, String)> {
-    let signature = signature(encoded)?;
+    manifest.validate()?;
+    let signature = signature(&manifest.artifact().signature)?;
     // Release signatures must use Minisign's prehashed mode. This verifier
     // authenticates both the streamed bytes and the trusted version comment.
     let mut verifier = key

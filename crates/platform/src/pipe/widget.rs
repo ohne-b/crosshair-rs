@@ -1,65 +1,34 @@
-use crate::identity::{Identity, owned, raw, sid_string};
-use anyhow::{Context, Result, ensure};
+use crate::identity::{owned, raw, sid_string};
+use anyhow::{Result, ensure};
 use windows::Win32::{
-    Foundation::{HLOCAL, LocalFree, WIN32_ERROR},
-    NetworkManagement::WindowsFirewall::{
-        NetworkIsolationEnumAppContainers, NetworkIsolationFreeAppContainers,
-    },
+    Foundation::{HLOCAL, LocalFree},
     Security::{
         ACL,
         Authorization::{
             EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo, SE_KERNEL_OBJECT, SetEntriesInAclW,
             SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
         },
-        DACL_SECURITY_INFORMATION, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, TOKEN_ACCESS_MASK,
-        TOKEN_QUERY,
+        DACL_SECURITY_INFORMATION, FreeSid,
+        Isolation::DeriveAppContainerSidFromAppContainerName,
+        NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, TOKEN_ACCESS_MASK, TOKEN_QUERY,
     },
     Storage::FileSystem::{READ_CONTROL, WRITE_DAC},
     System::Threading::{GetCurrentProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
 };
 
-pub(super) fn prepare_access(identity: &Identity) -> Result<String> {
-    let family = identity
-        .package_family
-        .as_deref()
-        .context("Game Bar requires the installed package")?;
-    // Deriving our own family SID inside a packaged desktop process can succeed with a null SID.
-    let mut count = 0;
-    let mut entries = std::ptr::null_mut();
+pub(super) fn prepare_access(family: &str) -> Result<String> {
     unsafe {
-        WIN32_ERROR(NetworkIsolationEnumAppContainers(
-            0,
-            &mut count,
-            &mut entries,
-        ))
-        .ok()?;
-        let result = (|| {
-            ensure!(
-                !entries.is_null(),
-                "Windows has no registered AppContainers"
-            );
-            let container = std::slice::from_raw_parts(entries, count as usize)
-                .iter()
-                .find(|entry| {
-                    !entry.appContainerName.is_null()
-                        && entry
-                            .appContainerName
-                            .to_string()
-                            .is_ok_and(|name| name.eq_ignore_ascii_case(family))
-                })
-                .context("Windows has no AppContainer registered for the Game Bar widget")?;
-            let sid = PSID(container.appContainerSid.cast());
-            ensure!(
-                !sid.is_invalid(),
-                "The registered Game Bar widget has no SID"
-            );
-            let value = sid_string(sid)?;
+        // Windows derives a package's AppContainer SID from its family name.
+        let sid = DeriveAppContainerSidFromAppContainerName(&windows::core::HSTRING::from(family))?;
+        ensure!(
+            !sid.is_invalid(),
+            "The Game Bar widget has no AppContainer SID"
+        );
+        let result = sid_string(sid).and_then(|value| {
             allow_widget_queries(sid)?;
             Ok(value)
-        })();
-        if !entries.is_null() {
-            NetworkIsolationFreeAppContainers(entries);
-        }
+        });
+        FreeSid(sid);
         result
     }
 }

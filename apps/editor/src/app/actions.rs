@@ -120,10 +120,6 @@ impl App {
                 self.hwnd()?,
                 "https://github.com/ohne-b/crosshair-rs/blob/main/LICENSE.md",
             )?,
-            "get-installer" => dialogs::open_url(
-                self.hwnd()?,
-                "https://github.com/ohne-b/crosshair-rs/releases",
-            )?,
             "release-notes" => {
                 let url = self
                     .status

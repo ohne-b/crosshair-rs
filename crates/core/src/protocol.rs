@@ -339,6 +339,8 @@ pub struct WidgetStatus {
 }
 
 impl WidgetStatus {
+    pub const SETUP_REQUIRED: &'static str = "Run crosshair-rs Setup and select Game Bar support";
+
     pub fn is_open(&self) -> bool {
         self.window_open || self.connected
     }
@@ -346,7 +348,7 @@ impl WidgetStatus {
     /// Setup the user can finish before the engine prepares any pixels.
     pub fn setup_hint(&self) -> Option<&'static str> {
         if !self.installed {
-            Some("Install the Windows package to use Game Bar")
+            Some(Self::SETUP_REQUIRED)
         } else if !self.is_open() {
             Some("Open the crosshair widget in Game Bar and pin it")
         } else if !self.connected {
@@ -441,7 +443,7 @@ mod tests {
         let mut widget = WidgetStatus::default();
         assert_eq!(
             widget.setup_hint(),
-            Some("Install the Windows package to use Game Bar")
+            Some("Run crosshair-rs Setup and select Game Bar support")
         );
         widget.installed = true;
         assert_eq!(
