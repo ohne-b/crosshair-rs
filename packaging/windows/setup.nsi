@@ -268,28 +268,41 @@ Function OptionsPage
     ${EndIf}
     ${NSD_CreateCheckbox} 0 54u 100% 13u "Game Bar support"
     Pop $GameBarControl
+    ClearErrors
     ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent --has-gamebar' $0
+    IfErrors 0 +2
+    StrCpy $0 -1
     ${If} $0 == 0
         StrCpy $1 "Clear this option to remove the widget."
-    ${Else}
+    ${ElseIf} $0 == 1
         StrCpy $1 "You can add the widget later by running Setup again."
+    ${Else}
+        StrCpy $1 "Run Setup again to add the widget, or clear this option to remove it."
     ${EndIf}
     ${If} $GameBar == "keep"
         ${If} $0 == 0
             ${NSD_Check} $GameBarControl
+        ${ElseIf} $0 != 1
+            EnableWindow $GameBarControl 0
+            StrCpy $1 "Setup could not check whether the widget is installed. This update will keep your current choice."
         ${EndIf}
     ${Else}
         ${NSD_SetState} $GameBarControl $GameBar
     ${EndIf}
+    ${NSD_OnClick} $GameBarControl GameBarChanged
     ${NSD_CreateLabel} 12u 70u 90% 34u "Show your crosshair in supported fullscreen games with Xbox Game Bar. $1"
     Pop $0
     nsDialogs::Show
 FunctionEnd
 
+Function GameBarChanged
+    Pop $0
+    ${NSD_GetState} $GameBarControl $GameBar
+FunctionEnd
+
 Function OptionsLeave
     ${NSD_GetState} $DesktopControl $DesktopShortcut
     ${NSD_GetState} $StartupControl $StartAtLogin
-    ${NSD_GetState} $GameBarControl $GameBar
     ; A silent upgrade preserves preferences. An interactive choice is explicit.
     ${If} $StartAtLogin == $OriginalStartup
         StrCpy $StartAtLogin "keep"

@@ -625,7 +625,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (args.empty()) throw hresult_invalid_argument();
         if (args == std::vector<std::wstring>{L"--startup-default"})
             return startup_default();
-        if (args == std::vector<std::wstring>{L"--has-gamebar"}) return has_gamebar() ? 0 : 1;
+        if (args == std::vector<std::wstring>{L"--has-gamebar"}) {
+            // Reserve 1 for a successful lookup that found no widget.
+            try { return has_gamebar() ? 0 : 1; }
+            catch (...) { return 2; }
+        }
         if (args == std::vector<std::wstring>{L"--migrate"}) migrate_legacy();
         else if (args.size() == 2 && args[0] == L"--uninstall" && (args[1] == L"0" || args[1] == L"1"))
             return uninstall(args[1] == L"1");
