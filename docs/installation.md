@@ -6,7 +6,7 @@ Requires Windows 11, x64. Xbox Game Bar is needed only for Game Bar display mode
 
 1. Download `crosshair-rs-VERSION-windows-x64-setup.exe` from [Releases](https://github.com/ohne-b/crosshair-rs/releases).
 2. Run setup and choose an installation folder. The default is `C:\Program Files\crosshair-rs`. To use another drive, choose an empty folder under an existing location where only administrators can change installed files.
-3. Leave **Game Bar support** selected to install the fullscreen widget for your Windows account. Choose whether to create a desktop shortcut and launch the overlay at sign-in.
+3. Leave **Game Bar support** selected to install the fullscreen widget for your Windows account. The widget needs administrator approval from that same account. If you use another account's administrator credentials, clear this option to install the desktop app. Choose your shortcut and sign-in preferences.
 4. Approve the Windows installation prompts, then open **crosshair-rs** from Start.
 
 Setup includes the widget and its runtime dependency, so installation works
@@ -27,7 +27,7 @@ For a source build, see [Contributing](CONTRIBUTING.md#development).
 ## Fullscreen with Game Bar
 
 1. In **Settings > Display**, choose **Game Bar**. If you skipped the widget during
-   installation, quit crosshair-rs from the tray and rerun the same setup with **Game Bar support** selected.
+   installation, quit crosshair-rs from the tray and rerun the same setup with **Game Bar support** selected. Clearing the option removes this account's widget and keeps your saved crosshairs. App updates remember your choice.
 2. Click **Open widget**. If the toolbar is hidden, press **Win+G**. You can
    also open **crosshair-rs** (or **crosshair-rs Preview**) from **Widgets**.
    Pin it on your target display and turn on **Enable click-through**.

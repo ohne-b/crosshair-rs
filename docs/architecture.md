@@ -1006,7 +1006,9 @@ hashes and requires the matching desktop version and channel. Its native helper
 requests administrator approval for the same Windows user and calls
 `PackageManager.AddPackageByUriAsync` with `AllowUnsigned`. A healthy x64
 VCLibs runtime meeting the minimum version can serve multiple applications.
-Setup supplies the bundled Microsoft-signed dependency when needed. Selecting
+Setup supplies the bundled Microsoft-signed dependency when needed. Clearing
+the component removes the current user's widget and retains the shared runtime.
+Desktop updates follow that user's existing widget registration. Selecting
 Game Bar in the editor checks local registration.
 
 ### Packaging and publication

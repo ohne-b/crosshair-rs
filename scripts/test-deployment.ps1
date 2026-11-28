@@ -185,6 +185,14 @@ try {
     if ((Get-FileHash -LiteralPath $desktopLink).Hash -cne $linkHash) { throw 'Updating lost a desktop shortcut customization.' }
     Invoke-Program $setup '/S /GAMEBAR=1'
     Assert-WidgetVersion $build.packageVersion
+    $framework = @(Get-AppxPackage -Name 'Microsoft.VCLibs.140.00' | Where-Object Architecture -eq X64 | ForEach-Object PackageFullName)
+    if (!$framework) { throw 'The installed widget has no registered x64 runtime.' }
+    Invoke-Program $setup '/S /GAMEBAR=0'
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Clearing Game Bar left the widget registered.' }
+    Invoke-Program $setup '/S /UPDATE'
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Updating reinstalled the removed widget.' }
+    $remaining = @(Get-AppxPackage -Name 'Microsoft.VCLibs.140.00' | ForEach-Object PackageFullName)
+    if (@($framework | Where-Object { $_ -notin $remaining }).Count) { throw 'Removing Game Bar removed a shared runtime.' }
     Uninstall-Desktop $false
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Default uninstall did not keep settings.' }
     Assert-DesktopUpgrade $stateHash
