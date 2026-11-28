@@ -1,11 +1,7 @@
 #include <windows.h>
-#include <string_view>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
-#include <shobjidl.h>
-#include <propkey.h>
-#include <propvarutil.h>
 #include <sddl.h>
 #include <bcrypt.h>
 #include <winrt/Windows.Foundation.h>
@@ -13,9 +9,9 @@
 #include <winrt/Windows.Management.Deployment.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.System.h>
+#include <algorithm>
 #include <array>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 #include "payload.h"
@@ -122,6 +118,19 @@ struct Staging {
     }
 };
 
+void require_desktop() {
+    // Match the channel and SemVer in the machine installer registration even
+    // when this component was opened directly from a release download.
+    std::array<wchar_t, 130> version{};
+    DWORD size = sizeof(version);
+    auto result = RegGetValueW(HKEY_LOCAL_MACHINE, desktop_key, L"DisplayVersion",
+        RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_SZ, nullptr, version.data(), &size);
+    if (result != ERROR_SUCCESS || size != sizeof(desktop_version) ||
+        !std::equal(std::begin(desktop_version), std::end(desktop_version), version.begin()))
+        throw hresult_error(HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH),
+            L"Install the matching crosshair-rs desktop version first, then add Game Bar support from Settings.");
+}
+
 void deploy(fs::path const& source) {
     Staging staging;
     auto package = staging.path / L"package.msix";
@@ -144,147 +153,6 @@ void deploy(fs::path const& source) {
     if (FAILED(result.ExtendedErrorCode())) throw hresult_error(result.ExtendedErrorCode(), result.ErrorText());
 }
 
-Windows::ApplicationModel::Package installed() {
-    PackageManager manager;
-    for (auto const& package : manager.FindPackagesForUser(L"", payload_name, payload_publisher)) {
-        auto id = package.Id();
-        auto v = id.Version();
-        auto version = std::to_wstring(v.Major) + L"." + std::to_wstring(v.Minor) + L"." +
-            std::to_wstring(v.Build) + L"." + std::to_wstring(v.Revision);
-        if (id.Architecture() == Windows::System::ProcessorArchitecture::X64 &&
-            version == payload_version && package.Status().VerifyIsOK()) return package;
-    }
-    throw hresult_error(E_FAIL, L"Windows has not registered this version of crosshair-rs.");
-}
-
-DWORD activate(std::wstring const& app, std::wstring const& arguments) {
-    auto manager = create_instance<IApplicationActivationManager>(CLSID_ApplicationActivationManager, CLSCTX_LOCAL_SERVER);
-    DWORD process{};
-    check_hresult(manager->ActivateApplication(app.c_str(), arguments.c_str(), AO_NONE, &process));
-    return process;
-}
-
-void enable_startup(Windows::ApplicationModel::Package const& package) {
-    PWSTR local{};
-    check_hresult(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local));
-    auto directory = fs::path(local) / L"Packages" / std::wstring(package.Id().FamilyName()) / L"LocalState";
-    CoTaskMemFree(local);
-    // A new reply in setup's AppData temp folder can be redirected away from the unpackaged reader.
-    fs::create_directories(directory);
-    GUID id{};
-    check_hresult(CoCreateGuid(&id));
-    wchar_t name[40]{};
-    StringFromGUID2(id, name, 40);
-    auto reply = directory / (std::wstring(L"startup-") + name + L".txt");
-    auto arguments = std::wstring(L"--configure-startup true --reply-file \"") + reply.wstring() + L"\"";
-    activate(std::wstring(package.Id().FamilyName()) + L"!Engine", arguments);
-    // Activation may return a resident engine; completion is the atomic reply, not process exit.
-    auto deadline = GetTickCount64() + 30000;
-    while (!fs::exists(reply)) {
-        if (GetTickCount64() >= deadline)
-            throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"Windows did not finish changing launch at sign-in.");
-        Sleep(50);
-    }
-    if (fs::file_size(reply) > 16384)
-        throw hresult_error(E_FAIL, L"Windows did not return a valid startup configuration result.");
-    std::ifstream stream(reply, std::ios::binary);
-    std::string result((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    stream.close();
-    check_bool(DeleteFileW(reply.c_str()));
-    if (result != "ok") {
-        if (result.starts_with("error\n")) throw hresult_error(E_FAIL, to_hstring(result.substr(6)));
-        throw hresult_error(E_FAIL, L"Launch at sign-in could not be configured. Open crosshair-rs Settings and try again.");
-    }
-}
-
-fs::path desktop_shortcut_path(std::wstring const& name) {
-    PWSTR raw{};
-    check_hresult(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &raw));
-    fs::path path = fs::path(raw) / (name + L".lnk");
-    CoTaskMemFree(raw);
-    return path;
-}
-
-bool owns_shortcut(fs::path const& path, std::wstring const& app) {
-    com_ptr<IShellItem2> item;
-    if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(item.put())))) return false;
-    for (auto const& key : {PKEY_AppUserModel_ID, PKEY_Link_TargetParsingPath}) {
-        PWSTR value{};
-        auto status = item->GetString(key, &value);
-        auto matches = SUCCEEDED(status) && value && app == value;
-        CoTaskMemFree(value);
-        if (!matches) return false;
-    }
-    return true;
-}
-
-std::wstring shortcut_name() {
-    return std::wstring_view(payload_name).ends_with(L".Preview") ? L"crosshair-rs Preview" : L"crosshair-rs";
-}
-
-int shortcut_defaults() {
-    PackageManager manager;
-    auto packages = manager.FindPackagesForUser(L"", payload_name, payload_publisher);
-    auto current = packages.First();
-    auto path = desktop_shortcut_path(shortcut_name());
-    if (!fs::exists(path)) return !current.HasCurrent();
-    if (!current.HasCurrent()) return 2; // Leave an existing link alone until Windows can resolve its target.
-    return owns_shortcut(path, std::wstring(current.Current().Id().FamilyName()) + L"!Editor");
-}
-
-fs::path shortcut_icon(Windows::ApplicationModel::Package const& package) {
-    PWSTR local{};
-    check_hresult(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local));
-    auto shell = fs::path(local) / L"Packages" / std::wstring(package.Id().FamilyName()) / L"LocalState" / L"Shell";
-    CoTaskMemFree(local);
-    fs::create_directories(shell);
-    auto icon = shell / L"crosshair.ico";
-    fs::copy_file(fs::path(package.InstalledPath().c_str()) / L"Assets" / L"app.ico", icon, fs::copy_options::skip_existing);
-    return icon;
-}
-
-void set_desktop_shortcut(std::wstring const& app, bool enabled, Windows::ApplicationModel::Package const& package) {
-    auto name = shortcut_name();
-    auto path = desktop_shortcut_path(name);
-    if (fs::exists(path)) {
-        if (!owns_shortcut(path, app)) {
-            if (enabled) throw hresult_error(E_FAIL, L"A different shortcut already uses the crosshair-rs name.");
-            return;
-        }
-        if (!enabled) {
-            check_bool(DeleteFileW(path.c_str()));
-            SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, path.c_str(), nullptr);
-        }
-        return;
-    }
-    if (!enabled) {
-        return;
-    }
-    PIDLIST_ABSOLUTE target{};
-    auto parsing_name = std::wstring(L"shell:AppsFolder\\") + app;
-    check_hresult(SHParseDisplayName(parsing_name.c_str(), nullptr, &target, 0, nullptr));
-    struct Pidl { PIDLIST_ABSOLUTE value; ~Pidl() { CoTaskMemFree(value); } } expected{target};
-    auto link = create_instance<IShellLinkW>(CLSID_ShellLink);
-    check_hresult(link->SetIDList(target));
-    check_hresult(link->SetDescription(name.c_str()));
-    check_hresult(link->SetIconLocation(shortcut_icon(package).c_str(), 0));
-    auto properties = link.as<IPropertyStore>();
-    PROPVARIANT identity{};
-    check_hresult(InitPropVariantFromString(app.c_str(), &identity));
-    auto status = properties->SetValue(PKEY_AppUserModel_ID, identity);
-    PropVariantClear(&identity);
-    check_hresult(status);
-    check_hresult(properties->Commit());
-    check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
-    SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW, path.c_str(), nullptr);
-}
-
-bool option(std::wstring const& value) {
-    if (value == L"0") return false;
-    if (value == L"1") return true;
-    throw hresult_invalid_argument();
-}
-
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool quiet = false;
     try {
@@ -294,16 +162,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (!argv) throw_last_error();
         std::vector<std::wstring> args(argv, argv + argc);
         LocalFree(argv);
-        if (args.size() == 2 && args[1] == L"--shortcut-defaults") {
-            quiet = true;
-            return shortcut_defaults();
-        }
         auto verify_only = args.size() == 2 && args[1] == L"--verify";
         quiet = verify_only || (args.size() > 1 && args[1].ends_with(L"-silent"));
         auto elevated = args.size() == 3 && (args[1] == L"--elevated" || args[1] == L"--elevated-silent");
-        auto apply_options = args.size() == 4 && (args[1] == L"--options" || args[1] == L"--options-silent");
-        auto launch = args.size() == 2 && args[1] == L"--launch";
-        if (!(verify_only || apply_options || launch || (args.size() == 2 && (args[1] == L"--install" || args[1] == L"--install-silent")) || elevated))
+        if (!(verify_only || (args.size() == 2 && (args[1] == L"--install" || args[1] == L"--install-silent")) || elevated))
             throw hresult_invalid_argument();
         std::array<wchar_t, 32768> image{};
         auto length = GetModuleFileNameW(nullptr, image.data(), static_cast<DWORD>(image.size()));
@@ -317,18 +179,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         verify(package.get(), payload_hash);
         verify(framework.get(), framework_hash);
         if (verify_only) return 0;
-        if (apply_options || launch) {
-            auto package_info = installed();
-            auto app = std::wstring(package_info.Id().FamilyName()) + L"!Editor";
-            if (launch) { activate(app, L""); return 0; }
-            auto keep_desktop = args[2] == L"keep";
-            auto desktop = !keep_desktop && option(args[2]);
-            auto startup = option(args[3]);
-            // An unchecked option must not disable an existing sign-in preference on upgrade.
-            if (startup) enable_startup(package_info);
-            if (!keep_desktop) set_desktop_shortcut(app, desktop, package_info);
-            return 0;
-        }
+        require_desktop();
         if (elevated && args[2] != user_sid())
             throw hresult_error(E_ACCESSDENIED, L"Approve installation using the same Windows account.");
         if (IsUserAnAdmin()) {
@@ -336,7 +187,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 try { deploy(directory); return 0; }
                 catch (hresult_error const& error) {
                     if (quiet || error.code() != HRESULT_FROM_WIN32(ERROR_PACKAGES_IN_USE)) throw;
-                    std::wstring message = L"Save your edits, choose Quit from the crosshair-rs tray icon, then select Retry.\n\n";
+                    std::wstring message = L"Close the crosshair-rs Game Bar widget, then select Retry.\n\n";
                     message += error.message();
                     if (MessageBoxW(nullptr, message.c_str(), L"Close crosshair-rs to update",
                         MB_RETRYCANCEL | MB_ICONINFORMATION) != IDRETRY)
@@ -370,7 +221,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 message += L"Windows already has a different build with this version number. Use a newer setup to keep your settings.\n\n";
             message += to_message();
             message += code;
-            MessageBoxW(nullptr, message.c_str(), L"crosshair-rs Setup", MB_OK | MB_ICONERROR);
+            MessageBoxW(nullptr, message.c_str(), L"crosshair-rs Game Bar Setup", MB_OK | MB_ICONERROR);
         }
         return static_cast<int>(error);
     }

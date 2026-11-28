@@ -14,7 +14,8 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $packageRoot = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $repoRoot 'target/packages' }
 New-Item -ItemType Directory -Force $packageRoot | Out-Null
 $productVersion = Get-WorkspaceProductVersion $repoRoot
-if ($Publisher -notmatch ', OID\.2\.25\.311729368913984317654407730594956997722=1$') { throw 'The publisher must use the Windows unsigned-package namespace.' }
+# The desktop IPC and migration contracts pin the publisher-derived family ID.
+if ($Publisher -cne 'CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1') { throw 'The Game Bar package must use the project publisher.' }
 $msixVersion = & node (Join-Path $PSScriptRoot 'release.mjs') package-version $productVersion
 if ($LASTEXITCODE) { throw 'The workspace version cannot be mapped to MSIX.' }
 if ($ReleaseCandidate -and (!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -or !$env:CROSSHAIR_PACKAGE_PUBLISHER -or $Publisher -ne $env:CROSSHAIR_PACKAGE_PUBLISHER)) { throw 'Release candidates require the configured update public key and exact package publisher.' }
@@ -94,17 +95,22 @@ if ($ReleaseCandidate) {
 } elseif ($buildConfiguration.updatesConfigured -or $buildConfiguration.updatePublicKey -or $buildConfiguration.packagePublisher) { throw 'Development packages must contain an updater-disabled engine. Rebuild with production variables unset.' }
 $stage = Join-Path $packageRoot ('stage-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
-foreach ($file in $required) { Copy-Item -LiteralPath $file -Destination $stage }
+$desktop = Join-Path $packageRoot ('desktop-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $desktop | Out-Null
+foreach ($file in $required[0..1]) { Copy-Item -LiteralPath $file -Destination $desktop }
+foreach ($file in $required[2..($required.Count-1)]) { Copy-Item -LiteralPath $file -Destination $stage }
 Copy-Item -LiteralPath (Join-Path $repoRoot 'packaging/windows/Assets') -Destination $stage -Recurse
-Copy-Item -LiteralPath (Join-Path $repoRoot 'assets/app.ico') -Destination (Join-Path $stage 'Assets/app.ico')
+New-Item -ItemType Directory -Path (Join-Path $desktop 'Assets') | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'assets/app.ico') -Destination (Join-Path $desktop 'Assets/app.ico')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE.md') -Destination $stage
-Copy-Item -LiteralPath (Join-Path $repoRoot 'README.md') -Destination $stage
+Copy-Item -LiteralPath (Join-Path $repoRoot 'README.md') -Destination $desktop
 Copy-Item -LiteralPath (Join-Path $repoRoot 'NOTICE.md') -Destination $stage
-$licenses = Join-Path $stage 'Licenses'
+foreach ($name in 'LICENSE.md','NOTICE.md') { Copy-Item -LiteralPath (Join-Path $repoRoot $name) -Destination $desktop }
+$licenses = Join-Path $desktop 'Licenses'
 New-Item -ItemType Directory -Path $licenses | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'assets/fonts/OFL.txt') -Destination (Join-Path $licenses 'Manrope-OFL.txt')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'assets/icons/LICENSE') -Destination (Join-Path $licenses 'Tabler-MIT.txt')
-Copy-Item -LiteralPath (Join-Path $gamebarOutput 'CppWinRT-LICENSE') -Destination $licenses
+Copy-Item -LiteralPath (Join-Path $gamebarOutput 'CppWinRT-LICENSE') -Destination $stage
 & node (Join-Path $PSScriptRoot 'generate-notices.mjs') (Join-Path $licenses 'third-party-rust.md')
 if ($LASTEXITCODE -ne 0) { throw 'Dependency license collection failed; no installer was produced.' }
 [xml]$manifest = Get-Content -LiteralPath (Join-Path $repoRoot 'packaging/windows/AppxManifest.xml') -Raw
@@ -112,7 +118,7 @@ $manifest.Package.Identity.SetAttribute('Publisher', $Publisher)
 $manifest.Package.Identity.SetAttribute('Version', [string]$msixVersion)
 if (!$ReleaseCandidate) {
     $manifest.Package.Identity.Name += '.Preview'
-    $manifest.Package.Properties.DisplayName = 'crosshair-rs Preview'
+    $manifest.Package.Properties.DisplayName = 'crosshair-rs Game Bar Preview'
     foreach ($node in $manifest.SelectNodes("//*[@DisplayName='crosshair-rs']")) {
         $node.SetAttribute('DisplayName', 'crosshair-rs Preview')
     }
@@ -141,7 +147,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Package resource configuration failed.' }
 & $makepri new /pr $stage /cf $priConfig /of (Join-Path $packageRoot 'resources.pri') /o | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Package resource indexing failed.' }
 Copy-Item -LiteralPath (Join-Path $packageRoot 'resources.pri') -Destination $stage
-$packageFile = Join-Path $packageRoot "crosshair-rs-$productVersion-windows-x64.unsigned.msix"
+$packageFile = Join-Path $packageRoot "crosshair-rs-$productVersion-windows-x64-gamebar.unsigned.msix"
 if (Test-Path -LiteralPath $packageFile) { throw "Output already exists; choose a new version or remove the known local build first: $packageFile" }
 & $makeappx pack /d $stage /p $packageFile /o /h SHA256
 if ($LASTEXITCODE -ne 0) { throw 'MSIX validation or packaging failed.' }
@@ -152,10 +158,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot determine package source state.' }
 $hash = (Get-FileHash -LiteralPath $packageFile -Algorithm SHA256).Hash.ToLowerInvariant()
 & (Join-Path $PSScriptRoot 'get-vclibs.ps1') -OutputDirectory $packageRoot -Offline:$Offline | Out-Host
 $setup = Join-Path $packageRoot "crosshair-rs-$productVersion-windows-x64-setup.exe"
-& (Join-Path $PSScriptRoot 'build-setup.ps1') -Package $packageFile -Framework (Join-Path $packageRoot 'Microsoft.VCLibs.x64.14.00.appx') -Output $setup -Version $productVersion -Offline:$Offline | Out-Host
-Assert-PrivatePathsRemoved @($setup)
+& (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $desktop -Output $setup -Version $productVersion -Preview:(!$ReleaseCandidate) -Offline:$Offline | Out-Host
+$gamebar = Join-Path $packageRoot "crosshair-rs-$productVersion-windows-x64-gamebar.exe"
+& (Join-Path $PSScriptRoot 'build-gamebar-setup.ps1') -Package $packageFile -Framework (Join-Path $packageRoot 'Microsoft.VCLibs.x64.14.00.appx') -Output $gamebar -Version $productVersion -Offline:$Offline | Out-Host
+Assert-PrivatePathsRemoved @($setup,$gamebar)
 $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-$build = [ordered]@{ schemaVersion=1; version=$productVersion; packageVersion=$msixVersion; commit=$commit; dirty=$dirty; platform='windows-x86_64-nsis'; package=[IO.Path]::GetFileName($packageFile); sha256=$hash; setup=[IO.Path]::GetFileName($setup); setupSha256=$setupHash; signed=$false; releaseCandidate=[bool]$ReleaseCandidate; configuration=$buildConfiguration }
+$build = [ordered]@{ schemaVersion=2; gamebar=[IO.Path]::GetFileName($gamebar); gamebarSha256=(Get-FileHash -LiteralPath $gamebar).Hash.ToLowerInvariant(); version=$productVersion; packageVersion=$msixVersion; commit=$commit; dirty=$dirty; platform='windows-x86_64-nsis'; package=[IO.Path]::GetFileName($packageFile); sha256=$hash; setup=[IO.Path]::GetFileName($setup); setupSha256=$setupHash; signed=$false; releaseCandidate=[bool]$ReleaseCandidate; configuration=$buildConfiguration }
 [IO.File]::WriteAllText((Join-Path $packageRoot 'build.json'), ($build | ConvertTo-Json -Depth 4) + "`n", [Text.UTF8Encoding]::new($false))
 Write-Output "Package: $packageFile"
 Write-Output "Stage: $stage"

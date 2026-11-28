@@ -1,327 +1,205 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ArtifactDirectory)
 $ErrorActionPreference = 'Stop'
-# This test changes package registration only on the disposable hosted Windows runner.
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Deployment acceptance runs only on a disposable GitHub-hosted runner.' }
-$administrator = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-if (!$administrator.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'The deployment runner must already be elevated.' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'Deployment acceptance runs only on a disposable GitHub-hosted runner.'
+}
+$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'The deployment runner must already be elevated.' }
+
 . (Join-Path $PSScriptRoot 'windows-tools.ps1')
-$build = Get-Content -LiteralPath (Join-Path $ArtifactDirectory 'build.json') -Raw | ConvertFrom-Json
-$identity = Read-AppxIdentity (Join-Path $ArtifactDirectory $build.package)
-if ($identity.Name -notin @('OhneB.crosshair-rs', 'OhneB.crosshair-rs.Preview')) { throw 'Unexpected test package identity.' }
-if (Get-AppxPackage -Name $identity.Name) { throw 'A package already exists; refusing to alter an existing installation.' }
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class PackageActivation {
-    [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IActivation {
-        [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string app,
-            [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint process);
-    }
-    public static uint Start(string app, string arguments) {
-        object manager = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("45ba127d-10a8-46ea-8ab7-56ea9078943c")));
-        try { uint process; Marshal.ThrowExceptionForHR(((IActivation)manager).ActivateApplication(app, arguments, 0, out process)); return process; }
-        finally { Marshal.ReleaseComObject(manager); }
-    }
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
-    public static bool HasLargeIcon(IntPtr window) {
-        IntPtr icon;
-        return window != IntPtr.Zero && SendMessageTimeout(window, 0x007F, new UIntPtr(1), IntPtr.Zero, 2, 500, out icon) != IntPtr.Zero && icon != IntPtr.Zero;
-    }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern bool WaitNamedPipe(string name, uint timeout);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern int GetPackageFamilyName(IntPtr process, ref uint length, System.Text.StringBuilder family);
-    public static bool HasPackage(System.Diagnostics.Process process, string expected) {
-        uint length = 128;
-        var family = new System.Text.StringBuilder((int)length);
-        try { return GetPackageFamilyName(process.Handle, ref length, family) == 0 && family.ToString() == expected; }
-        catch (System.InvalidOperationException) { return false; }
-        catch (System.ComponentModel.Win32Exception) { return false; }
-    }
-    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
-    private static extern int DeriveAppContainerSidFromAppContainerName(string family, out IntPtr sid);
-    [DllImport("advapi32.dll")]
-    private static extern IntPtr FreeSid(IntPtr sid);
-    public static string WidgetSid(string family) {
-        IntPtr sid;
-        Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(family, out sid));
-        try { return new System.Security.Principal.SecurityIdentifier(sid).Value; }
-        finally { FreeSid(sid); }
-    }
+$artifactRoot = (Resolve-Path -LiteralPath $ArtifactDirectory).Path
+$build = Get-Content -LiteralPath (Join-Path $artifactRoot 'build.json') -Raw | ConvertFrom-Json
+$identity = Read-AppxIdentity (Join-Path $artifactRoot $build.package)
+if ($identity.Name -notin @('OhneB.crosshair-rs.GameBar', 'OhneB.crosshair-rs.GameBar.Preview')) { throw 'Unexpected widget identity.' }
+$preview = $identity.Name.EndsWith('.Preview')
+$channel = if ($preview) { 'crosshair-rs.Preview' } else { 'crosshair-rs' }
+$displayName = if ($preview) { 'crosshair-rs Preview' } else { 'crosshair-rs' }
+$legacyName = $identity.Name.Replace('.GameBar', '')
+$arp = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$channel"
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$data = Join-Path $env:LOCALAPPDATA $(if ($preview) { 'crosshair-rs\Desktop.Preview' } else { 'crosshair-rs\Desktop' })
+$desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ($displayName + '.lnk')
+$fixture = Join-Path $artifactRoot ('deployment-' + [Guid]::NewGuid().ToString('N'))
+$install = Join-Path $env:ProgramFiles ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
+$setup = Join-Path $artifactRoot $build.setup
+$widgetSetup = Join-Path $artifactRoot $build.gamebar
+$editor = Join-Path $install 'crosshair-editor.exe'
+$engine = Join-Path $install 'crosshair-engine.exe'
+$uninstaller = Join-Path $install 'Uninstall.exe'
+$statePath = Join-Path $data 'state.json'
+$testData = Join-Path $fixture 'runtime'
+$scope = 'deployment-qa'
+if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $desktopLink) -or
+    (Test-Path -LiteralPath $install) -or (Get-AppxPackage -Name $legacyName) -or (Get-AppxPackage -Name $identity.Name)) {
+    throw 'Refusing to alter an existing installation, shortcut or data folder.'
 }
-'@
-$fixtureRoot = [IO.Path]::GetFullPath((Join-Path $ArtifactDirectory ('deployment-' + [Guid]::NewGuid().ToString('N'))))
-New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
-$shortcutName = if ($identity.Name.EndsWith('.Preview')) { 'crosshair-rs Preview.lnk' } else { 'crosshair-rs.lnk' }
-$shortcuts = @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs')) | ForEach-Object { Join-Path $_ $shortcutName }
-foreach ($shortcut in $shortcuts) { if (Test-Path -LiteralPath $shortcut) { throw 'A shortcut already exists; refusing to replace it.' } }
-$setup = (Resolve-Path -LiteralPath (Join-Path $ArtifactDirectory $build.setup)).Path
-$helpers = @(Get-ChildItem -LiteralPath $ArtifactDirectory -Directory -Filter 'setup-*' | ForEach-Object { Join-Path $_.FullName 'install.exe' })
-if ($helpers.Count -ne 1) { throw 'Expected one native helper from the tested setup build.' }
-function Assert-ShortcutDefaults([int]$Expected) {
-    $process = Start-Process -FilePath $helpers[0] -ArgumentList '--shortcut-defaults' -WindowStyle Hidden -PassThru
+New-Item -ItemType Directory -Path $fixture, $testData | Out-Null
+
+function Invoke-Program([string]$File, [string]$Arguments, [bool]$ExpectSuccess = $true) {
+    $process = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru
     try {
-        if (!$process.WaitForExit(30000) -or $process.ExitCode -ne $Expected) { throw "Unexpected shortcut defaults; expected $Expected." }
+        if (!$process.WaitForExit(180000)) { throw "Timed out waiting for $([IO.Path]::GetFileName($File))." }
+        if (($process.ExitCode -eq 0) -ne $ExpectSuccess) { throw "$([IO.Path]::GetFileName($File)) returned $($process.ExitCode) for $Arguments" }
     } finally { $process.Dispose() }
 }
-function Run-Setup([string]$Arguments) {
-    $process = Start-Process -FilePath $setup -ArgumentList $Arguments -WindowStyle Hidden -PassThru
-    try {
-        if (!$process.WaitForExit(180000)) { $process.Kill(); $process.WaitForExit(); throw 'Setup installation timed out.' }
-        if ($process.ExitCode) { throw ('Setup failed for {0} (Windows error 0x{1:X8}).' -f $Arguments, $process.ExitCode) }
-    } finally { $process.Dispose() }
+function Invoke-EngineCommand([string]$Json) {
+    $reply = Join-Path $fixture ([Guid]::NewGuid().ToString('N') + '.json')
+    Invoke-Program $engine ('--ipc-scope ' + $scope + ' --command "' + $Json.Replace('"','\"') + '" --reply-file "' + $reply + '"')
+    $response = Get-Content -LiteralPath $reply -Raw | ConvertFrom-Json
+    if (!$response.result.PSObject.Properties['Ok']) { throw "Engine rejected $Json" }
+    return $response.result.Ok
 }
-function Activate-Request([string]$Arguments) {
-    $reply = Join-Path $fixtureRoot ([Guid]::NewGuid().ToString('N') + '.txt')
-    [PackageActivation]::Start($engineApp, ($Arguments + ' --reply-file "' + $reply + '"')) | Out-Null
+function Wait-For([scriptblock]$Condition, [string]$ErrorText) {
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
-    while ($true) {
-        if (Test-Path -LiteralPath $reply) {
-            try {
-                $content = Get-Content -LiteralPath $reply -Raw
-                if ($Arguments.Contains('--command ')) {
-                    $null = $content | ConvertFrom-Json -ErrorAction Stop
-                    if (![string]::IsNullOrWhiteSpace($content)) { return $content }
-                } elseif ($content -ceq 'ok' -or $content.StartsWith("error`n")) { return $content }
-            } catch { } # A normal command reply can still be in the middle of its write.
-        }
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'Packaged engine activation did not return a reply.' }
-        Start-Sleep -Milliseconds 50
-    }
-}
-function Assert-Startup([string]$Arguments, [bool]$Enabled, [string]$StatePath) {
-    $value = $Enabled.ToString().ToLowerInvariant()
-    $reply = Activate-Request ($Arguments + " --configure-startup $value")
-    if ($reply -cne 'ok') { throw "Startup configuration failed: $reply" }
-    $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
-    if ($state.settings.launch_at_login -ne $Enabled) { throw 'Startup configuration was not durably saved.' }
-}
-function Assert-WidgetWindow([bool]$Open) {
-    $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
-        $response = Activate-Request '--ipc-scope deployment-qa --command "{\"type\":\"subscribe\"}"' | ConvertFrom-Json
-        $widget = $response.result.Ok.status.widget
-        if ($null -ne $widget.window_open -and $widget.window_open -eq $Open -and !$widget.connected) { return }
+        if (& $Condition) { return }
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "The installed engine did not report window_open=$Open with the widget pipe disconnected."
+    throw $ErrorText
 }
-function Get-BrokerCount {
-    $brokers = @(Get-Process -Name RuntimeBroker -ErrorAction SilentlyContinue | Where-Object {
-        $_.SessionId -eq $session -and [PackageActivation]::HasPackage($_, $installed.PackageFamilyName)
-    })
-    $brokers.Count
+function Uninstall-Desktop([bool]$RemoveData) {
+    # Execute a copy just as NSIS does for Installed Apps. _?= lets the test wait for the actual uninstaller.
+    $copy = Join-Path $fixture 'uninstall-test.exe'
+    Copy-Item -LiteralPath $uninstaller -Destination $copy -Force
+    $options = if ($RemoveData) { '/S /REMOVEDATA=1' } else { '/S' }
+    Invoke-Program $copy "$options _?=$install"
+    if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $engine) -or (Test-Path -LiteralPath $uninstaller)) { throw 'Uninstall left a desktop registration or executable.' }
+    if (Get-ItemPropertyValue -LiteralPath $run -Name $channel -ErrorAction SilentlyContinue) { throw 'Uninstall left launch at sign-in enabled.' }
 }
-function Wait-ControlPipe {
-    $deadline = [DateTime]::UtcNow.AddSeconds(15)
-    while (![PackageActivation]::WaitNamedPipe($pipeName, 100)) {
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'The isolated engine did not open its IPC endpoint.' }
-        Start-Sleep -Milliseconds 50
+
+function Install-LegacyFixture {
+    # The manifest registers the old family, so Windows creates the real per-user package storage layout.
+    $layout = Join-Path $fixture 'legacy'
+    $logos = Join-Path $layout 'Assets'
+    New-Item -ItemType Directory -Path $logos -Force | Out-Null
+    foreach ($logo in @('StoreLogo.png','Square150x150Logo.png','Square44x44Logo.png')) {
+        Copy-Item -LiteralPath (Join-Path "$PSScriptRoot/../packaging/windows/Assets" $logo) -Destination $logos
     }
+    Copy-Item -LiteralPath (Join-Path $fixture 'legacy-editor.exe') -Destination (Join-Path $layout 'crosshair-editor.exe')
+    [xml]$manifest = @"
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap rescap">
+  <Identity Name="$legacyName" Publisher="$($identity.Publisher)" Version="0.0.0.1" ProcessorArchitecture="x64" />
+  <Properties><DisplayName>Legacy test</DisplayName><PublisherDisplayName>Test</PublisherDisplayName><Logo>Assets\StoreLogo.png</Logo></Properties>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" /></Dependencies>
+  <Resources><Resource Language="en-US" /></Resources>
+  <Applications><Application Id="Editor" Executable="crosshair-editor.exe" EntryPoint="Windows.FullTrustApplication">
+    <uap:VisualElements DisplayName="Legacy test" Description="Migration test" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" BackgroundColor="transparent" />
+  </Application></Applications><Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>
+"@
+    $manifest.Save((Join-Path $layout 'AppxManifest.xml'))
+    $package = Join-Path $fixture 'legacy.msix'
+    & (Get-WindowsSdkTool 'makeappx') pack /d $layout /p $package | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not build the legacy package fixture.' }
+    Add-AppxPackage -AllowUnsigned -Path $package
+    $registered = Get-AppxPackage -Name $legacyName
+    if (!$registered -or $registered.Publisher -cne $identity.Publisher) { throw 'The legacy package identity is missing.' }
+    $old = Join-Path $env:LOCALAPPDATA ("Packages\" + $registered.PackageFamilyName + '\LocalState')
+    New-Item -ItemType Directory -Force -Path $old | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fixture 'saved-state.json') -Destination (Join-Path $old 'state.json')
 }
-function Stop-TestEngine([int]$EngineId) {
-    $quit = Activate-Request '--ipc-scope deployment-qa --command "{\"type\":\"quit\",\"discard_unsaved\":false}"'
-    $response = $quit | ConvertFrom-Json
-    if ($null -eq $response.result.PSObject.Properties['Ok']) { throw 'The isolated engine could not shut down.' }
-    $resident = Get-Process -Id $EngineId -ErrorAction SilentlyContinue
-    if ($resident) {
-        try { if (!$resident.WaitForExit(15000)) { throw 'The isolated engine did not exit after acknowledging Quit.' } }
-        finally { $resident.Dispose() }
-    }
+
+function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
+    $source = Join-Path $fixture 'old desktop files'
+    New-Item -ItemType Directory -Path $source | Out-Null
+    # The old fixture has its own MSI product/version and a file absent from the new payload.
+    Copy-Item -LiteralPath (Join-Path $fixture 'legacy-editor.exe') -Destination (Join-Path $source 'crosshair-editor.exe')
+    Copy-Item -LiteralPath (Join-Path $fixture 'legacy-engine.exe') -Destination (Join-Path $source 'crosshair-engine.exe')
+    Set-Content -LiteralPath (Join-Path $source 'old-payload.txt') -Value 'previous version only'
+    $oldSetup = Join-Path $fixture 'previous-setup.exe'
+    $previousVersion = if ($build.version.Contains('-')) { '0.0.1' } else { "$($build.version)-rc.1" }
+    & (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $source -Output $oldSetup -Version $previousVersion -Preview:$preview -Offline | Out-Null
+    Invoke-Program $oldSetup "/S /D=$install"
+    if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $previousVersion) { throw 'Previous desktop fixture was not installed.' }
+    Invoke-Program $setup '/S /UPDATE'
+    if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $build.version -or
+        (Test-Path -LiteralPath (Join-Path $install 'old-payload.txt')) -or
+        (Get-FileHash -LiteralPath $statePath).Hash -cne $ExpectedStateHash) { throw 'Desktop upgrade left an old component or changed user data.' }
+    Invoke-Program $oldSetup '/S /UPDATE' $false
+    if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $build.version) { throw 'A downgrade changed the desktop registration.' }
+    $entries = @(Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+        Where-Object { $_.DisplayName -ceq $displayName -and $_.SystemComponent -ne 1 })
+    if ($entries.Count -ne 1) { throw 'The desktop upgrade must leave one visible Installed Apps entry.' }
 }
-$installed = $null
-$engineStarted = $false
+
 try {
-    Assert-ShortcutDefaults 1
-    # Old command lines must still resolve Start to the packaged editor.
-    Run-Setup '/S /DESKTOP=1 /STARTMENU=1 /STARTUP=1'
-    Assert-ShortcutDefaults 1
-    $installed = Get-AppxPackage -Name $identity.Name
-    if (!$installed -or $installed.Version -ne $build.packageVersion -or $installed.Publisher -cne $identity.Publisher -or $installed.Status -ne 'Ok') { throw 'Windows did not register the expected package.' }
-    $engineApp = $installed.PackageFamilyName + '!Engine'
-    $statePath = Join-Path $env:LOCALAPPDATA ('Packages/' + $installed.PackageFamilyName + '/LocalState/state.json')
-    if (!(Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).settings.launch_at_login) { throw 'The installer startup option was not saved.' }
-    if (Get-ChildItem -LiteralPath (Split-Path -Parent $statePath) -Filter 'startup-*.txt') { throw 'Setup left its startup reply behind.' }
-    $shell = New-Object -ComObject Shell.Application
-    $editorApp = $installed.PackageFamilyName + '!Editor'
-    $item = $shell.NameSpace((Split-Path -Parent $shortcuts[0])).ParseName($shortcutName)
-    if (!$item -or $item.ExtendedProperty('System.AppUserModel.ID') -cne $editorApp) { throw 'Desktop shortcut does not use the stable packaged app identity.' }
-    if (Test-Path -LiteralPath $shortcuts[1]) { throw 'Setup created a second Start menu entry.' }
-    $deadline = [DateTime]::UtcNow.AddSeconds(15)
-    do {
-        $entry = $shell.NameSpace('shell:AppsFolder').ParseName($editorApp)
-        if ($entry -and $entry.ExtendedProperty('System.Tile.SmallLogoPath') -ceq 'Assets\Square44x44Logo.png') { break }
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'The editor app ID did not resolve to its packaged tile logo.' }
-        Start-Sleep -Milliseconds 100
-    } while ($true)
-    $icon = Join-Path (Split-Path -Parent $statePath) 'Shell/crosshair.ico'
-    $packedIcon = Join-Path $installed.InstallLocation 'Assets/app.ico'
-    if ((Get-FileHash -LiteralPath $icon).Hash -cne (Get-FileHash -LiteralPath $packedIcon).Hash) { throw 'Shortcut icon differs from the installed artwork.' }
-    $links = New-Object -ComObject WScript.Shell
-    if ($links.CreateShortcut($shortcuts[0]).IconLocation -ine ($icon + ',0')) { throw 'Desktop shortcut has no explicit crosshair icon.' }
-    $custom = $links.CreateShortcut($shortcuts[0])
-    $custom.Description = 'Custom crosshair shortcut'
-    $custom.IconLocation = ',0'
-    $custom.Save()
-    $customHash = (Get-FileHash -LiteralPath $shortcuts[0]).Hash
-    Run-Setup '/S /DESKTOP=1'
-    if ((Get-FileHash -LiteralPath $shortcuts[0]).Hash -cne $customHash) { throw 'An enabled shortcut lost its user customization.' }
-    Run-Setup '/S'
-    Run-Setup '/S /STARTUP=1'
-    if ((Get-FileHash -LiteralPath $shortcuts[0]).Hash -cne $customHash) { throw 'A silent upgrade changed the existing desktop shortcut.' }
-    Assert-Startup '' $false $statePath
-    # A stale saved true value must still reconcile Windows when a resident engine handles the request.
-    $testData = Join-Path $fixtureRoot 'test data'
-    New-Item -ItemType Directory -Path $testData | Out-Null
-    $testStatePath = Join-Path $testData 'state.json'
+    Invoke-Program $widgetSetup '/S' $false
+    Invoke-Program $setup "/S /DESKTOP=1 /STARTUP=1 /D=$install"
+    $installed = Get-ItemProperty -LiteralPath $arp
+    if ($installed.InstallLocation.TrimEnd('\') -ine $install -or $installed.DisplayVersion -cne $build.version) { throw 'Incorrect install directory or version in Installed Apps.' }
+    if ($installed.DisplayIcon -ine "$editor,0" -or $installed.UninstallString -ine ('"' + $uninstaller + '"')) { throw 'Installed Apps does not resolve to the branded icon and uninstaller.' }
+    foreach ($path in @($editor,$engine,$uninstaller)) {
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $([IO.Path]::GetFileName($path)) from the selected directory." }
+    }
+    if ((Get-AppxPackage -Name $identity.Name) -or (Test-Path -LiteralPath (Join-Path $install 'crosshair-gamebar.exe'))) { throw 'A desktop-only install included Game Bar.' }
+    $shell = New-Object -ComObject WScript.Shell
+    if ($shell.CreateShortcut($desktopLink).TargetPath -ine $editor) { throw 'Desktop shortcut points to the wrong executable.' }
+    $startLink = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) ($displayName + '.lnk')
+    if ($shell.CreateShortcut($startLink).TargetPath -ine $editor) { throw 'Start shortcut points to the wrong executable.' }
+
+    if (!(Get-ItemPropertyValue -LiteralPath $run -Name $channel).Contains($engine)) { throw 'Launch at sign-in does not point to the installed engine.' }
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-    $state.settings.launch_at_login = $true
-    $state.settings.show_on_launch = $false
+    if ($state.settings.launch_at_login -ne $true) { throw 'Setup did not save the chosen sign-in preference.' }
     $state.settings.discord_presence = $false
+    $state.settings.show_on_launch = $false
     $state.base_visible = $false
-    [IO.File]::WriteAllText($testStatePath, ($state | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
-    $arguments = '--ipc-scope deployment-qa --test-data-dir "' + $testData + '" --no-input'
-    # Start from the installed editor, as the Start menu does, to exercise a cold engine launch.
-    $editorPid = [PackageActivation]::Start(($installed.PackageFamilyName + '!Editor'), $arguments)
-    $engineStarted = $true
-    $pipeName = '\\.\pipe\LOCAL\crosshair-rs.control.v1.' + [Diagnostics.Process]::GetCurrentProcess().SessionId + '.deployment-qa.' + $installed.PackageFamilyName
-    Wait-ControlPipe
-    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
-    $sid = [PackageActivation]::WidgetSid($installed.PackageFamilyName)
-    $widgetPipe = "\\.\pipe\Sessions\$session\AppContainerNamedObjects\$sid\crosshair-rs.widget.v1.$session"
-    if (![PackageActivation]::WaitNamedPipe($widgetPipe, 1000)) { throw 'The installed engine could not open its Game Bar widget connection.' }
-    # Windows startup is disabled even though the synthetic settings say enabled.
-    $startupRead = '--ipc-scope deployment-qa --command "{\"type\":\"read_startup\"}"'
-    $startup = (Activate-Request $startupRead | ConvertFrom-Json).result.Ok.status.startup_enabled
-    if ($startup -isnot [bool] -or $startup) { throw 'The on-demand read did not report the actual disabled Windows startup task.' }
-    Assert-Startup $arguments $true $testStatePath
-    $startup = (Activate-Request $startupRead | ConvertFrom-Json).result.Ok.status.startup_enabled
-    if ($startup -ne $true) { throw 'The on-demand read did not observe the enabled Windows startup task.' }
-    $savedHash = (Get-FileHash -LiteralPath $testStatePath).Hash
-    $lockedState = [IO.File]::Open($testStatePath, 'Open', 'Read', 'Read')
-    try { $failure = Activate-Request ($arguments + ' --configure-startup false') } finally { $lockedState.Dispose() }
-    if (!$failure.Contains('Settings could not be saved')) { throw "Expected the locked settings file to prevent the save: $failure" }
-    $startup = (Activate-Request $startupRead | ConvertFrom-Json).result.Ok.status.startup_enabled
-    if ($startup -ne $true -or (Get-FileHash -LiteralPath $testStatePath).Hash -cne $savedHash) { throw 'A failed settings save changed Windows startup or the saved settings.' }
-    Assert-Startup $arguments $false $testStatePath
-    $saved = Get-Content -LiteralPath $testStatePath -Raw | ConvertFrom-Json
-    if ($saved.settings.show_on_launch -or $saved.settings.discord_presence -or $saved.base_visible -or $saved.revision -le $state.revision) { throw 'Startup reconciliation changed unrelated settings or did not commit.' }
-    $residents = @(Get-CimInstance Win32_Process -Filter "Name = 'crosshair-engine.exe'" | Where-Object {
-        $_.ExecutablePath -ieq (Join-Path $installed.InstallLocation 'crosshair-engine.exe') -and
-        $_.CommandLine -like '*--ipc-scope deployment-qa*' -and $_.CommandLine -notlike '*--configure-startup*'
-    })
-    if ($residents.Count -ne 1) { throw 'Startup configuration must leave one isolated engine running.' }
-    $enginePid = $residents[0].ProcessId
-    $editor = Get-Process -Id $editorPid -ErrorAction SilentlyContinue
-    if (!$editor) { throw 'The isolated editor exited before its taskbar icon could be checked.' }
+    [IO.File]::WriteAllText((Join-Path $testData 'state.json'), ($state | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath $statePath -Destination (Join-Path $fixture 'saved-state.json')
+    Copy-Item -LiteralPath $editor -Destination (Join-Path $fixture 'legacy-editor.exe')
+    Copy-Item -LiteralPath $engine -Destination (Join-Path $fixture 'legacy-engine.exe')
+    $stateHash = (Get-FileHash -LiteralPath $statePath).Hash
+    $customShortcut = $shell.CreateShortcut($desktopLink)
+    $customShortcut.Description = 'Customized test shortcut'
+    $customShortcut.Save()
+    $linkHash = (Get-FileHash -LiteralPath $desktopLink).Hash
+    Invoke-Program $setup '/S /UPDATE'
+    if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash -or (Get-ItemProperty -LiteralPath $arp).InstallLocation.TrimEnd('\') -ine $install) { throw 'Updating changed saved data or the chosen directory.' }
+    if ((Get-FileHash -LiteralPath $desktopLink).Hash -cne $linkHash) { throw 'Updating lost a desktop shortcut customization.' }
+    Uninstall-Desktop $false
+    if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Default uninstall did not keep settings.' }
+    Assert-DesktopUpgrade $stateHash
+    Uninstall-Desktop $true
+    if (Test-Path -LiteralPath $data) { throw 'Opt-in removal left the installed data folder.' }
+
+    Install-LegacyFixture
+    Invoke-Program $setup "/S /D=$install"
+    if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash -or (Get-AppxPackage -Name $legacyName)) { throw 'Migration did not preserve the legacy settings or retire the legacy package.' }
+    Invoke-Program $widgetSetup '/S'
+    $widget = Get-AppxPackage -Name $identity.Name
+    if (!$widget -or $widget.Version -ne $build.packageVersion -or $widget.Publisher -cne $identity.Publisher) { throw 'Game Bar setup registered the wrong package.' }
+
+    $window = Start-Process -FilePath $editor -ArgumentList ('--ipc-scope ' + $scope + ' --test-data-dir "' + $testData + '" --no-input') -PassThru
     try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(15)
-        while (!$editor.HasExited -and ![PackageActivation]::HasLargeIcon($editor.MainWindowHandle)) {
-            if ([DateTime]::UtcNow -gt $deadline) { throw 'The isolated editor did not expose its large taskbar icon.' }
-            Start-Sleep -Milliseconds 50
-            $editor.Refresh()
-        }
-        if ($editor.HasExited -or !$editor.CloseMainWindow()) { throw 'The isolated editor window closed unexpectedly.' }
-        if (!$editor.WaitForExit(15000)) { throw 'The isolated editor did not close.' }
-    } finally { $editor.Dispose() }
-    $markerPath = Join-Path $env:LOCALAPPDATA "Packages/$($installed.PackageFamilyName)/TempState/crosshair-widget-$session.open"
-    $marker = [IO.FileStream]::new($markerPath, 'CreateNew', 'Write', 'None', 4096, [IO.FileOptions]::DeleteOnClose)
-    try { Assert-WidgetWindow $true } finally { $marker.Dispose() }
-    Assert-WidgetWindow $false
-    Stop-TestEngine $enginePid
-    $engineStarted = $false
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $installed.InstallLocation 'crosshair-engine.exe'), '--build-info')
-    $start.UseShellExecute = $false
-    $start.CreateNoWindow = $true
-    $start.RedirectStandardOutput = $true
-    $engine = [Diagnostics.Process]::Start($start)
-    try {
-        if (!$engine.WaitForExit(15000)) { $engine.Kill(); $engine.WaitForExit(); throw 'Installed engine did not start.' }
-        $info = $engine.StandardOutput.ReadToEnd() | ConvertFrom-Json
-        if ($engine.ExitCode -or $info.version -ne $build.version) { throw 'Installed engine version mismatch.' }
-    } finally { $engine.Dispose() }
-    # Older installers created Start links with the same target and identity as the desktop link.
-    Copy-Item -LiteralPath $shortcuts[0] -Destination $shortcuts[1]
-    $startHash = (Get-FileHash -LiteralPath $shortcuts[1]).Hash
-    Run-Setup '/S /DESKTOP=0 /STARTMENU=0'
-    if (Test-Path -LiteralPath $shortcuts[0]) { throw 'Clearing the desktop option did not remove its shortcut.' }
-    if ((Get-FileHash -LiteralPath $shortcuts[1]).Hash -cne $startHash) { throw 'Setup changed an existing Start shortcut.' }
-    Remove-Item -LiteralPath $shortcuts[1]
-    Assert-ShortcutDefaults 0
-    Run-Setup '/S /DESKTOP=1'
-    Assert-ShortcutDefaults 1
-    Run-Setup '/S /DESKTOP=0'
-    $unrelatedTarget = Join-Path $fixtureRoot 'unrelated.txt'
-    Set-Content -LiteralPath $unrelatedTarget -Value 'Unrelated shortcut target'
-    $links = New-Object -ComObject WScript.Shell
-    foreach ($shortcut in $shortcuts) {
-        $link = $links.CreateShortcut($shortcut)
-        $link.TargetPath = $unrelatedTarget
-        $link.Save()
-    }
-    Assert-ShortcutDefaults 0
-    $unrelatedHashes = @($shortcuts | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
-    Run-Setup '/S /DESKTOP=0'
-    for ($index = 0; $index -lt $shortcuts.Count; $index++) {
-        if ((Get-FileHash -LiteralPath $shortcuts[$index]).Hash -cne $unrelatedHashes[$index]) { throw 'Setup changed an unrelated shortcut with the same name.' }
-    }
-    # Exercise the real upgrade installer with an older package identity version and synthetic settings.
-    $previousVersion = '0.0.0.1'
-    if ([version]$build.packageVersion -gt [version]$previousVersion) {
-        $layout = Join-Path $fixtureRoot 'previous-layout'
-        $previous = Join-Path $fixtureRoot 'previous.msix'
-        $makeappx = Get-WindowsSdkTool 'makeappx'
-        & $makeappx unpack /p (Join-Path $ArtifactDirectory $build.package) /d $layout | Out-Null
-        if ($LASTEXITCODE) { throw 'Could not unpack the upgrade fixture.' }
-        $manifestPath = Join-Path $layout 'AppxManifest.xml'
-        [xml]$manifest = Get-Content -Raw -LiteralPath $manifestPath
-        $manifest.Package.Identity.SetAttribute('Version', $previousVersion)
-        $manifest.Save($manifestPath)
-        & $makeappx pack /d $layout /p $previous | Out-Null
-        if ($LASTEXITCODE) { throw 'Could not pack the previous-version fixture.' }
-        Remove-AppxPackage -Package $installed.PackageFullName
-        Add-AppxPackage -AllowUnsigned -Path $previous
-        $old = Get-AppxPackage -Name $identity.Name
-        if ($old.Version -ne $previousVersion -or $old.PackageFamilyName -cne $installed.PackageFamilyName) { throw 'Wrong upgrade fixture registration.' }
-        New-Item -ItemType Directory -Force (Split-Path -Parent $statePath) | Out-Null
-        Copy-Item -LiteralPath $testStatePath -Destination $statePath
-        $stateHash = (Get-FileHash -LiteralPath $statePath).Hash
-        Run-Setup '/S'
-        $upgraded = Get-AppxPackage -Name $identity.Name
-        if ($upgraded.Version -ne $build.packageVersion -or $upgraded.Status -ne 'Ok' -or
-            (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'The in-place upgrade failed to retain the saved settings.' }
-        Write-Output 'The normal setup upgraded an older package in place and preserved the saved settings byte-for-byte.'
-    }
-    # Exercise the ordinary packaged startup path using the disposable runner's own package storage.
-    $beforeLaunch = Get-BrokerCount
-    $enginePid = [PackageActivation]::Start($engineApp, '--ipc-scope deployment-qa')
-    $engineStarted = $true
-    Wait-ControlPipe
-    $status = (Activate-Request '--ipc-scope deployment-qa --command "{\"type\":\"subscribe\"}"' | ConvertFrom-Json).result.Ok.status
-    if (!$status.PSObject.Properties['startup_enabled'] -or $null -ne $status.startup_enabled) { throw 'Desktop launch read Windows startup settings before they were requested.' }
-    $onDesktop = Get-BrokerCount
-    $status = (Activate-Request $startupRead | ConvertFrom-Json).result.Ok.status
-    if ($status.startup_enabled -isnot [bool]) { throw 'The installed app did not return the Windows sign-in setting.' }
-    Write-Output "Package Runtime Broker instances before launch: $beforeLaunch, on Desktop: $onDesktop, after reading sign-in: $(Get-BrokerCount)."
-    $deadline = [DateTime]::UtcNow.AddMinutes(2)
-    while (Get-BrokerCount) {
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'Runtime Broker stayed attached to the idle overlay after the sign-in request completed.' }
-        Start-Sleep -Milliseconds 500
-    }
-    Stop-TestEngine $enginePid
-    $engineStarted = $false
-    Write-Output 'Setup registration, shortcut defaults and ownership, silent-option preservation and startup reconciliation after a cold editor launch passed. Windows sign-in itself was not exercised.'
+        Wait-For { $window.Refresh(); !$window.HasExited -and $window.MainWindowHandle -ne 0 } 'The installed editor did not open.'
+        $summary = Invoke-EngineCommand '{"type":"subscribe"}'
+        if (!$summary.status.widget.installed) { throw 'The installed desktop engine did not discover its optional widget.' }
+        Invoke-Program $setup '/S /UPDATE' $false
+        if ($window.HasExited) { throw 'Setup closed a running editor.' }
+        $startup = Invoke-EngineCommand '{"type":"read_startup"}'
+        if ($startup.status.startup_enabled -isnot [bool]) { throw 'The native startup state could not be queried.' }
+        $enabled = $startup.status.startup_enabled
+        $toggle = if ($enabled) { 'false' } else { 'true' }
+        $stateLock = [IO.File]::Open((Join-Path $testData 'state.json'), 'Open', 'Read', 'Read')
+        try {
+            Invoke-Program $engine ('--ipc-scope ' + $scope + ' --configure-startup ' + $toggle) $false
+        } finally { $stateLock.Dispose() }
+        if ((Invoke-EngineCommand '{"type":"read_startup"}').status.startup_enabled -ne $enabled) { throw 'Failed persistence left Windows startup in the wrong state.' }
+        $null = Invoke-EngineCommand '{"type":"quit","discard_unsaved":false}'
+        if (!$window.WaitForExit(15000)) { throw 'Quit did not stop the editor.' }
+    } finally { $window.Dispose() }
+
+    $unowned = Join-Path $install 'keep-my-file.txt'
+    Set-Content -LiteralPath $unowned -Value 'not an installed file'
+    Uninstall-Desktop $true
+    if ((Test-Path -LiteralPath $data) -or (Get-AppxPackage -Name $identity.Name)) { throw 'Uninstall did not remove the selected data and optional widget.' }
+    if (!(Test-Path -LiteralPath $unowned -PathType Leaf)) { throw 'Uninstall removed an unrelated file from the selected directory.' }
+    Write-Output 'Desktop-only setup, custom folder, update, shortcuts, sign-in, both uninstall choices, legacy migration, optional widget and an isolated editor/engine launch passed.'
 } finally {
-    if ($engineStarted) {
-        try { Activate-Request '--ipc-scope deployment-qa --command "{\"type\":\"quit\",\"discard_unsaved\":false}"' | Out-Null } catch { Write-Warning 'The isolated engine did not acknowledge cleanup before package removal.' }
-    }
-    $installed = Get-AppxPackage -Name $identity.Name
-    if ($installed -and $installed.Publisher -ceq $identity.Publisher) { Remove-AppxPackage -Package $installed.PackageFullName }
-    foreach ($shortcut in $shortcuts) { if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut } }
-    $artifactRoot = [IO.Path]::GetFullPath($ArtifactDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar)
-    if (!$fixtureRoot.StartsWith($artifactRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe deployment fixture cleanup path.' }
-    Remove-Item -LiteralPath $fixtureRoot -Recurse -Force
+    $resolved = [IO.Path]::GetFullPath($fixture)
+    if (!$resolved.StartsWith($artifactRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test fixture cleanup path.' }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
 }
