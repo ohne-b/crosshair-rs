@@ -22,8 +22,8 @@ $data = Join-Path $env:LOCALAPPDATA $(if ($preview) { 'crosshair-rs\Desktop.Prev
 $desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ($displayName + '.lnk')
 $fixture = Join-Path $artifactRoot ('deployment-' + [Guid]::NewGuid().ToString('N'))
 $install = Join-Path $env:ProgramFiles ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
-$setup = Join-Path $artifactRoot $build.setup
-$widgetSetup = Join-Path $artifactRoot $build.gamebar
+$distribution = Join-Path $fixture 'download'
+$setup = Join-Path $distribution $build.setup
 $editor = Join-Path $install 'crosshair-editor.exe'
 $engine = Join-Path $install 'crosshair-engine.exe'
 $uninstaller = Join-Path $install 'Uninstall.exe'
@@ -34,7 +34,8 @@ if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $data) -or (Test-P
     (Test-Path -LiteralPath $install) -or (Get-AppxPackage -Name $legacyName) -or (Get-AppxPackage -Name $identity.Name)) {
     throw 'Refusing to alter an existing installation, shortcut or data folder.'
 }
-New-Item -ItemType Directory -Path $fixture, $testData | Out-Null
+New-Item -ItemType Directory -Path $fixture, $testData, $distribution | Out-Null
+Copy-Item -LiteralPath (Join-Path $artifactRoot $build.setup) -Destination $setup
 
 function Invoke-Program([string]$File, [string]$Arguments, [bool]$ExpectSuccess = $true) {
     $process = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru
@@ -65,7 +66,13 @@ function Uninstall-Desktop([bool]$RemoveData) {
     $options = if ($RemoveData) { '/S /REMOVEDATA=1' } else { '/S' }
     Invoke-Program $copy "$options _?=$install"
     if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $engine) -or (Test-Path -LiteralPath $uninstaller)) { throw 'Uninstall left a desktop registration or executable.' }
-    if (Get-ItemPropertyValue -LiteralPath $run -Name $channel -ErrorAction SilentlyContinue) { throw 'Uninstall left launch at sign-in enabled.' }
+    if ($channel -in (Get-Item -LiteralPath $run -ErrorAction SilentlyContinue).Property) { throw 'Uninstall left launch at sign-in enabled.' }
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Uninstall left the Game Bar widget registered.' }
+}
+
+function Assert-WidgetVersion([string]$Version) {
+    $widget = Get-AppxPackage -Name $identity.Name
+    if (!$widget -or $widget.Version -ne $Version -or $widget.Publisher -cne $identity.Publisher) { throw "Expected the bundled Game Bar widget at version $Version." }
 }
 
 function Install-LegacyFixture {
@@ -112,10 +119,27 @@ function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
     Set-Content -LiteralPath (Join-Path $source 'old-payload.txt') -Value 'previous version only'
     $oldSetup = Join-Path $fixture 'previous-setup.exe'
     $previousVersion = if ($build.version.Contains('-')) { '0.0.1' } else { "$($build.version)-rc.1" }
-    & (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $source -Output $oldSetup -Version $previousVersion -Preview:$preview -Offline | Out-Null
+    $previousPackageVersion = & node (Join-Path $PSScriptRoot 'release.mjs') package-version $previousVersion
+    if ($LASTEXITCODE) { throw 'Could not map the previous package version.' }
+    $stage = @(Get-ChildItem -LiteralPath $artifactRoot -Directory -Filter 'stage-*')
+    if ($stage.Count -ne 1) { throw 'Expected one validated widget layout.' }
+    $layout = Join-Path $fixture 'previous widget'
+    Copy-Item -LiteralPath $stage[0].FullName -Destination $layout -Recurse
+    $manifestPath = Join-Path $layout 'AppxManifest.xml'
+    [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
+    $manifest.Package.Identity.SetAttribute('Version', $previousPackageVersion)
+    $manifest.Save($manifestPath)
+    $oldPackage = Join-Path $fixture 'previous.msix'
+    & (Get-WindowsSdkTool 'makeappx') pack /d $layout /p $oldPackage | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not pack the previous widget.' }
+    $oldWidget = Join-Path $fixture 'previous-gamebar.exe'
+    & (Join-Path $PSScriptRoot 'build-gamebar-setup.ps1') -Package $oldPackage -Framework (Join-Path $artifactRoot 'Microsoft.VCLibs.x64.14.00.appx') -Output $oldWidget -Version $previousVersion -Offline | Out-Null
+    & (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $source -GameBarSetup $oldWidget -Output $oldSetup -Version $previousVersion -Preview:$preview -Offline | Out-Null
     Invoke-Program $oldSetup "/S /D=$install"
     if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $previousVersion) { throw 'Previous desktop fixture was not installed.' }
+    Assert-WidgetVersion $previousPackageVersion
     Invoke-Program $setup '/S /UPDATE'
+    Assert-WidgetVersion $build.packageVersion
     if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $build.version -or
         (Test-Path -LiteralPath (Join-Path $install 'old-payload.txt')) -or
         (Get-FileHash -LiteralPath $statePath).Hash -cne $ExpectedStateHash) { throw 'Desktop upgrade left an old component or changed user data.' }
@@ -127,8 +151,7 @@ function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
 }
 
 try {
-    Invoke-Program $widgetSetup '/S' $false
-    Invoke-Program $setup "/S /DESKTOP=1 /STARTUP=1 /D=$install"
+    Invoke-Program $setup "/S /GAMEBAR=0 /DESKTOP=1 /STARTUP=1 /D=$install"
     $installed = Get-ItemProperty -LiteralPath $arp
     if ($installed.InstallLocation.TrimEnd('\') -ine $install -or $installed.DisplayVersion -cne $build.version) { throw 'Incorrect install directory or version in Installed Apps.' }
     if ($installed.DisplayIcon -ine "$editor,0" -or $installed.UninstallString -ine ('"' + $uninstaller + '"')) { throw 'Installed Apps does not resolve to the branded icon and uninstaller.' }
@@ -157,8 +180,11 @@ try {
     $customShortcut.Save()
     $linkHash = (Get-FileHash -LiteralPath $desktopLink).Hash
     Invoke-Program $setup '/S /UPDATE'
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Updating a desktop-only installation enabled Game Bar.' }
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash -or (Get-ItemProperty -LiteralPath $arp).InstallLocation.TrimEnd('\') -ine $install) { throw 'Updating changed saved data or the chosen directory.' }
     if ((Get-FileHash -LiteralPath $desktopLink).Hash -cne $linkHash) { throw 'Updating lost a desktop shortcut customization.' }
+    Invoke-Program $setup '/S /GAMEBAR=1'
+    Assert-WidgetVersion $build.packageVersion
     Uninstall-Desktop $false
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Default uninstall did not keep settings.' }
     Assert-DesktopUpgrade $stateHash
@@ -168,9 +194,7 @@ try {
     Install-LegacyFixture
     Invoke-Program $setup "/S /D=$install"
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash -or (Get-AppxPackage -Name $legacyName)) { throw 'Migration did not preserve the legacy settings or retire the legacy package.' }
-    Invoke-Program $widgetSetup '/S'
-    $widget = Get-AppxPackage -Name $identity.Name
-    if (!$widget -or $widget.Version -ne $build.packageVersion -or $widget.Publisher -cne $identity.Publisher) { throw 'Game Bar setup registered the wrong package.' }
+    Assert-WidgetVersion $build.packageVersion
 
     $window = Start-Process -FilePath $editor -ArgumentList ('--ipc-scope ' + $scope + ' --test-data-dir "' + $testData + '" --no-input') -PassThru
     try {
@@ -197,7 +221,7 @@ try {
     Uninstall-Desktop $true
     if ((Test-Path -LiteralPath $data) -or (Get-AppxPackage -Name $identity.Name)) { throw 'Uninstall did not remove the selected data and optional widget.' }
     if (!(Test-Path -LiteralPath $unowned -PathType Leaf)) { throw 'Uninstall removed an unrelated file from the selected directory.' }
-    Write-Output 'Desktop-only setup, custom folder, update, shortcuts, sign-in, both uninstall choices, legacy migration, optional widget and an isolated editor/engine launch passed.'
+    Write-Output 'Single-file setup, Game Bar opt-out, repair, widget upgrade, custom folder, shortcuts, sign-in, uninstall, migration and isolated app launch passed.'
 } finally {
     $resolved = [IO.Path]::GetFullPath($fixture)
     if (!$resolved.StartsWith($artifactRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test fixture cleanup path.' }
