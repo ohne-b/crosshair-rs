@@ -1,21 +1,35 @@
 # Data and privacy
 
-Crosshairs, profiles, shortcuts and settings stay on your computer. Open their
-folder through **Settings > Data > Open folder**. Installed and unpackaged builds
-use separate data folders.
+crosshair-rs stores crosshairs, profiles, shortcuts and settings locally for each Windows account.
+Open **Settings > Data > Open folder** to see the folder this copy uses.
+
+The installed app keeps its library in `%LOCALAPPDATA%\crosshair-rs\Desktop`,
+even if you install the program on another drive. Windows supplies the location
+of Local AppData. Preview uses `Desktop.Preview`. Running from source uses
+`%LOCALAPPDATA%\crosshair-rs` directly.
+
+`state.json` holds your library and settings. Imported images live in `assets`.
+The app keeps the previous saved snapshot in `state.backup.json`. Reopening
+an unchanged library preserves that snapshot. Replacing a collection makes
+a full backup in `backups`. Temporary import files use `staging`,
+and downloaded installers use `updates`. The Game Bar widget reads the overlay
+from the engine and uses its Windows package folder for temporary widget state.
 
 ## Back up and restore
 
 Use **Settings > Data > Export all** to save a backup outside the app's data folder.
-Use **Import** to add crosshairs or profiles; **Replace all** restores an all-data
+Use **Import** to add crosshairs or profiles. **Replace all** restores an all-data
 export over the current collection and settings.
 
 **Reset all app data…** saves a recovery copy, then replaces your crosshairs,
 profiles, shortcuts and settings with the defaults.
 
 Updates and default uninstalls keep your data. To remove local data, select
-**Delete my crosshairs and settings** during uninstall. Quit through the tray before copying or editing the data folder.
-Keep backups private: they can contain names and imported images.
+**Delete my crosshairs and settings** during uninstall. This clears the current
+account's data for this installation, including its local backups. Other users
+keep their own libraries. Files you exported elsewhere stay where you saved them.
+Quit through the tray before copying or editing the data folder. Keep backups
+private because they can contain names and imported images.
 
 ## Network and input
 
@@ -28,7 +42,7 @@ Discord Rich Presence is optional and on by default. Disable it in Settings >
 General > Show activity on Discord. When enabled, the engine
 sends the overlay's visible/hidden status or the fixed Soldier: 76 quote to the
 local Discord desktop client, which shares it according to your Discord Activity
-Sharing settings. It also sends the app logo's asset key and the project's releases link.
+Sharing settings. It includes the app logo and the Free Download and Join Discord links.
 Crosshair names, designs, profiles and input are never sent. There are no image
 uploads, accounts, tokens or additional network services in this integration.
 

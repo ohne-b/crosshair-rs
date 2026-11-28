@@ -836,7 +836,8 @@ requests use a separate pipe.
 
 ### Durable state
 
-The installed desktop app stores user data in `%LOCALAPPDATA%\crosshair-rs\Desktop`.
+Setup and the installed desktop app both resolve the current user's Windows
+Local AppData known folder. The installed library lives in `%LOCALAPPDATA%\crosshair-rs\Desktop`.
 Installed previews use `Desktop.Preview`. Source builds keep their existing
 `%LOCALAPPDATA%\crosshair-rs` store. The first installed launch checks for
 legacy package data before opening the desktop store.
@@ -853,7 +854,8 @@ checkbox removes the current account's data for that installation channel.
 Debounce committed state by 300 ms, with a two-second maximum. Unsaved Designer
 drafts and transient previews are excluded from snapshots. Write complete
 same-directory temporary snapshots, flush, atomically replace live JSON and keep
-a known-good backup. Commit assets before references. Quit/update flush pending
+a known-good backup. The first save writes a recoverable snapshot before marking
+the library initialized. Commit assets before references. Quit/update flush pending
 state; failed flush blocks installation. A deliberate Quit with failed persistence
 keeps the engine alive and offers Retry, Export recovery data, Cancel or explicit
 Discard and quit. Headless tray Quit opens that recovery surface only on failure.

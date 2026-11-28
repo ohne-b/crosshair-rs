@@ -57,9 +57,11 @@ in Settings; downloads and installation always require your action.
 Open **Settings > Apps > Installed apps**, find **crosshair-rs**, and choose
 **Uninstall**. The wizard removes the desktop application and this account's
 Game Bar component. Leave **Delete my crosshairs and settings** unchecked to
-keep your library for a later reinstall. Check it to delete this account's
+keep your library for a later reinstall. Setup clears temporary transfers and
+downloaded updates either way. Check the box to delete this account's
 crosshairs, profiles, settings, imported images and local backups permanently.
 [Export a backup](data-and-privacy.md) first if you want a copy elsewhere.
 
 If cleanup is interrupted after the desktop app has been removed, run the same
-setup EXE with `/UNINSTALL` to finish.
+setup EXE with `/UNINSTALL` to finish. The wizard remembers the data choice
+you made before the interruption.
