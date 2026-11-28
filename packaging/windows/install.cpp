@@ -28,7 +28,7 @@ winrt::handle lock_file(fs::path const& path, bool directory = false) {
     return winrt::handle(h);
 }
 
-void verify(HANDLE file, std::wstring const& expected) {
+std::wstring sha256(HANDLE file) {
     LARGE_INTEGER zero{};
     check_bool(SetFilePointerEx(file, zero, nullptr, FILE_BEGIN));
     struct Hash {
@@ -53,7 +53,11 @@ void verify(HANDLE file, std::wstring const& expected) {
         actual += L"0123456789abcdef"[byte >> 4];
         actual += L"0123456789abcdef"[byte & 15];
     }
-    if (actual != expected) throw hresult_error(E_FAIL, L"The installer payload is damaged. Download the setup again.");
+    return actual;
+}
+
+void verify(HANDLE file, std::wstring const& expected) {
+    if (sha256(file) != expected) throw hresult_error(E_FAIL, L"The installer payload is damaged. Download setup again.");
 }
 
 std::wstring user_sid() {
@@ -119,8 +123,7 @@ struct Staging {
 };
 
 void require_desktop() {
-    // Match the channel and SemVer in the machine installer registration even
-    // when this component was opened directly from a release download.
+    // The widget talks to the desktop engine of the same channel and version.
     std::array<wchar_t, 130> version{};
     DWORD size = sizeof(version);
     auto result = RegGetValueW(HKEY_LOCAL_MACHINE, desktop_key, L"DisplayVersion",
@@ -128,7 +131,22 @@ void require_desktop() {
     if (result != ERROR_SUCCESS || size != sizeof(desktop_version) ||
         !std::equal(std::begin(desktop_version), std::end(desktop_version), version.begin()))
         throw hresult_error(HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH),
-            L"Install the matching crosshair-rs desktop version first, then add Game Bar support from Settings.");
+            L"Run the matching crosshair-rs Setup and select Game Bar support.");
+}
+
+bool widget_current() {
+    PackageManager manager;
+    for (auto const& package : manager.FindPackagesForUser(L"", widget_family)) {
+        if (!package.Status().VerifyIsOK()) continue;
+        try {
+            // The package block map covers the manifest and every shipped binary.
+            auto map = lock_file(fs::path(package.InstalledPath().c_str()) / L"AppxBlockMap.xml");
+            if (sha256(map.get()) == block_map_hash && framework_installed(manager)) return true;
+        } catch (hresult_error const&) {
+            // Let Windows check and deploy the package when its current files are unreadable.
+        }
+    }
+    return false;
 }
 
 void deploy(fs::path const& source) {
@@ -182,6 +200,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         require_desktop();
         if (elevated && args[2] != user_sid())
             throw hresult_error(E_ACCESSDENIED, L"Approve installation using the same Windows account.");
+        if (!elevated && widget_current()) return 0;
         if (IsUserAnAdmin()) {
             for (;;) {
                 try { deploy(directory); return 0; }

@@ -12,12 +12,22 @@ if ($LASTEXITCODE) { throw 'Invalid installer version.' }
 $identity = Read-AppxIdentity $Package
 if ($identity.Name -notin @('OhneB.crosshair-rs.GameBar', 'OhneB.crosshair-rs.GameBar.Preview') -or $identity.Publisher -cne 'CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1' -or $identity.Version -ne $packageVersion -or $identity.ProcessorArchitecture -ne 'x64') { throw 'Installer payload identity does not match the requested version.' }
 $hash = (Get-FileHash -LiteralPath $Package -Algorithm SHA256).Hash.ToLowerInvariant()
+$archive = [IO.Compression.ZipFile]::OpenRead($Package)
+try {
+    $map = $archive.GetEntry('AppxBlockMap.xml')
+    if (!$map -or !$map.Length) { throw 'The Game Bar package is missing its block map.' }
+    $stream = $map.Open()
+    try { $blockMapHash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() }
+    finally { $stream.Dispose() }
+} finally { $archive.Dispose() }
 $stage = Join-Path (Split-Path -Parent $Output) ('setup-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 Initialize-X64Compiler
 $desktop = if ($identity.Name.EndsWith('.Preview')) { 'crosshair-rs.Preview' } else { 'crosshair-rs' }
 $header = @(
     ('constexpr wchar_t payload_hash[] = L"' + $hash + '";')
+    ('constexpr wchar_t block_map_hash[] = L"' + $blockMapHash + '";')
+    ('constexpr wchar_t widget_family[] = L"' + $identity.Name + '_0c0cqzve6jhp6";')
     ('constexpr wchar_t desktop_key[] = LR"(Software\Microsoft\Windows\CurrentVersion\Uninstall\' + $desktop + ')";')
     ('constexpr wchar_t desktop_version[] = L"' + $Version + '";')
 )

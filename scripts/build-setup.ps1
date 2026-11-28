@@ -1,10 +1,16 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$DesktopDirectory, [Parameter(Mandatory)][string]$Output,
+param([Parameter(Mandatory)][string]$DesktopDirectory, [Parameter(Mandatory)][string]$GameBarSetup,
+      [Parameter(Mandatory)][string]$Output,
       [Parameter(Mandatory)][string]$Version, [switch]$Preview, [switch]$Offline)
 . (Join-Path $PSScriptRoot 'windows-tools.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $repoRoot 'packaging/windows'
 $desktop = (Resolve-Path -LiteralPath $DesktopDirectory).Path
+$gameBar = Get-Item -LiteralPath $GameBarSetup
+$expectedProduct = if ($Preview) { 'crosshair-rs Game Bar Preview' } else { 'crosshair-rs Game Bar' }
+if ($gameBar.VersionInfo.ProductName -cne $expectedProduct -or $gameBar.VersionInfo.FileVersion -cne $Version) {
+    throw 'The bundled Game Bar component must match the desktop channel and version.'
+}
 $Output = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $Output) { throw 'Setup output already exists.' }
 foreach ($name in @('crosshair-editor.exe','crosshair-engine.exe')) {
@@ -94,6 +100,8 @@ try {
 } finally { Pop-Location }
 $defines.DESKTOP_MSI = Join-Path $stage 'desktop.msi'
 $defines.MSI_HASH = (Get-FileHash -LiteralPath $defines.DESKTOP_MSI).Hash.ToLowerInvariant()
+$defines.GAMEBAR_SETUP = $gameBar.FullName
+$defines.GAMEBAR_HASH = (Get-FileHash -LiteralPath $gameBar.FullName).Hash.ToLowerInvariant()
 Write-Config
 & $nsis /V2 "/DCONFIG=$configPath" (Join-Path $source 'setup.nsi')
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath $Output -PathType Leaf)) { throw 'Windows setup build failed.' }

@@ -46,6 +46,8 @@ Var StartAtLogin
 Var OriginalStartup
 Var DesktopControl
 Var StartupControl
+Var GameBar
+Var GameBarControl
 !endif
 
 !ifdef BUILD_UNINSTALLER
@@ -183,6 +185,17 @@ Function .onInit
         StrCpy $Mode "update"
     ${EndIf}
     ClearErrors
+    ${GetOptions} $0 "/GAMEBAR=" $GameBar
+    ${If} ${Errors}
+        StrCpy $GameBar 1
+        ${If} $Mode == "update"
+            StrCpy $GameBar "keep"
+        ${EndIf}
+    ${ElseIf} $GameBar != 0
+    ${AndIf} $GameBar != 1
+        Goto invalid
+    ${EndIf}
+    ClearErrors
     ${GetOptions} $0 "/EXTRACT" $1
     ${IfNot} ${Errors}
         ; Earlier clients expect an MSIX here. A manual setup migrates their data.
@@ -192,6 +205,12 @@ Function .onInit
     ${GetOptions} $0 "/VERIFYONLY" $1
     ${IfNot} ${Errors}
         StrCpy $Mode "verify"
+        SetSilent silent
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} $0 "/EXPORTGAMEBAR" $1
+    ${IfNot} ${Errors}
+        StrCpy $Mode "export-gamebar"
         SetSilent silent
     ${EndIf}
     IfSilent 0 +2
@@ -213,7 +232,7 @@ Function DirectoryPre
 FunctionEnd
 
 Function OptionsPage
-    !insertmacro MUI_HEADER_TEXT "Shortcuts and startup" "Choose options for your Windows account."
+    !insertmacro MUI_HEADER_TEXT "Installation options" "Choose features and shortcuts for your Windows account."
     nsDialogs::Create 1018
     Pop $0
     ${NSD_CreateCheckbox} 0 10u 100% 13u "Create a desktop shortcut"
@@ -234,12 +253,25 @@ Function OptionsPage
     ${Else}
         ${NSD_SetState} $StartupControl $StartAtLogin
     ${EndIf}
+    ${NSD_CreateCheckbox} 0 54u 100% 13u "Game Bar support"
+    Pop $GameBarControl
+    ${If} $GameBar == "keep"
+        ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent --has-gamebar' $0
+        ${If} $0 == 0
+            ${NSD_Check} $GameBarControl
+        ${EndIf}
+    ${Else}
+        ${NSD_SetState} $GameBarControl $GameBar
+    ${EndIf}
+    ${NSD_CreateLabel} 12u 70u 90% 24u "Install the widget so you can pin your crosshair in Xbox Game Bar."
+    Pop $0
     nsDialogs::Show
 FunctionEnd
 
 Function OptionsLeave
     ${NSD_GetState} $DesktopControl $DesktopShortcut
     ${NSD_GetState} $StartupControl $StartAtLogin
+    ${NSD_GetState} $GameBarControl $GameBar
     ; A silent upgrade preserves preferences. An interactive choice is explicit.
     ${If} $StartAtLogin == $OriginalStartup
         StrCpy $StartAtLogin "keep"
@@ -252,6 +284,7 @@ Section "Install"
     !insertmacro LoadHelper
     SetOutPath "$PLUGINSDIR"
     File /oname=desktop.msi "${DESKTOP_MSI}"
+    File /oname=gamebar.exe "${GAMEBAR_SETUP}"
     SetOutPath "$SYSDIR"
     ; A trailing slash would escape the closing quote in CommandLineToArgvW.
     ${If} $INSTDIR != ""
@@ -259,7 +292,11 @@ Section "Install"
         StrCmp $1 "\" 0 +2
         StrCpy $INSTDIR $INSTDIR -1
     ${EndIf}
-    !insertmacro RunHelper '--$Mode "$PLUGINSDIR\desktop.msi" ${MSI_HASH} "$INSTDIR" $DesktopShortcut $StartAtLogin'
+    StrCpy $1 $INSTDIR
+    ${If} $Mode == "export-gamebar"
+        StrCpy $1 "$EXEDIR\gamebar.exe"
+    ${EndIf}
+    !insertmacro RunHelper '--$Mode "$PLUGINSDIR\desktop.msi" ${MSI_HASH} "$1" $DesktopShortcut $StartAtLogin ${GAMEBAR_HASH} $GameBar'
     SetErrorLevel $0
 SectionEnd
 !endif

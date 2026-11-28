@@ -389,19 +389,29 @@ bool startup_default() {
     return status == ERROR_SUCCESS && size >= 4 && (bytes[0] == 2 || bytes[0] == 6);
 }
 
-void configure_startup(fs::path const& installed, bool enabled) {
-    auto engine = installed / L"crosshair-engine.exe";
-    auto arguments = L"\"" + engine.wstring() + L"\" --configure-startup " + (enabled ? L"true" : L"false");
+DWORD run_setup_child(fs::path const& program, std::wstring const& options, DWORD timeout = INFINITE) {
+    auto arguments = L"\"" + program.wstring() + L"\" " + options;
     STARTUPINFOW start{sizeof(start)};
     PROCESS_INFORMATION process{};
-    check_bool(CreateProcessW(engine.c_str(), arguments.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                              nullptr, installed.c_str(), &start, &process));
+    check_bool(CreateProcessW(program.c_str(), arguments.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                              nullptr, nullptr, &start, &process));
     handle child(process.hProcess), thread(process.hThread);
-    if (WaitForSingleObject(child.get(), 30000) != WAIT_OBJECT_0)
-        fail(L"Windows did not finish changing launch at sign-in. Open Settings to check it.");
+    auto wait = WaitForSingleObject(child.get(), timeout);
+    if (wait == WAIT_TIMEOUT) return ERROR_TIMEOUT;
+    if (wait != WAIT_OBJECT_0) throw_last_error();
     DWORD result{};
     check_bool(GetExitCodeProcess(child.get(), &result));
+    return result;
+}
+
+void configure_startup(fs::path const& installed, bool enabled) {
+    auto result = run_setup_child(installed / L"crosshair-engine.exe",
+                                   enabled ? L"--configure-startup true" : L"--configure-startup false", 30000);
     if (result) fail(L"Windows could not change launch at sign-in. Check Settings and Windows Startup apps.");
+}
+
+bool has_gamebar() {
+    return PackageManager().FindPackagesForUser(L"", widget_family).First().HasCurrent();
 }
 
 bool needs_reboot(UINT result) {
@@ -427,12 +437,24 @@ void deferred_startup(fs::path const& installed, std::wstring const& enabled) {
 }
 
 int install(std::vector<std::wstring> const& args) {
-    if (args.size() != 6) throw hresult_invalid_argument();
+    if (args.size() != 8 || (args[7] != L"1" && args[7] != L"0" && args[7] != L"keep")) throw hresult_invalid_argument();
     auto msi = fs::path(args[1]);
     auto parents = lock_parents(msi.parent_path());
     auto file = open_file(msi, GENERIC_READ, FILE_SHARE_READ);
     if (digest(file.get()) != args[2] || MsiVerifyPackageW(msi.c_str()) != ERROR_SUCCESS)
         fail(L"The installer is damaged. Download a fresh copy of setup.");
+    auto component = msi.parent_path() / L"gamebar.exe";
+    auto widget = open_file(component, GENERIC_READ, FILE_SHARE_READ);
+    if (digest(widget.get()) != args[6]) fail(L"The bundled Game Bar component is damaged. Download setup again.");
+    if (args[0] == L"--export-gamebar") {
+        check_bool(CopyFileW(component.c_str(), args[3].c_str(), TRUE));
+        return 0;
+    }
+    bool add_widget = args[7] == L"1" || (args[7] == L"keep" && has_gamebar());
+    if (add_widget || args[0] == L"--verify") {
+        if (run_setup_child(component, L"/S /VERIFYONLY"))
+            fail(L"The bundled Game Bar component could not be verified. Download setup again.");
+    }
     if (args[0] == L"--verify") return 0;
     auto installed = clean_path(registry_string(HKEY_LOCAL_MACHINE, arp_key, L"InstallLocation"));
     auto requested = clean_path(args[3]);
@@ -468,6 +490,11 @@ int install(std::vector<std::wstring> const& args) {
             else { configure_startup(requested, args[5] == L"1"); deferred_startup(requested, L""); }
         }
         RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str());
+        if (add_widget) {
+            auto status = run_setup_child(component, L"/S");
+            if (status) throw hresult_error(HRESULT_FROM_WIN32(status),
+                L"Windows could not finish installing Game Bar support. Close the crosshair widget and retry setup.");
+        }
     } catch (...) {
         throw hresult_error(to_hresult(), L"Desktop files were installed. Run setup again to finish.\n\n" + std::wstring(to_message()));
     }
@@ -538,10 +565,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (args.empty()) throw hresult_invalid_argument();
         if (args == std::vector<std::wstring>{L"--startup-default"})
             return startup_default();
+        if (args == std::vector<std::wstring>{L"--has-gamebar"}) return has_gamebar() ? 0 : 1;
         if (args == std::vector<std::wstring>{L"--migrate"}) migrate_legacy();
         else if (args.size() == 2 && args[0] == L"--uninstall" && (args[1] == L"0" || args[1] == L"1"))
             return uninstall(args[1] == L"1");
-        else if (args[0] == L"--install" || args[0] == L"--verify" || args[0] == L"--update") return install(args);
+        else if (args[0] == L"--install" || args[0] == L"--verify" || args[0] == L"--update" ||
+                 args[0] == L"--export-gamebar") return install(args);
         else throw hresult_invalid_argument();
         return 0;
     } catch (...) {
