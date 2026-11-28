@@ -369,6 +369,12 @@ pub fn run() -> Result<()> {
     .context("Could not read Windows accessibility settings")?;
     ui.global::<Store>()
         .set_version(env!("CARGO_PKG_VERSION").into());
+    ui.global::<Store>().set_installed(
+        crosshair_platform::desktop::current_installation()
+            .ok()
+            .flatten()
+            .is_some(),
+    );
     ui.global::<Store>()
         .on_commit_focused_input(slint::platform::update_timers_and_animations);
     ui.global::<Store>()

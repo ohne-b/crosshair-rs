@@ -119,6 +119,10 @@ export component Settings inherits Rectangle {
                                 DropDown { width: 180px; model: ["Simple", "Quote"]; current-index: Store.discord-style; accessible-label: "Discord presence style"; selected(index) => { Store.action("discord-style", index); } }
                             }
                         }
+                        if Store.installed: SectionTitle { text: "INSTALLATION"; }
+                        if Store.installed: Group {
+                            Setting { label: "Uninstall crosshair-rs"; last: true; ActionButton { text: "Uninstall…"; danger: true; enabled: Store.interactive && Store.connected && Store.update-phase != 4 && Store.update-phase != 6; clicked => { Store.action("uninstall", ""); } } }
+                        }
                     }
                     if root.category == 2: VerticalLayout { spacing: 12px; alignment: start;
                         SectionTitle { text: "PROFILES & CROSSHAIRS"; }
