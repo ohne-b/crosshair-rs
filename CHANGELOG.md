@@ -1,7 +1,13 @@
 # Changelog
 
-## [v0.4.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.4.1) 2026-11-28
+## [v0.5.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.5.0) 2026-11-28
 
+- feat: To upgrade from v0.4.0, save your edits, choose **Quit** from the tray, then run the new setup EXE once. Setup brings over your saved crosshairs, settings, custom images and backups. ([#57](https://github.com/ohne-b/crosshair-rs/pull/57))
+- feat: Choose the desktop app's installation folder, create a desktop shortcut and set whether crosshair-rs launches at Windows sign-in. ([#57](https://github.com/ohne-b/crosshair-rs/pull/57))
+- feat: Add the optional Xbox Game Bar widget during setup, even offline. Run the same installer again to add or remove it later. ([#57](https://github.com/ohne-b/crosshair-rs/pull/57))
+- feat: Future in-app updates verify and run the desktop installer, reuse the installation folder and keep your Game Bar choice. ([#57](https://github.com/ohne-b/crosshair-rs/pull/57))
+- feat: Uninstall keeps your library by default. Select **Delete my crosshairs and settings** to remove this account's saved data and local backups. ([#57](https://github.com/ohne-b/crosshair-rs/pull/57))
+- fix: Keep a recovery copy from the first save and preserve the previous snapshot when reopening an unchanged library. ([#57](https://github.com/ohne-b/crosshair-rs/pull/57))
 - fix: Clarify that **Reset all app data** saves a recovery copy before replacing saved crosshairs, profiles, shortcuts and settings. ([#55](https://github.com/ohne-b/crosshair-rs/pull/55))
 - fix: Keep the current scale when using **Center crosshair** to reset the X and Y offsets. ([#55](https://github.com/ohne-b/crosshair-rs/pull/55))
 
