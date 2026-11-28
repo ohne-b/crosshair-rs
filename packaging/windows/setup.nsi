@@ -59,9 +59,10 @@ UninstPage custom un.Options un.OptionsLeave
 !insertmacro MUI_UNPAGE_FINISH
 !else
 OutFile "${SETUP_OUT}"
-!define MUI_WELCOMEPAGE_TEXT "Install ${PRODUCT_NAME} ${VERSION} on this computer.$\r$\n$\r$\nSetup keeps your saved crosshairs and settings when you upgrade."
+!define MUI_WELCOMEPAGE_TEXT "Install ${PRODUCT_NAME} ${VERSION} on this computer."
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPre
+!define MUI_DIRECTORYPAGE_TEXT_TOP "To install in a different folder, click Browse."
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom OptionsPage OptionsLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -267,15 +268,20 @@ Function OptionsPage
     ${EndIf}
     ${NSD_CreateCheckbox} 0 54u 100% 13u "Game Bar support"
     Pop $GameBarControl
+    ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent --has-gamebar' $0
+    ${If} $0 == 0
+        StrCpy $1 "Clear this option to remove the widget."
+    ${Else}
+        StrCpy $1 "You can add the widget later by running Setup again."
+    ${EndIf}
     ${If} $GameBar == "keep"
-        ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent --has-gamebar' $0
         ${If} $0 == 0
             ${NSD_Check} $GameBarControl
         ${EndIf}
     ${Else}
         ${NSD_SetState} $GameBarControl $GameBar
     ${EndIf}
-    ${NSD_CreateLabel} 12u 70u 90% 34u "Pin your crosshair in Xbox Game Bar. Clearing this box removes the widget from your Windows account and keeps your crosshairs."
+    ${NSD_CreateLabel} 12u 70u 90% 34u "Show your crosshair in supported fullscreen games with Xbox Game Bar. $1"
     Pop $0
     nsDialogs::Show
 FunctionEnd

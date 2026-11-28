@@ -55,8 +55,9 @@ in Settings; downloads and installation always require your action.
 ## Uninstall
 
 Open **Settings > Apps > Installed apps**, find **crosshair-rs**, and choose
-**Uninstall**. The wizard removes the desktop application and this account's
-Game Bar component. Leave **Delete my crosshairs and settings** unchecked to
+**Uninstall**. Windows may also list the Game Bar widget separately. Uninstalling
+**crosshair-rs** removes the desktop app and this account's widget. Leave
+**Delete my crosshairs and settings** unchecked to
 keep your library for a later reinstall. Setup clears temporary transfers and
 downloaded updates either way. Check the box to delete this account's
 crosshairs, profiles, settings, imported images and local backups permanently.
