@@ -101,7 +101,7 @@ fn payloads_are_fixed_and_do_not_share_names_or_join_data() {
     assert_eq!(
         active["buttons"],
         json!([
-            {"label": "Free Download", "url": "https://github.com/ohne-b/crosshair-rs/releases"},
+            {"label": "Free Download", "url": "https://ohne-b.github.io/crosshair-rs/"},
             {"label": "Join Discord", "url": "https://discord.gg/fX5yC8CduV"}
         ])
     );
