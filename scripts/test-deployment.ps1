@@ -167,6 +167,16 @@ try {
     if (!(Get-ItemPropertyValue -LiteralPath $run -Name $channel).Contains($engine)) { throw 'Launch at sign-in does not point to the installed engine.' }
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     if ($state.settings.launch_at_login -ne $true) { throw 'Setup did not save the chosen sign-in preference.' }
+    $originalLocal = $env:LOCALAPPDATA
+    $redirect = New-Item -ItemType Directory -Path (Join-Path $fixture 'overridden local app data')
+    try {
+        $env:LOCALAPPDATA = $redirect.FullName
+        Invoke-Program $engine '--configure-startup false'
+        if ((Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).settings.launch_at_login -ne $false) { throw 'Installed engine did not update its known-folder store.' }
+        Invoke-Program $engine '--configure-startup true'
+        if ((Test-Path -LiteralPath (Join-Path $redirect.FullName 'crosshair-rs')) -or
+            (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).settings.launch_at_login -ne $true) { throw 'LOCALAPPDATA redirected the installed store.' }
+    } finally { $env:LOCALAPPDATA = $originalLocal }
     $state.settings.discord_presence = $false
     $state.settings.show_on_launch = $false
     $state.base_visible = $false
