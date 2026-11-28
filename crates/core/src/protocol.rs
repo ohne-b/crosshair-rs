@@ -149,6 +149,7 @@ pub enum Command {
     DownloadUpdate,
     CancelUpdate,
     InstallUpdate,
+    Uninstall,
     OpenEditor,
     ConfirmQuit,
     CancelQuit,

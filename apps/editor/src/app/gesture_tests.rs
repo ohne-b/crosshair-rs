@@ -94,6 +94,28 @@ pub(super) fn app(ui: &AppWindow) -> App {
 }
 
 #[test]
+fn cancelling_uninstall_with_unsaved_edits_keeps_the_draft() -> Result<()> {
+    let ui = window();
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.document.dirty = true;
+
+    app.action("uninstall", "")?;
+    assert!(matches!(&commands()[..], [Command::Uninstall]));
+    app.event(Event::Engine(
+        0,
+        client::Event::Message(ServerMessage::PrepareClose { updating: false }),
+    ))?;
+    assert!(matches!(app.modal, Modal::Close));
+    app.action("modal-cancel", "")?;
+    assert!(matches!(&commands()[..], [Command::CancelQuit]));
+    assert!(app.document.dirty);
+    assert!(!app.closing);
+    Ok(())
+}
+
+#[test]
 fn app_data_reset_warns_before_sending_the_reset_command() -> Result<()> {
     let ui = window();
     let store = ui.global::<Store>();

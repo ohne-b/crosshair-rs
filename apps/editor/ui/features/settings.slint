@@ -172,7 +172,8 @@ export component Settings inherits Rectangle {
                         Group {
                             Setting { label: "crosshair-rs - " + Store.version; ActionButton { text: "Source"; quiet: true; clicked => { Store.action("github", ""); } } }
                             Setting { label: "GNU GPLv3 + Game Bar exception"; ActionButton { text: "License"; quiet: true; clicked => { Store.action("license", ""); } } }
-                            Setting { label: "Built with Slint"; last: true; ActionButton { text: "Third-party notices"; quiet: true; clicked => { Store.action("notices", ""); } } }
+                            Setting { label: "Built with Slint"; last: !Store.installed; ActionButton { text: "Third-party notices"; quiet: true; clicked => { Store.action("notices", ""); } } }
+                            if Store.installed: Setting { label: "Remove crosshair-rs"; last: true; ActionButton { text: "Uninstall…"; danger: true; enabled: Store.interactive && Store.connected && Store.update-phase != 4 && Store.update-phase != 6; clicked => { Store.action("uninstall", ""); } } }
                         }
                     }
                 }

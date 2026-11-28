@@ -5,6 +5,7 @@ use anyhow::Context;
 pub(super) enum SaveNext {
     None,
     Quit { tray: bool },
+    Uninstall,
     Install,
 }
 
@@ -376,6 +377,23 @@ impl Runtime {
                 } else {
                     self.request_close(SaveNext::Quit { tray: false })?;
                 }
+            }
+            Command::Uninstall => {
+                ensure!(
+                    self.app
+                        .clients
+                        .get(&owner)
+                        .is_some_and(|client| client.subscribed),
+                    "Open Settings to uninstall crosshair-rs"
+                );
+                ensure!(
+                    !matches!(
+                        self.updates.status().phase,
+                        UpdatePhase::Downloading | UpdatePhase::Installing
+                    ),
+                    "Finish or cancel the update before uninstalling"
+                );
+                self.request_close(SaveNext::Uninstall)?;
             }
             Command::InstallUpdate => {
                 self.request_close(SaveNext::Install)?;

@@ -220,6 +220,19 @@ pub fn read_startup() -> Result<bool> {
     request_startup(None)
 }
 
+pub fn open_uninstaller() -> Result<()> {
+    let installation =
+        current_installation()?.context("The desktop installation could not be found")?;
+    ensure!(
+        installation.version == env!("CARGO_PKG_VERSION"),
+        "Reopen the installed version of crosshair-rs to uninstall it"
+    );
+    Command::new(installation.directory.join("Uninstall.exe"))
+        .spawn()
+        .context("Could not open the crosshair-rs uninstaller")?;
+    Ok(())
+}
+
 pub fn migrate_user() -> Result<()> {
     let Some(app) = current_installation()? else {
         return Ok(());

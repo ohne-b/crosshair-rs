@@ -114,6 +114,14 @@ impl Runtime {
                     match next {
                         SaveNext::None => {}
                         SaveNext::Quit { .. } => self.begin_shutdown(),
+                        SaveNext::Uninstall => {
+                            if let Err(error) = crate::lifecycle::open_uninstaller() {
+                                self.frozen = false;
+                                self.app.broadcast(ServerMessage::CloseCancelled);
+                                return Err(error);
+                            }
+                            self.begin_shutdown();
+                        }
                         SaveNext::Install => {
                             let updates = self.updates.clone();
                             let wake = self.wake.clone();

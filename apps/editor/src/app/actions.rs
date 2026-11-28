@@ -743,6 +743,7 @@ impl App {
             "check-update" => self.send("update", Command::CheckUpdate)?,
             "download-update" => self.send("update", Command::DownloadUpdate)?,
             "cancel-update" => self.send("update", Command::CancelUpdate)?,
+            "uninstall" => self.send("uninstall", Command::Uninstall)?,
             "install-update" => {
                 ensure!(
                     !self.document.conflict && !self.document.save_paused,
