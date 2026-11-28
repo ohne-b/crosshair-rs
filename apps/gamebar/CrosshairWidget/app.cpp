@@ -107,8 +107,7 @@ struct App : ApplicationT<App> {
         DWORD session{};
         check_bool(ProcessIdToSessionId(status_.process_id, &session));
         status_.session_id = session;
-        std::wstring engine = package.InstalledLocation().Path().c_str(); engine += L"\\crosshair-engine.exe";
-        pipe_ = std::make_unique<Pipe>(package.Id().FullName().c_str(), std::move(engine), status_.session_id,
+        pipe_ = std::make_unique<Pipe>(preview(), status_.session_id,
             [weak](wire::Frame value) noexcept {
                 try { if (auto self = weak.get()) self->queue(std::move(value)); } catch (...) {}
             },
@@ -146,19 +145,26 @@ struct App : ApplicationT<App> {
     }
 
 private:
+    static bool preview() {
+        return Package::Current().Id().Name() == L"OhneB.crosshair-rs.GameBar.Preview";
+    }
+
+    static Uri desktop_uri(bool editor) {
+        std::wstring scheme = preview() ? L"crosshair-rs-preview" : L"crosshair-rs";
+        if (!editor) scheme += L"-engine";
+        return Uri(scheme + L"://open");
+    }
+
     fire_and_forget start_engine() {
         auto lifetime = get_strong();
-        try { co_await FullTrustProcessLauncher::LaunchFullTrustProcessForCurrentAppAsync(); }
+        try { co_await winrt::Windows::System::Launcher::LaunchUriAsync(desktop_uri(false)); }
         catch (hresult_error const& error) { OutputDebugStringW(error.message().c_str()); }
     }
 
     fire_and_forget open_editor() {
         auto lifetime = get_strong();
-        try {
-            winrt::Windows::System::LauncherOptions options;
-            options.TargetApplicationPackageFamilyName(Package::Current().Id().FamilyName());
-            co_await winrt::Windows::System::Launcher::LaunchUriAsync(Uri(L"crosshair-rs://editor"), options);
-        } catch (hresult_error const& error) { OutputDebugStringW(error.message().c_str()); }
+        try { co_await winrt::Windows::System::Launcher::LaunchUriAsync(desktop_uri(true)); }
+        catch (hresult_error const& error) { OutputDebugStringW(error.message().c_str()); }
         Exit();
     }
 

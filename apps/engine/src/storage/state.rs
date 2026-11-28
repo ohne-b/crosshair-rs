@@ -9,14 +9,15 @@ use anyhow::{Context, Result, ensure};
 use crosshair_core::{AppState, Id, MAX_CONFIG_BYTES, migrate_state, validate_state};
 
 pub fn default_data_directory() -> Result<PathBuf> {
-    #[cfg(windows)]
-    if let Ok(data) = windows::Storage::ApplicationData::Current() {
-        return Ok(PathBuf::from(data.LocalFolder()?.Path()?.to_string()));
-    }
-    Ok(PathBuf::from(
+    let root = PathBuf::from(
         std::env::var_os("LOCALAPPDATA").context("Windows local app data is unavailable")?,
     )
-    .join("crosshair-rs"))
+    .join("crosshair-rs");
+    #[cfg(windows)]
+    if let Some(installation) = crosshair_platform::desktop::current_installation()? {
+        return Ok(root.join(installation.channel.data_folder()));
+    }
+    Ok(root)
 }
 
 pub struct Store {

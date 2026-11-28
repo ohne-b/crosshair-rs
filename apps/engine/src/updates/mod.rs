@@ -1,7 +1,7 @@
 mod discovery;
 mod helper;
 mod http;
-mod manifest;
+pub(crate) mod manifest;
 mod package;
 #[cfg(test)]
 mod tests;
@@ -45,7 +45,6 @@ struct Ready {
     file: File,
     bytes: u64,
     sha256: String,
-    family: String,
 }
 
 pub fn build_configuration() -> serde_json::Value {
@@ -163,7 +162,6 @@ impl Updates {
                 file: ready.file.try_clone()?,
                 bytes: ready.bytes,
                 sha256: ready.sha256.clone(),
-                family: ready.family.clone(),
             };
             state.status.phase = UpdatePhase::Installing;
             state.status.error = None;
@@ -251,7 +249,6 @@ impl Updates {
         allow_prereleases: bool,
         cancellation: &http::Cancellation,
     ) -> Result<()> {
-        let _apartment = package::Apartment::new()?;
         manifest::public_key()?;
         package::current()?;
         let manifest = discovery::check(allow_prereleases, cancellation)?;
@@ -278,7 +275,6 @@ impl Updates {
     }
 
     fn download_inner(&self, cancellation: &http::Cancellation) -> Result<()> {
-        let _apartment = package::Apartment::new()?;
         let key = manifest::public_key()?;
         let current = package::current()?;
         let manifest = self
@@ -290,14 +286,13 @@ impl Updates {
             .clone()
             .context("No available update")?;
         ensure!(
-            manifest::mapped_version(&manifest.validate()?) > current.version,
+            manifest.validate()? > manifest::release_version(&current.version)?,
             "The update is no longer newer than the installed version"
         );
         let job = Id::new_v4();
         let directory = self.0.root.join(job.to_string());
         std::fs::create_dir(&directory)?;
         let setup_path = directory.join("setup.exe");
-        let path = directory.join("package.msix");
         let result = (|| {
             let mut file = OpenOptions::new()
                 .write(true)
@@ -325,18 +320,10 @@ impl Updates {
             )?;
             file.sync_all()?;
             drop(file);
-            let mut setup = package::locked_file(&setup_path)?;
-            manifest::verify_setup(&mut setup, &manifest, &key, || cancellation.check())?;
-            extract_package(&setup_path, cancellation)?;
-            let mut file = package::locked_file(&path)?;
+            let mut file = package::locked_file(&setup_path)?;
             let (bytes, sha256) =
-                manifest::verify(&mut file, &manifest, &key, || cancellation.check())?;
+                manifest::verify_setup(&mut file, &manifest, &key, || cancellation.check())?;
             file.seek(SeekFrom::Start(0))?;
-            let family = package::validate(&path, &manifest)?;
-            ensure!(
-                family == current.family,
-                "The update targets a different application family"
-            );
             cancellation.check()?;
             Ok(Ready {
                 job,
@@ -344,7 +331,6 @@ impl Updates {
                 file,
                 bytes,
                 sha256,
-                family,
             })
         })();
         match result {
@@ -379,39 +365,86 @@ impl Updates {
     }
 }
 
-// Only call while holding the authenticated setup file against writes/deletion.
-fn extract_package(setup: &Path, cancellation: &http::Cancellation) -> Result<()> {
-    cancellation.check()?;
-    let mut process = Command::new(setup)
-        .args(["/S", "/EXTRACT"])
-        .current_dir(setup.parent().context("Missing update directory")?)
+/// Fetch the optional component only after the user chooses Install in Settings.
+pub fn install_gamebar() -> Result<()> {
+    let key = manifest::public_key()?;
+    let installed = package::current()?;
+    let version = manifest::release_version(&installed.version)?;
+    let cancellation = http::Cancellation::default();
+    let mut bytes = Vec::new();
+    let url =
+        format!("https://github.com/ohne-b/crosshair-rs/releases/download/v{version}/latest.json");
+    http::download(
+        &url,
+        &mut bytes,
+        manifest::MAX_MANIFEST,
+        Duration::from_secs(20),
+        &cancellation,
+        |_, _| {},
+    )?;
+    let manifest = discovery::checked_manifest(&bytes, Some(&version), true)?;
+    let job = Id::new_v4();
+    let root = crate::storage::default_data_directory()?.join("gamebar-download");
+    helper::private_directory(&root)?;
+    helper::clean_orphans(&root)?;
+    let _lock = helper::lock(&root)?;
+    let directory = root.join(job.to_string());
+    std::fs::create_dir(&directory)?;
+    let path = directory.join("setup.exe");
+    let result = (|| {
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        http::download(
+            &manifest.platforms.gamebar.url,
+            &mut output,
+            manifest::MAX_PACKAGE,
+            Duration::from_secs(600),
+            &cancellation,
+            |_, _| {},
+        )?;
+        output.sync_all()?;
+        drop(output);
+        let mut file = package::locked_file(&path)?;
+        manifest::verify_gamebar(&mut file, &manifest, &key, || Ok(()))?;
+        ensure!(
+            run_setup(&path, &["/S"])? == SetupResult::Complete,
+            "Restart Windows to finish installing Game Bar support."
+        );
+        Ok(())
+    })();
+    helper::clean_job(&root, job);
+    result
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SetupResult {
+    Complete,
+    RebootRequired,
+}
+
+impl SetupResult {
+    fn from_code(code: Option<i32>) -> Result<Self> {
+        match code {
+            Some(0) => Ok(Self::Complete),
+            Some(3010 | 1641) => Ok(Self::RebootRequired),
+            Some(code) => anyhow::bail!("Setup was cancelled or failed (exit code {code})."),
+            None => anyhow::bail!("Setup stopped without returning an exit code."),
+        }
+    }
+}
+
+// The caller holds a verified file handle denying writes and deletion until exit.
+fn run_setup(setup: &Path, arguments: &[&str]) -> Result<SetupResult> {
+    let status = Command::new(setup)
+        .args(arguments)
+        .current_dir(setup.parent().context("Missing installer directory")?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(0x0800_0000)
-        .spawn()
-        .context("Could not extract the verified update")?;
-    let start = Instant::now();
-    let result = (|| {
-        loop {
-            cancellation.check()?;
-            ensure!(
-                start.elapsed() < Duration::from_secs(60),
-                "Update extraction timed out"
-            );
-            if let Some(status) = process.try_wait()? {
-                ensure!(
-                    status.success(),
-                    "The verified installer could not extract its package"
-                );
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    })();
-    if result.is_err() {
-        let _ = process.kill();
-        let _ = process.wait();
-    }
-    result
+        .status()
+        .context("Could not start setup")?;
+    SetupResult::from_code(status.code())
 }

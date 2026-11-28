@@ -10,19 +10,22 @@ use super::{
 // 5445535400000001. It is never used by production key selection. No secret or
 // signing operation is needed by the tests.
 const KEY: &str = "RWRURVNUAAAAAddamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea";
-const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHB1YmxpYyBSRkMgODAzMiB0ZXN0IHZlY3RvcjsgbmV2ZXIgYSByZWxlYXNlIGtleQpSVVJVUlZOVUFBQUFBVGo1NEJCUHJHRmJnNk9VeGdFTmNyU2lreEVRMkFaNytBRlpzR3VUMU1mY1FKaFpCRFdZbmJXQXFIMVNJMlNVeDJjUlp1dWRvUXFDTFlodldIallVZ0U9CnRydXN0ZWQgY29tbWVudDogdmVyc2lvbjoxLjIuMwpkSXFjRXJoTWNybTZacnRoOWJ2T05Gd1NBR1d2MFBCS0x6SFR0RHNGbFpaWHJ4VWtpNllEeTBKczhGZVU4NnhiNTdROU40ajZLaGFsR1cwZUt5SHhEQT09Cg==";
+const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHB1YmxpYyBSRkMgODAzMiB0ZXN0IHZlY3RvcjsgbmV2ZXIgYSByZWxlYXNlIGtleQpSVVJVUlZOVUFBQUFBVGo1NEJCUHJHRmJnNk9VeGdFTmNyU2lreEVRMkFaNytBRlpzR3VUMU1mY1FKaFpCRFdZbmJXQXFIMVNJMlNVeDJjUlp1dWRvUXFDTFlodldIallVZ0U9CnRydXN0ZWQgY29tbWVudDogZGVza3RvcDoxLjIuMwoxWDNPSlNFdWpWdGRrWlRZeXN0bENIb25FQTFtZmVFSlNINDhGcU4yN2thdWtyZTE1M1o1SmZRbDRSYlRuZGlRRDRuSzZBQ3BiczlralBXcTBQQjVDUT09Cg==";
+const WIDGET_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHB1YmxpYyBSRkMgODAzMiB0ZXN0IHZlY3RvcjsgbmV2ZXIgYSByZWxlYXNlIGtleQpSVVJVUlZOVUFBQUFBVGo1NEJCUHJHRmJnNk9VeGdFTmNyU2lreEVRMkFaNytBRlpzR3VUMU1mY1FKaFpCRFdZbmJXQXFIMVNJMlNVeDJjUlp1dWRvUXFDTFlodldIallVZ0U9CnRydXN0ZWQgY29tbWVudDogZ2FtZWJhcjoxLjIuMwo1OTZqOEdhbysvcUVhSzdoeWtsV3NNT2prWTVuQUhuN2pCSlpwMTN1TzRxbUEzQyt5M3lHTHhMbnVzYWZWY0w5TTJxa1JNWHhObzV3bk9EOFpUZFhCQT09Cg==";
 const DATA: &[u8] = b"crosshair-rs synthetic package fixture\n";
 
 pub(super) fn release() -> Manifest {
     Manifest {
-        schema_version: 1,
+        schema_version: 2,
         version: "1.2.3".into(),
         notes: "[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)".into(),
         pub_date: "2026-11-11T12:00:00Z".into(),
         platforms: Platforms { windows: Artifact {
             url: "https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe".into(),
             signature: SIGNATURE.into(),
-            package_signature: SIGNATURE.into(),
+        }, gamebar: Artifact {
+            url: "https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-gamebar.exe".into(),
+            signature: WIDGET_SIGNATURE.into(),
         } },
     }
 }
@@ -31,12 +34,12 @@ pub(super) fn release() -> Manifest {
 fn streamed_signature_authenticates_bytes_and_version_comment() {
     let key = PublicKey::from_base64(KEY).unwrap();
     let release = release();
-    let (size, hash) = manifest::verify(&mut &DATA[..], &release, &key, || Ok(())).unwrap();
+    let (size, hash) = manifest::verify_setup(&mut &DATA[..], &release, &key, || Ok(())).unwrap();
     assert_eq!(size, DATA.len() as u64);
     assert_eq!(hash.len(), 64);
-    assert!(manifest::verify(&mut b"changed".as_slice(), &release, &key, || Ok(())).is_err());
+    assert!(manifest::verify_setup(&mut b"changed".as_slice(), &release, &key, || Ok(())).is_err());
     assert!(
-        manifest::verify(
+        manifest::verify_setup(
             &mut &DATA[..],
             &release,
             &PublicKey::from_base64("RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3")
@@ -49,36 +52,31 @@ fn streamed_signature_authenticates_bytes_and_version_comment() {
     let mut forged = release.clone();
     forged.version = "2.0.0".into();
     forged.notes = forged.notes.replace("1.2.3", "2.0.0");
-    let artifact = &mut forged.platforms.windows;
-    artifact.url = artifact.url.replace("1.2.3", "2.0.0");
-    let signature = String::from_utf8(STANDARD.decode(SIGNATURE).unwrap())
-        .unwrap()
-        .replace("version:1.2.3", "version:2.0.0");
-    artifact.signature = STANDARD.encode(&signature);
-    artifact.package_signature = STANDARD.encode(signature);
+    for artifact in [&mut forged.platforms.windows, &mut forged.platforms.gamebar] {
+        artifact.url = artifact.url.replace("1.2.3", "2.0.0");
+        let signature = String::from_utf8(STANDARD.decode(&artifact.signature).unwrap())
+            .unwrap()
+            .replace(":1.2.3", ":2.0.0");
+        artifact.signature = STANDARD.encode(&signature);
+    }
     assert!(forged.validate().is_ok()); // Syntactic metadata is still untrusted.
-    assert!(manifest::verify(&mut &DATA[..], &forged, &key, || Ok(())).is_err());
+    assert!(manifest::verify_setup(&mut &DATA[..], &forged, &key, || Ok(())).is_err());
 }
 
 #[test]
-fn setup_and_embedded_package_are_authenticated_independently() {
+fn desktop_and_widget_require_the_signature_for_the_requested_component() {
     let key = PublicKey::from_base64(KEY).unwrap();
     let mut candidate = release();
     assert!(manifest::verify_setup(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
-    let decoded = String::from_utf8(STANDARD.decode(SIGNATURE).unwrap()).unwrap();
-    let mut lines: Vec<String> = decoded.lines().map(str::to_owned).collect();
-    let mut bytes = STANDARD.decode(&lines[1]).unwrap();
-    bytes[73] ^= 1;
-    lines[1] = STANDARD.encode(bytes);
-    let tampered = STANDARD.encode(lines.join("\n") + "\n");
-    candidate.platforms.windows.signature = tampered.clone();
+    assert!(manifest::verify_gamebar(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
+    candidate.platforms.windows.signature = WIDGET_SIGNATURE.into();
+    assert!(candidate.validate().is_err());
+    let decoded = String::from_utf8(STANDARD.decode(WIDGET_SIGNATURE).unwrap()).unwrap();
+    candidate.platforms.windows.signature =
+        STANDARD.encode(decoded.replace("gamebar:", "desktop:"));
     assert!(candidate.validate().is_ok());
     assert!(manifest::verify_setup(&mut &DATA[..], &candidate, &key, || Ok(())).is_err());
-    assert!(manifest::verify(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
-    candidate.platforms.windows.signature = SIGNATURE.into();
-    candidate.platforms.windows.package_signature = tampered;
-    assert!(manifest::verify_setup(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
-    assert!(manifest::verify(&mut &DATA[..], &candidate, &key, || Ok(())).is_err());
+    assert!(manifest::verify_gamebar(&mut &DATA[..], &candidate, &key, || Ok(())).is_ok());
 }
 
 #[test]
@@ -86,7 +84,7 @@ fn cancellation_and_reader_failures_never_verify() {
     let cancellation = Cancellation::default();
     cancellation.cancel();
     assert!(
-        manifest::verify(
+        manifest::verify_setup(
             &mut &DATA[..],
             &release(),
             &PublicKey::from_base64(KEY).unwrap(),
@@ -101,7 +99,7 @@ fn cancellation_and_reader_failures_never_verify() {
         }
     }
     assert!(
-        manifest::verify(
+        manifest::verify_setup(
             &mut Broken,
             &release(),
             &PublicKey::from_base64(KEY).unwrap(),
@@ -118,7 +116,7 @@ fn metadata_rejects_oversize_unknown_schema_and_relabeled_versions() {
     value["unknown"] = true.into();
     assert!(Manifest::parse(&serde_json::to_vec(&value).unwrap()).is_err());
     let mut value = release();
-    value.schema_version = 2;
+    value.schema_version = 1;
     assert!(value.validate().is_err());
     let mut value = release();
     value.version = "1.2.4".into();
@@ -139,8 +137,8 @@ fn metadata_rejects_oversize_unknown_schema_and_relabeled_versions() {
     assert!(value.validate().is_ok());
     let text = serde_json::to_string(&release()).unwrap();
     let duplicate = text.replace(
-        "\"schemaVersion\":1",
-        "\"schemaVersion\":1,\"schemaVersion\":1",
+        "\"schemaVersion\":2",
+        "\"schemaVersion\":2,\"schemaVersion\":2",
     );
     assert!(Manifest::parse(duplicate.as_bytes()).is_err());
     let artifact = serde_json::to_string(release().artifact()).unwrap();
@@ -227,15 +225,13 @@ fn redirects_cannot_change_origin_scheme_port_repository_or_credentials() {
 }
 
 #[test]
-fn package_lock_prevents_replacement_and_corrupt_package_is_rejected() {
+fn installer_lock_prevents_replacement() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("fixture.msix");
     std::fs::write(&path, DATA).unwrap();
     let file = super::package::locked_file(&path).unwrap();
     assert!(std::fs::write(&path, b"replacement").is_err());
     assert!(std::fs::remove_file(&path).is_err());
-    let _apartment = super::package::Apartment::new().unwrap();
-    assert!(super::package::validate(&path, &release()).is_err());
     drop(file);
     std::fs::write(&path, b"replacement after unlocking").unwrap();
 }
@@ -332,7 +328,6 @@ fn switching_update_channels_discards_previous_offers_and_waits_for_active_work(
             file: tempfile::tempfile().unwrap(),
             bytes: DATA.len() as u64,
             sha256: String::new(),
-            family: "test-family".into(),
         });
         state.status.phase = UpdatePhase::Available;
         state.status.version = Some(release().version);
@@ -389,4 +384,20 @@ fn public_github_release_discovery() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn setup_exit_codes_distinguish_hot_restart_from_reboot() {
+    use super::SetupResult;
+    assert_eq!(
+        SetupResult::from_code(Some(0)).unwrap(),
+        SetupResult::Complete
+    );
+    for code in [1641, 3010] {
+        assert_eq!(
+            SetupResult::from_code(Some(code)).unwrap(),
+            SetupResult::RebootRequired
+        );
+    }
+    assert!(SetupResult::from_code(Some(1602)).is_err());
 }

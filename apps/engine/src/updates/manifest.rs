@@ -30,6 +30,8 @@ pub struct Manifest {
 pub struct Platforms {
     #[serde(rename = "windows-x86_64-nsis")]
     pub windows: Artifact,
+    #[serde(rename = "windows-x86_64-gamebar")]
+    pub gamebar: Artifact,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -37,7 +39,6 @@ pub struct Platforms {
 pub struct Artifact {
     pub url: String,
     pub signature: String,
-    pub package_signature: String,
 }
 
 impl Manifest {
@@ -53,7 +54,7 @@ impl Manifest {
 
     pub fn validate(&self) -> Result<Version> {
         ensure!(
-            self.schema_version == 1,
+            self.schema_version == 2,
             "Unsupported update metadata version"
         );
         let version = release_version(&self.version)?;
@@ -66,20 +67,26 @@ impl Manifest {
             "Unexpected release notes link"
         );
         ensure!(valid_date(&self.pub_date), "Invalid release date");
-        let artifact = self.artifact();
-        ensure!(
-            artifact.url
-                == format!(
-                    "{RELEASES}download/v{0}/crosshair-rs-{0}-windows-x64-setup.exe",
-                    self.version
-                ),
-            "Unexpected update asset URL"
-        );
-        for encoded in [&artifact.signature, &artifact.package_signature] {
-            ensure!(encoded.len() <= 4096, "Update signature exceeds its limit");
+        for (artifact, file, role) in [
+            (self.artifact(), "setup", "desktop"),
+            (&self.platforms.gamebar, "gamebar", "gamebar"),
+        ] {
             ensure!(
-                signature(encoded)?.trusted_comment() == format!("version:{}", self.version),
-                "Signature does not authenticate this release version"
+                artifact.url
+                    == format!(
+                        "{RELEASES}download/v{0}/crosshair-rs-{0}-windows-x64-{file}.exe",
+                        self.version
+                    ),
+                "Unexpected {role} asset URL"
+            );
+            ensure!(
+                artifact.signature.len() <= 4096,
+                "Signature exceeds its limit"
+            );
+            ensure!(
+                signature(&artifact.signature)?.trusted_comment()
+                    == format!("{role}:{}", self.version),
+                "Signature does not authenticate this component and version"
             );
         }
         Ok(version)
@@ -138,6 +145,7 @@ pub fn mapped_version(version: &Version) -> u64 {
     (version.major << 48) | (version.minor << 32) | (version.patch << 16) | revision
 }
 
+#[cfg(test)]
 pub fn product_version(package: u64) -> String {
     let base = format!(
         "{}.{}.{}",
@@ -177,21 +185,6 @@ fn signature(encoded: &str) -> Result<Signature> {
     Signature::decode(std::str::from_utf8(&decoded)?).context("Invalid Minisign signature")
 }
 
-pub fn verify(
-    reader: &mut impl Read,
-    manifest: &Manifest,
-    key: &PublicKey,
-    cancelled: impl FnMut() -> Result<()>,
-) -> Result<(u64, String)> {
-    manifest.validate()?;
-    verify_bytes(
-        reader,
-        &manifest.artifact().package_signature,
-        key,
-        cancelled,
-    )
-}
-
 pub fn verify_setup(
     reader: &mut impl Read,
     manifest: &Manifest,
@@ -200,6 +193,21 @@ pub fn verify_setup(
 ) -> Result<(u64, String)> {
     manifest.validate()?;
     verify_bytes(reader, &manifest.artifact().signature, key, cancelled)
+}
+
+pub fn verify_gamebar(
+    reader: &mut impl Read,
+    manifest: &Manifest,
+    key: &PublicKey,
+    cancelled: impl FnMut() -> Result<()>,
+) -> Result<(u64, String)> {
+    manifest.validate()?;
+    verify_bytes(
+        reader,
+        &manifest.platforms.gamebar.signature,
+        key,
+        cancelled,
+    )
 }
 
 fn verify_bytes(
@@ -298,7 +306,8 @@ pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'sta
             .is_some_and(|(version, file)| {
                 release_version(version).is_ok()
                     && (file == "latest.json"
-                        || file == format!("crosshair-rs-{version}-windows-x64-setup.exe"))
+                        || file == format!("crosshair-rs-{version}-windows-x64-setup.exe")
+                        || file == format!("crosshair-rs-{version}-windows-x64-gamebar.exe"))
             });
         ensure!(
             initial == ENDPOINT || asset,

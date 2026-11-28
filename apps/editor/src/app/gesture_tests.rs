@@ -679,6 +679,39 @@ fn action_picker_cancellation_and_late_profile_events_do_not_commit() -> Result<
 }
 
 #[test]
+fn optional_widget_install_requires_an_explicit_action() -> Result<()> {
+    use crosshair_core::protocol::WidgetSupport;
+    let ui = window();
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    let store = ui.global::<Store>();
+    app.status.widget_support = WidgetSupport::Available;
+    app.refresh_status();
+    app.action("output-mode", "1")?;
+    assert!(
+        !commands()
+            .iter()
+            .any(|cmd| matches!(cmd, Command::InstallGameBar))
+    );
+    assert_eq!(store.get_widget_install_label(), "Install Game Bar support");
+    app.action("install-gamebar", "")?;
+    assert!(
+        commands()
+            .iter()
+            .any(|cmd| matches!(cmd, Command::InstallGameBar))
+    );
+    app.status.widget_support = WidgetSupport::Installing;
+    app.refresh_status();
+    assert!(store.get_widget_install_busy());
+    app.status.widget_support = WidgetSupport::NeedsUpdate;
+    app.refresh_status();
+    assert_eq!(store.get_widget_install_label(), "Update Game Bar support");
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn game_bar_setup_keeps_desktop_selected_and_allows_retry() -> Result<()> {
     let ui = window();
     let mut app = app(&ui);

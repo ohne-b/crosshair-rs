@@ -21,9 +21,9 @@ std::vector<std::byte> user(HANDLE process) {
 }
 }
 
-Pipe::Pipe(std::wstring package_name, std::wstring engine_path, std::uint32_t session,
+Pipe::Pipe(bool preview, std::uint32_t session,
            FrameHandler frame, ConnectionHandler connection)
-    : package_name_(std::move(package_name)), engine_path_(std::move(engine_path)),
+    : preview_(preview),
       pipe_name_(L"\\\\.\\pipe\\LOCAL\\crosshair-rs.widget.v1." + std::to_wstring(session)),
       session_(session), on_frame_(std::move(frame)), on_connection_(std::move(connection)) {
     stopped_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -53,16 +53,21 @@ bool Pipe::authenticate(HANDLE pipe) const {
     Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
     if (!process) return false;
     UINT32 count{};
-    if (GetPackageFullName(process.get(), &count, nullptr) != ERROR_INSUFFICIENT_BUFFER || count > 4096) return false;
-    std::wstring package(count, L'\0');
-    if (GetPackageFullName(process.get(), &count, package.data()) != ERROR_SUCCESS) return false;
-    package.resize(count - 1);
-    if (package != package_name_) return false;
+    if (GetPackageFullName(process.get(), &count, nullptr) != APPMODEL_ERROR_NO_PACKAGE) return false;
+    std::wstring key = LR"(Software\Microsoft\Windows\CurrentVersion\Uninstall\crosshair-rs)";
+    if (preview_) key += L".Preview";
+    std::wstring engine_path(32768, L'\0');
+    DWORD bytes = static_cast<DWORD>(engine_path.size() * sizeof(wchar_t));
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"InstallLocation", RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_SZ,
+                     nullptr, engine_path.data(), &bytes) != ERROR_SUCCESS || bytes < 2 * sizeof(wchar_t)) return false;
+    engine_path.resize(bytes / sizeof(wchar_t) - 1);
+    if (engine_path.back() != L'\\') engine_path += L'\\';
+    engine_path += L"crosshair-engine.exe";
     DWORD path_length = 32768;
     std::wstring path(path_length, L'\0');
     if (!QueryFullProcessImageNameW(process.get(), 0, path.data(), &path_length)) return false;
     path.resize(path_length);
-    if (CompareStringOrdinal(path.c_str(), -1, engine_path_.c_str(), -1, TRUE) != CSTR_EQUAL) return false;
+    if (CompareStringOrdinal(path.c_str(), -1, engine_path.c_str(), -1, TRUE) != CSTR_EQUAL) return false;
     auto server_user = user(process.get()), own_user = user(GetCurrentProcess());
     return !server_user.empty() && !own_user.empty() &&
         EqualSid(reinterpret_cast<TOKEN_USER*>(server_user.data())->User.Sid,

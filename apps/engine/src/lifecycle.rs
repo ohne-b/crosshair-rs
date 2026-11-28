@@ -2,29 +2,18 @@ use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
 
 use anyhow::{Context, Result, bail, ensure};
 use crosshair_core::protocol::{Command as RequestCommand, Reply, Request, ServerMessage};
+use crosshair_platform::desktop::{Channel, current_installation, registry_string};
 use crosshair_platform::{
     identity::{Identity, control_pipe_name, wide},
     pipe::Pipe,
 };
 use windows::{
-    ApplicationModel::{StartupTask, StartupTaskState},
     Win32::{
-        Foundation::{APPMODEL_ERROR_NO_APPLICATION, HWND},
-        Storage::Packaging::Appx::{
-            APPLICATION_USER_MODEL_ID_MAX_LENGTH, GetCurrentApplicationUserModelId,
-        },
-        System::{
-            Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance},
-            Environment::GetCommandLineW,
-        },
-        UI::{
-            Shell::{
-                AO_NONE, ApplicationActivationManager, IApplicationActivationManager, ShellExecuteW,
-            },
-            WindowsAndMessaging::SW_SHOWNORMAL,
-        },
+        Foundation::HWND,
+        System::Registry::*,
+        UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
     },
-    core::{PCWSTR, PWSTR, w},
+    core::{HSTRING, PCWSTR, w},
 };
 
 #[derive(Default)]
@@ -33,7 +22,6 @@ pub struct Options {
     pub test_data: Option<PathBuf>,
     pub no_input: bool,
     pub configure_startup: Option<bool>,
-    pub reactivated: bool,
     pub startup: bool,
     pub restore_visibility: bool,
     pub command: Option<RequestCommand>,
@@ -67,7 +55,6 @@ impl Options {
                     );
                 }
                 "--startup" => options.startup = true,
-                "--reactivated" => options.reactivated = true,
                 "--resume-update" => {} // Normal startup recovers the durable update journal.
                 "--restore-visibility" => options.restore_visibility = true,
                 "--command" => {
@@ -144,147 +131,121 @@ impl Options {
     }
 }
 
-pub fn activate_engine(family: &str, arguments: &str) -> Result<()> {
-    let app = wide(&format!("{family}!Engine"));
-    let arguments = wide(arguments);
-    unsafe {
-        let manager: IApplicationActivationManager =
-            CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)?;
-        manager.ActivateApplication(PCWSTR(app.as_ptr()), PCWSTR(arguments.as_ptr()), AO_NONE)?;
-    }
-    Ok(())
-}
-
-pub fn redirect_to_packaged_engine(identity: &Identity, reactivated: bool) -> Result<bool> {
-    if !startup_package(identity.package.as_deref()) {
-        return Ok(false);
-    }
-    let family = identity
-        .package_family
-        .as_deref()
-        .context("Missing package family")?;
-    let mut app = [0; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize + 1];
-    let mut length = app.len() as u32;
-    let status =
-        unsafe { GetCurrentApplicationUserModelId(&mut length, Some(PWSTR(app.as_mut_ptr()))) };
-    if status != APPMODEL_ERROR_NO_APPLICATION {
-        status.ok()?;
-        if unsafe { PCWSTR(app.as_ptr()).to_string()? }
-            .eq_ignore_ascii_case(&format!("{family}!Engine"))
-        {
-            return Ok(false);
-        }
-    }
-    // StartupTask belongs to Engine even when Editor or Game Bar launched this process.
-    ensure!(
-        !reactivated,
-        "Windows did not assign the packaged engine its application ID"
-    );
-    let command_line = unsafe { GetCommandLineW().to_string()? };
-    let arguments = format!("--reactivated {}", activation_arguments(&command_line));
-    activate_engine(family, &arguments).context("Could not activate the packaged engine")?;
-    Ok(true)
-}
-
-fn activation_arguments(command_line: &str) -> &str {
-    let mut quoted = false;
-    let start = command_line.find(|character| {
-        if character == '"' {
-            quoted = !quoted;
-        }
-        !quoted && matches!(character, ' ' | '\t')
-    });
-    start.map_or("", |start| {
-        command_line[start..].trim_start_matches([' ', '\t'])
-    })
-}
-
-pub fn run_startup_helper(arguments: &[String]) -> Result<bool> {
-    let enabled = match arguments {
-        [] => None,
-        [value] => Some(value.parse::<bool>().context("Expected true or false")?),
-        _ => bail!("Unexpected Windows startup arguments"),
-    };
-    ensure!(
-        startup_package(Identity::current()?.package.as_deref()),
-        "Launch at sign-in is available in the installed app. Open crosshair-rs from Start."
-    );
-    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-    unsafe {
-        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-    }
-    struct Apartment;
-    impl Drop for Apartment {
-        fn drop(&mut self) {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-    let _apartment = Apartment;
-    let tasks = StartupTask::GetForCurrentPackageAsync()?
-        .join()
-        .context("Windows could not read launch-at-sign-in settings")?;
-    for task in tasks {
-        if task.TaskId()? != "CrosshairEngineStartup" {
-            continue;
-        }
-        let was_enabled = startup_enabled(task.State()?);
-        if let Some(enabled) = enabled
-            && was_enabled != enabled
-            && let Err(error) = set_startup(&task, enabled)
-        {
-            if !task
-                .State()
-                .is_ok_and(|state| startup_enabled(state) == was_enabled)
-                && let Err(rollback) = set_startup(&task, was_enabled)
-            {
-                return Err(error.context(format!(
-                    "Windows startup could not be restored after this failure: {rollback:#}"
-                )));
-            }
-            return Err(error);
-        }
-        return Ok(was_enabled);
-    }
-    ensure!(
-        enabled != Some(true),
-        "The installed Windows startup task is missing. Reinstall crosshair-rs with its setup."
-    );
-    Ok(false)
-}
-
-// The child releases the broker on exit and returns the previous setting for rollback.
 fn request_startup(enabled: Option<bool>) -> Result<bool> {
-    if !startup_package(Identity::current()?.package.as_deref()) {
+    let Some(app) = current_installation()? else {
         ensure!(
-            enabled != Some(true),
-            "Launch at sign-in is available in the installed app. Open crosshair-rs from Start."
+            enabled == Some(false),
+            "Launch at sign-in is available in the installed desktop app"
         );
         return Ok(false);
-    }
-    let mut child = Command::new(std::env::current_exe()?);
-    child.arg("--windows-startup");
-    if let Some(enabled) = enabled {
-        child.arg(enabled.to_string());
-    }
-    let result = child
-        .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
-        .output()
-        .context("Could not start the Windows sign-in helper")?;
-    ensure!(
-        result.status.success(),
-        "Windows sign-in request failed: {}",
-        String::from_utf8_lossy(&result.stderr).trim()
+    };
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    let name = app.channel.name();
+    let command = format!(
+        r#""{}" --startup"#,
+        app.directory.join("crosshair-engine.exe").display()
     );
-    std::str::from_utf8(&result.stdout)?
-        .trim()
-        .parse()
-        .context("Invalid Windows sign-in response")
+    let existing = registry_string(HKEY_CURRENT_USER, key, name)?;
+    let registered = existing
+        .as_ref()
+        .is_some_and(|s| s.eq_ignore_ascii_case(&command));
+    let approved = startup_approved(name)?;
+    ensure!(
+        enabled != Some(true) || approved,
+        "Windows disabled launch at sign-in. Enable crosshair-rs in Windows Settings > Apps > Startup."
+    );
+    ensure!(
+        enabled != Some(true) || existing.is_none() || registered,
+        "The existing startup command belongs to another location. Run setup again."
+    );
+    let was_enabled = registered && approved;
+    if let Some(enabled) = enabled
+        && enabled != was_enabled
+    {
+        let value = wide(&command);
+        unsafe {
+            if enabled {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    &HSTRING::from(key),
+                    &HSTRING::from(name),
+                    REG_SZ.0,
+                    Some(value.as_ptr().cast()),
+                    (value.len() * 2) as u32,
+                )
+                .ok()?;
+            } else {
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name))
+                    .ok()?;
+            }
+        }
+    }
+    Ok(was_enabled)
+}
+
+fn startup_approved(name: &str) -> Result<bool> {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+    // Windows owns this preference. Read the known formats and leave unknown ones untouched.
+    let mut value = [0u8; 12];
+    let mut bytes = value.len() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"),
+            &HSTRING::from(name),
+            RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY,
+            None,
+            Some(value.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
+        return Ok(true);
+    }
+    status.ok()?;
+    startup_approval(&value[..bytes as usize])
+}
+
+fn startup_approval(value: &[u8]) -> Result<bool> {
+    match value {
+        [2 | 6, 0, 0, 0, ..] => Ok(true),
+        [3 | 7, 0, 0, 0, ..] => Ok(false),
+        _ => {
+            bail!("Windows startup status is unavailable. Check Windows Settings > Apps > Startup.")
+        }
+    }
 }
 
 pub fn read_startup() -> Result<bool> {
     request_startup(None)
+}
+
+pub fn migrate_user() -> Result<()> {
+    let Some(app) = current_installation()? else {
+        return Ok(());
+    };
+    let family = match app.channel {
+        Channel::Stable => "OhneB.crosshair-rs_0c0cqzve6jhp6",
+        Channel::Preview => "OhneB.crosshair-rs.Preview_0c0cqzve6jhp6",
+    };
+    let local =
+        std::env::var_os("LOCALAPPDATA").context("Windows local app data is unavailable")?;
+    if PathBuf::from(local)
+        .join("Packages")
+        .join(family)
+        .join("LocalState")
+        .try_exists()?
+    {
+        let status = Command::new(app.directory.join("desktop-user.exe"))
+            .arg("--migrate")
+            .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+            .status()?;
+        ensure!(
+            status.success(),
+            "Your old crosshair data could not be migrated. Run setup again before opening the editor."
+        );
+    }
+    Ok(())
 }
 
 pub fn with_startup<T>(enabled: bool, operation: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -308,7 +269,7 @@ pub fn configure_startup(options: &Options) -> Result<()> {
     let result = (|| {
         let identity = Identity::current()?;
         ensure!(
-            startup_package(identity.package.as_deref()),
+            current_installation()?.is_some(),
             "Launch at sign-in is available in the installed app. Open crosshair-rs from Start."
         );
         if let Ok(pipe) = Pipe::connect(
@@ -325,6 +286,9 @@ pub fn configure_startup(options: &Options) -> Result<()> {
                     return Ok(());
                 }
             }
+        }
+        if options.test_data.is_none() {
+            migrate_user()?;
         }
         let root = options
             .test_data
@@ -353,44 +317,6 @@ pub fn configure_startup(options: &Options) -> Result<()> {
     result
 }
 
-fn startup_package(full_name: Option<&str>) -> bool {
-    matches!(
-        full_name
-            .and_then(|name| name.split_once('_'))
-            .map(|(name, _)| name),
-        Some("OhneB.crosshair-rs" | "OhneB.crosshair-rs.Preview")
-    )
-}
-
-fn startup_enabled(state: StartupTaskState) -> bool {
-    state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy
-}
-
-fn set_startup(task: &StartupTask, enabled: bool) -> Result<()> {
-    if enabled {
-        match task.State()? {
-            StartupTaskState::DisabledByUser => bail!(
-                "Launch at sign-in is disabled in Windows. Enable crosshair-rs in Windows Settings > Apps > Startup."
-            ),
-            StartupTaskState::DisabledByPolicy => {
-                bail!("Launch at sign-in is disabled by Windows policy.")
-            }
-            _ => {}
-        }
-    }
-    let state = if enabled {
-        task.RequestEnableAsync()?.join()?
-    } else {
-        task.Disable()?;
-        task.State()?
-    };
-    ensure!(
-        startup_enabled(state) == enabled,
-        "Windows controls startup for crosshair-rs. Check Windows Settings > Apps > Startup"
-    );
-    Ok(())
-}
-
 pub fn open(target: &str, hwnd: HWND) -> Result<Reply> {
     ensure!(!target.contains('\0'), "Invalid shell target");
     let target = wide(target);
@@ -416,26 +342,15 @@ pub fn open(target: &str, hwnd: HWND) -> Result<Reply> {
 #[cfg(test)]
 mod startup_tests {
     #[test]
-    fn engine_activation_preserves_the_original_arguments() {
-        assert!(
-            super::Options::parse(&["--reactivated".into()])
-                .unwrap()
-                .reactivated
-        );
-        assert_eq!(
-            super::activation_arguments(r#""C:\Program Files\crosshair-engine.exe""#),
-            ""
-        );
-        assert_eq!(
-            super::activation_arguments("crosshair-engine.exe\t--startup"),
-            "--startup"
-        );
-        assert_eq!(
-            super::activation_arguments(
-                r#""C:\Program Files\crosshair-engine.exe" --ipc-scope qa --test-data-dir "C:\Test Data\Fixture" --no-input"#
-            ),
-            r#"--ipc-scope qa --test-data-dir "C:\Test Data\Fixture" --no-input"#,
-        );
+    fn honors_windows_startup_overrides_and_rejects_unknown_records() {
+        for flag in [2, 6] {
+            assert!(super::startup_approval(&[flag, 0, 0, 0]).unwrap());
+        }
+        for flag in [3, 7] {
+            assert!(!super::startup_approval(&[flag, 0, 0, 0]).unwrap());
+        }
+        assert!(super::startup_approval(&[99, 0, 0, 0]).is_err());
+        assert!(super::startup_approval(&[]).is_err());
     }
 
     #[test]
@@ -467,22 +382,5 @@ mod startup_tests {
             .is_err()
         );
         assert_eq!(parse(&[]).unwrap().configure_startup, None);
-    }
-
-    #[test]
-    fn startup_requires_our_package_not_an_inherited_unrelated_identity() {
-        for name in [
-            None,
-            Some("Other.App_1.0.0.0_x64__publisher"),
-            Some("OhneB.crosshair-rs.fake_1.0.0.0_x64__publisher"),
-        ] {
-            assert!(!super::startup_package(name));
-        }
-        for name in [
-            "OhneB.crosshair-rs_0.1.0.6_x64__publisher",
-            "OhneB.crosshair-rs.Preview_0.1.0.6_x64__publisher",
-        ] {
-            assert!(super::startup_package(Some(name)));
-        }
     }
 }

@@ -10,8 +10,8 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use crosshair_core::Id;
+use crosshair_platform::desktop::{Channel, Installation};
 use crosshair_platform::identity::{Identity, owned, raw, wide};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -20,8 +20,7 @@ use windows::{
         Foundation::*,
         Security::{Authorization::*, *},
         Storage::FileSystem::*,
-        System::{Com::*, Diagnostics::ToolHelp::*, LibraryLoader::SetDllDirectoryW, Threading::*},
-        UI::Shell::*,
+        System::{Diagnostics::ToolHelp::*, LibraryLoader::SetDllDirectoryW, Threading::*},
     },
     core::{PCWSTR, PWSTR},
 };
@@ -33,7 +32,6 @@ use super::{
 };
 
 // WinBase.h constants not included in the Win32 metadata projection.
-const PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE: u32 = 0x01;
 const PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON: u64 =
     0x1000_0000_0000_0000;
 const PROCESS_CREATION_MITIGATION_POLICY_BLOCK_NON_MICROSOFT_BINARIES_ALWAYS_ON: u64 =
@@ -53,6 +51,7 @@ pub struct Recovery {
     pub succeeded: bool,
     pub error: Option<String>,
     job: Id,
+    awaiting_restart: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,7 +62,7 @@ struct Journal {
     manifest: Manifest,
     sha256: String,
     bytes: u64,
-    family: String,
+    directory: PathBuf,
     engine_sha256: String,
     restart: RestartIntent,
     phase: Phase,
@@ -76,6 +75,7 @@ enum Phase {
     Prepared,
     TakenOver,
     Deploying,
+    RebootRequired,
     Installed,
     Failed,
 }
@@ -83,7 +83,7 @@ enum Phase {
 pub struct VerifiedHandoff {
     root: PathBuf,
     journal: Journal,
-    package: File,
+    installer: File,
     update_lock: File,
     helper_image: File,
 }
@@ -97,7 +97,6 @@ pub(super) fn prepare(
     ready: &Ready,
     restart: RestartIntent,
 ) -> Result<VerifiedHandoff> {
-    let _apartment = package::Apartment::new()?;
     let current = package::current()?;
     let update_lock = lock(root)?;
     if root.join("current.json").exists() {
@@ -112,44 +111,49 @@ pub(super) fn prepare(
     let mut file = ready.file.try_clone()?;
     file.seek(SeekFrom::Start(0))?;
     let (bytes, digest) =
-        manifest::verify(&mut file, &ready.manifest, &manifest::public_key()?, || {
+        manifest::verify_setup(&mut file, &ready.manifest, &manifest::public_key()?, || {
             Ok(())
         })?;
     ensure!(
         bytes == ready.bytes && digest == ready.sha256,
-        "The downloaded package changed after verification"
+        "The downloaded installer changed after verification"
     );
     let job = root.join(ready.job.to_string());
-    let family = package::validate(&job.join("package.msix"), &ready.manifest)?;
     ensure!(
-        family == current.family && family == ready.family,
-        "The update targets a different application family"
-    );
-    ensure!(
-        manifest::mapped_version(&ready.manifest.validate()?) > current.version,
+        ready.manifest.validate()? > manifest::release_version(&current.version)?,
         "The update would downgrade or reinstall the current version"
     );
     let source = std::env::current_exe()?;
-    let source = package::locked_file(&source)?;
+    let mut source = package::locked_file(&source)?;
+    let engine_sha256 = file_hash(&mut source, 128 * 1024 * 1024)?;
+    source.rewind()?;
     let helper = job.join("crosshair-update.exe");
     {
+        // A failed takeover can leave an old helper image in this job.
+        match fs::remove_file(&helper) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         let mut target = OpenOptions::new()
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .write(true)
             .open(&helper)?;
-        std::io::copy(&mut &source, &mut target)?;
+        std::io::copy(&mut source, &mut target)?;
         target.sync_all()?;
     }
     let mut helper_image = package::locked_file(&helper)?;
-    let engine_sha256 = file_hash(&mut helper_image, 128 * 1024 * 1024)?;
+    ensure!(
+        file_hash(&mut helper_image, 128 * 1024 * 1024)? == engine_sha256,
+        "The copied helper differs from the running engine"
+    );
     let journal = Journal {
-        schema: 1,
+        schema: 2,
         job: ready.job,
         manifest: ready.manifest.clone(),
         sha256: digest,
         bytes,
-        family,
+        directory: current.directory,
         engine_sha256,
         restart,
         phase: Phase::Prepared,
@@ -159,7 +163,7 @@ pub(super) fn prepare(
     Ok(VerifiedHandoff {
         root: root.to_owned(),
         journal,
-        package: file,
+        installer: file,
         update_lock,
         helper_image,
     })
@@ -182,7 +186,7 @@ fn launch(handoff: &VerifiedHandoff) -> Result<HelperTakeover> {
     unsafe {
         let identity = Identity::current()?;
         ensure!(
-            identity.package.is_some(),
+            identity.package.is_none(),
             "An update helper must be launched by the installed application"
         );
         let event = owned(CreateEventW(None, true, false, PCWSTR::null())?);
@@ -194,35 +198,25 @@ fn launch(handoff: &VerifiedHandoff) -> Result<HelperTakeover> {
             raw(&event),
             EVENT_MODIFY_STATE.0 | SYNCHRONIZATION_SYNCHRONIZE.0,
         )?;
-        let package_handle = duplicate(HANDLE(handoff.package.as_raw_handle()), 0)?;
+        let installer_handle = duplicate(HANDLE(handoff.installer.as_raw_handle()), 0)?;
         let lock_handle = duplicate(HANDLE(handoff.update_lock.as_raw_handle()), 0)?;
         let handles = [
             raw(&ready),
             raw(&parent),
-            raw(&package_handle),
+            raw(&installer_handle),
             raw(&lock_handle),
         ];
 
         let mut attribute_bytes = 0;
-        let _ = InitializeProcThreadAttributeList(None, 3, None, &mut attribute_bytes);
+        let _ = InitializeProcThreadAttributeList(None, 2, None, &mut attribute_bytes);
         ensure!(
             attribute_bytes > 0 && attribute_bytes < 65536,
             "Invalid process attribute size"
         );
         let mut storage = vec![0_usize; attribute_bytes.div_ceil(size_of::<usize>())];
         let attributes = LPPROC_THREAD_ATTRIBUTE_LIST(storage.as_mut_ptr().cast());
-        InitializeProcThreadAttributeList(Some(attributes), 3, None, &mut attribute_bytes)?;
+        InitializeProcThreadAttributeList(Some(attributes), 2, None, &mut attribute_bytes)?;
         let _attributes = Attributes(attributes);
-        let policy = PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE;
-        UpdateProcThreadAttribute(
-            attributes,
-            0,
-            PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY as usize,
-            Some((&policy as *const u32).cast()),
-            size_of::<u32>(),
-            None,
-            None,
-        )?;
         UpdateProcThreadAttribute(
             attributes,
             0,
@@ -274,10 +268,7 @@ fn launch(handoff: &VerifiedHandoff) -> Result<HelperTakeover> {
             None,
             None,
             true,
-            EXTENDED_STARTUPINFO_PRESENT
-                | CREATE_SUSPENDED
-                | CREATE_NO_WINDOW
-                | CREATE_BREAKAWAY_FROM_JOB,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW,
             None,
             PCWSTR(directory.as_ptr()),
             &startup.StartupInfo,
@@ -289,7 +280,7 @@ fn launch(handoff: &VerifiedHandoff) -> Result<HelperTakeover> {
             let helper_identity = Identity::process(process.dwProcessId)?;
             ensure!(
                 helper_identity.package.is_none(),
-                "Windows did not release the helper from package identity; the running app was kept open"
+                "The update helper unexpectedly has package identity"
             );
             ensure!(
                 helper_identity.user_sid == identity.user_sid
@@ -315,7 +306,7 @@ fn launch(handoff: &VerifiedHandoff) -> Result<HelperTakeover> {
             return Err(error);
         }
         // Keep the copied image locked through creation. The child owns its
-        // package and update-lock handles independently of this process.
+        // installer and update-lock handles independently of this process.
         let _ = &handoff.helper_image;
         Ok(HelperTakeover {
             _process: process_handle,
@@ -325,14 +316,13 @@ fn launch(handoff: &VerifiedHandoff) -> Result<HelperTakeover> {
 
 pub fn run_helper(arguments: &[String]) -> Result<()> {
     ensure!(arguments.len() == 5, "Invalid update helper arguments");
-    let _apartment = package::Apartment::new()?;
     unsafe {
         SetDllDirectoryW(windows::core::w!(""))?;
     }
     let own = Identity::current()?;
     ensure!(
         own.package.is_none(),
-        "The update helper still has package identity"
+        "The update helper must run outside package identity"
     );
     let journal_path = PathBuf::from(&arguments[0]).canonicalize()?;
     let root = journal_path
@@ -377,7 +367,12 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
         ensure!(parent_id != 0, "Invalid update parent process");
         let parent_identity = Identity::process(parent_id)?;
         ensure!(
-            parent_identity.package_family.as_deref() == Some(journal.family.as_str())
+            parent_identity.package.is_none()
+                && parent_identity.image
+                    == journal
+                        .directory
+                        .join("crosshair-engine.exe")
+                        .canonicalize()?
                 && parent_identity.user_sid == own.user_sid
                 && parent_identity.logon_sid == own.logon_sid
                 && parent_identity.session == own.session,
@@ -390,19 +385,13 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
                 .is_some_and(|name| name == "crosshair-engine.exe"),
             "Unexpected update parent executable"
         );
-        let mut parent_file = package::locked_file(&parent_identity.image)?;
-        let mut self_file = package::locked_file(&own.image)?;
+        verify_coordinator_images(&parent_identity.image, &own.image, &journal.engine_sha256)?;
         ensure!(
-            file_hash(&mut parent_file, 128 * 1024 * 1024)? == journal.engine_sha256
-                && file_hash(&mut self_file, 128 * 1024 * 1024)? == journal.engine_sha256,
-            "The update helper does not match the running engine"
-        );
-        ensure!(
-            file_path(&file)? == job.join("package.msix").canonicalize()?,
+            file_path(&file)? == job.join("setup.exe").canonicalize()?,
             "The inherited update handle refers to another file"
         );
         file.seek(SeekFrom::Start(0))?;
-        let (bytes, hash) = manifest::verify(
+        let (bytes, hash) = manifest::verify_setup(
             &mut file,
             &journal.manifest,
             &manifest::public_key()?,
@@ -412,13 +401,13 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
             hash == journal.sha256 && bytes == journal.bytes,
             "The update changed during handoff"
         );
-        let family = package::validate(&job.join("package.msix"), &journal.manifest)?;
-        ensure!(family == journal.family, "Update package family mismatch");
-        let installed = package::installed()?.context("The installed application is missing")?;
+        let installed = Channel::Stable
+            .installation()?
+            .context("The desktop installation is missing")?;
         ensure!(
-            installed.family == journal.family
-                && installed.version < manifest::mapped_version(&journal.manifest.validate()?),
-            "Update target is not newer than the installed package"
+            installed.directory.canonicalize()? == journal.directory.canonicalize()?
+                && manifest::release_version(&installed.version)? < journal.manifest.validate()?,
+            "The installation changed or already has this version"
         );
         journal.phase = Phase::TakenOver;
         write_journal(&root, &journal)?;
@@ -429,16 +418,22 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
             unsafe { WaitForSingleObject(raw(&parent), 30_000) } == WAIT_OBJECT_0,
             "The application did not close; no installation was attempted"
         );
-        wait_for_package_windows(&parent_identity)?;
+        wait_for_desktop_editor(&parent_identity)?;
         journal.phase = Phase::Deploying;
         write_journal(&root, &journal)?;
-        deploy(&job.join("package.msix"), &journal.sha256, &own.user_sid)?;
-        let installed =
-            package::installed()?.context("Windows did not register the updated application")?;
+        if super::run_setup(&job.join("setup.exe"), &["/S", "/UPDATE"])?
+            == super::SetupResult::RebootRequired
+        {
+            journal.phase = Phase::RebootRequired;
+            return Ok(());
+        }
+        let installed = Channel::Stable
+            .installation()?
+            .context("Windows did not register the updated desktop app")?;
         ensure!(
-            installed.version == manifest::mapped_version(&journal.manifest.validate()?)
-                && installed.family == journal.family,
-            "Windows reported a different installed version after deployment"
+            installed.version == journal.manifest.version
+                && installed.directory.canonicalize()? == journal.directory.canonicalize()?,
+            "Setup returned a different desktop installation or version"
         );
         journal.phase = Phase::Installed;
         Ok(())
@@ -449,24 +444,38 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
     }
     write_journal(&root, &journal)?;
     // The new engine must acquire this lock during reconciliation, so release it
-    // before activation. The verified package stays locked through deployment.
+    // before activation. The verified installer stays locked through setup.
     drop(file);
     drop(update_lock);
+    if matches!(journal.phase, Phase::RebootRequired) {
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+        unsafe {
+            MessageBoxW(
+                None,
+                windows::core::w!("Restart Windows to finish updating crosshair-rs."),
+                windows::core::w!("crosshair-rs"),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+        return Ok(());
+    }
     if unsafe { WaitForSingleObject(raw(&parent), 0) } == WAIT_OBJECT_0 {
+        let installed = Channel::Stable
+            .installation()?
+            .context("Reopen crosshair-rs after setup finishes")?;
         ensure!(
-            package::installed()?.is_some_and(|installed| installed.family == journal.family),
-            "The registered application is unavailable; reopen it after Windows finishes deployment"
+            installed.directory.canonicalize()? == journal.directory.canonicalize()?,
+            "Desktop installation moved during the update"
         );
-        crate::lifecycle::activate_engine(&journal.family, RESUME_ARGUMENT)?;
+        std::process::Command::new(installed.directory.join("crosshair-engine.exe"))
+            .arg(RESUME_ARGUMENT)
+            .current_dir(installed.directory)
+            .spawn()?;
     }
     result
 }
 
-fn wait_for_package_windows(parent: &Identity) -> Result<()> {
-    ensure!(
-        parent.package.is_some(),
-        "The update parent had no package identity"
-    );
+fn wait_for_desktop_editor(parent: &Identity) -> Result<()> {
     unsafe {
         let snapshot = owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?);
         let mut entry = PROCESSENTRY32W {
@@ -482,9 +491,7 @@ fn wait_for_package_windows(parent: &Identity) -> Result<()> {
                 .position(|value| *value == 0)
                 .unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-            if ["crosshair-editor.exe", "crosshair-gamebar.exe"]
-                .iter()
-                .any(|allowed| name.eq_ignore_ascii_case(allowed))
+            if name.eq_ignore_ascii_case("crosshair-editor.exe")
                 && let Ok(handle) = OpenProcess(
                     PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
                     false,
@@ -496,17 +503,8 @@ fn wait_for_package_windows(parent: &Identity) -> Result<()> {
                     && identity.user_sid == parent.user_sid
                     && identity.logon_sid == parent.logon_sid
                     && identity.session == parent.session
-                    && identity.package == parent.package
-                    && identity.package_family == parent.package_family
-                    && identity
-                        .image
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| {
-                            ["crosshair-editor.exe", "crosshair-gamebar.exe"]
-                                .iter()
-                                .any(|allowed| name.eq_ignore_ascii_case(allowed))
-                        })
+                    && identity.package.is_none()
+                    && identity.image == parent.image.with_file_name("crosshair-editor.exe")
                 {
                     ensure!(
                         processes.len() < 64,
@@ -527,55 +525,9 @@ fn wait_for_package_windows(parent: &Identity) -> Result<()> {
             let handles: Vec<_> = processes.iter().map(raw).collect();
             ensure!(
                 WaitForMultipleObjects(&handles, true, 15_000) == WAIT_OBJECT_0,
-                "The editor or Game Bar widget did not close within 15 seconds; the current version was preserved"
+                "The editor did not close within 15 seconds; the current version was preserved"
             );
         }
-        Ok(())
-    }
-}
-
-fn deploy(path: &Path, hash: &str, user: &str) -> Result<()> {
-    let script = deployment_script(path, hash, user)?;
-    let encoded: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let arguments = wide(&format!(
-        "-NoProfile -NonInteractive -EncodedCommand {}",
-        STANDARD.encode(encoded)
-    ));
-    unsafe {
-        let system = SHGetKnownFolderPath(&FOLDERID_System, KF_FLAG_DEFAULT, None)?;
-        let directory = system.to_string();
-        CoTaskMemFree(Some(system.0.cast()));
-        let directory = PathBuf::from(directory?);
-        let executable =
-            package::wide_path(&directory.join("WindowsPowerShell/v1.0/powershell.exe"));
-        let directory = package::wide_path(&directory);
-        let mut execute = SHELLEXECUTEINFOW {
-            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
-            lpVerb: windows::core::w!("runas"),
-            lpFile: PCWSTR(executable.as_ptr()),
-            lpParameters: PCWSTR(arguments.as_ptr()),
-            lpDirectory: PCWSTR(directory.as_ptr()),
-            nShow: windows::Win32::UI::WindowsAndMessaging::SW_HIDE.0,
-            ..Default::default()
-        };
-        ShellExecuteExW(&mut execute)
-            .context("Windows administrator approval was cancelled or unavailable")?;
-        ensure!(
-            !execute.hProcess.is_invalid(),
-            "Windows did not return the deployment process"
-        );
-        let process = owned(execute.hProcess);
-        ensure!(
-            WaitForSingleObject(raw(&process), 600_000) == WAIT_OBJECT_0,
-            "Windows is still deploying the package; reopen crosshair-rs when installation finishes"
-        );
-        let mut code = 0;
-        GetExitCodeProcess(raw(&process), &mut code)?;
-        ensure!(
-            code == 0,
-            "Windows rejected the unsigned update (0x{code:08X}). Retry from Settings or use the release installer."
-        );
         Ok(())
     }
 }
@@ -591,29 +543,47 @@ pub fn recover(data_root: &Path) -> Result<Option<Recovery>> {
     if !root.join("current.json").exists() {
         return Ok(None);
     }
-    let _apartment = package::Apartment::new()?;
-    let journal = read_journal(&root)?;
-    let installed = package::installed()?;
-    let target = manifest::mapped_version(&journal.manifest.validate()?);
-    let succeeded = installed
-        .as_ref()
-        .is_some_and(|package| package.family == journal.family && package.version >= target);
-    Ok(Some(Recovery {
-        installed_version: installed.map(|package| manifest::product_version(package.version)),
+    let recovery = reconcile(
+        read_journal(&root)?,
+        Channel::Stable.installation()?,
+        crosshair_core::protocol::PRODUCT_VERSION,
+    )?;
+    Ok(Some(recovery))
+}
+
+fn reconcile(journal: Journal, installed: Option<Installation>, running: &str) -> Result<Recovery> {
+    let target = journal.manifest.validate()?;
+    let running = manifest::release_version(running)?;
+    let registered = installed
+        .filter(|app| app.directory == journal.directory)
+        .map(|app| manifest::release_version(&app.version))
+        .transpose()?;
+    let registered_target = registered.as_ref().is_some_and(|v| v >= &target);
+    let succeeded = registered_target && registered.as_ref() == Some(&running);
+    let awaiting_restart =
+        matches!(journal.phase, Phase::RebootRequired) && registered_target && !succeeded;
+    Ok(Recovery {
+        installed_version: Some(running.to_string()),
+        awaiting_restart,
         restart: journal.restart,
         succeeded,
         error: if succeeded {
             None
+        } else if awaiting_restart {
+            Some("Restart Windows to finish updating crosshair-rs.".into())
         } else {
             Some(journal.error.unwrap_or_else(|| "The update was interrupted. The installed version was preserved; retry from Settings.".into()))
         },
         job: journal.job,
-    }))
+    })
 }
 
 /// Acknowledge only after the engine has applied and durably saved restart
 /// intent. A crash before this call keeps that intent available on next launch.
 pub fn acknowledge_recovery(data_root: &Path, recovery: &Recovery) -> Result<()> {
+    if recovery.awaiting_restart {
+        return Ok(());
+    }
     let root = data_root.join("updates");
     let _lock = lock(&root)?;
     ensure!(
@@ -699,7 +669,7 @@ pub(super) fn private_directory(path: &Path) -> Result<()> {
     }
 }
 
-fn lock(root: &Path) -> Result<File> {
+pub(super) fn lock(root: &Path) -> Result<File> {
     OpenOptions::new()
         .read(true)
         .write(true)
@@ -725,7 +695,7 @@ fn read_journal(root: &Path) -> Result<Journal> {
     );
     let journal: Journal = serde_json::from_slice(&bytes)?;
     ensure!(
-        journal.schema == 1 && journal.bytes > 0 && journal.bytes <= manifest::MAX_PACKAGE,
+        journal.schema == 2 && journal.bytes > 0 && journal.bytes <= manifest::MAX_PACKAGE,
         "Invalid update recovery journal"
     );
     journal.manifest.validate()?;
@@ -735,16 +705,9 @@ fn read_journal(root: &Path) -> Result<Journal> {
             "Invalid update recovery hash"
         );
     }
-    let publisher_id = journal
-        .family
-        .strip_prefix(&format!("{}_", manifest::PACKAGE_NAME))
-        .context("Invalid update package family")?;
     ensure!(
-        publisher_id.len() == 13
-            && publisher_id
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
-        "Invalid update publisher identity"
+        journal.directory.is_absolute(),
+        "Invalid desktop installation path"
     );
     Ok(journal)
 }
@@ -781,6 +744,18 @@ fn write_journal(root: &Path, journal: &Journal) -> Result<()> {
     result
 }
 
+// Close these deny-delete handles before the coordinator releases the engine for replacement.
+fn verify_coordinator_images(parent: &Path, coordinator: &Path, digest: &str) -> Result<()> {
+    for image in [parent, coordinator] {
+        let mut file = package::locked_file(image)?;
+        ensure!(
+            file_hash(&mut file, 128 * 1024 * 1024)? == digest,
+            "The update helper does not match the running engine"
+        );
+    }
+    Ok(())
+}
+
 fn file_hash(file: &mut File, maximum: u64) -> Result<String> {
     file.seek(SeekFrom::Start(0))?;
     let mut hash = Sha256::new();
@@ -812,38 +787,6 @@ fn file_path(file: &File) -> Result<PathBuf> {
         "Could not inspect the inherited update handle"
     );
     Ok(PathBuf::from(String::from_utf16(&buffer[..count])?).canonicalize()?)
-}
-
-fn deployment_script(path: &Path, hash: &str, user: &str) -> Result<String> {
-    let path = path.canonicalize()?;
-    let text = path
-        .to_str()
-        .context("The update path is not valid Unicode")?;
-    let text = text.strip_prefix(r"\\?\").unwrap_or(text);
-    ensure!(
-        text.as_bytes().get(1) == Some(&b':') && text.as_bytes().get(2) == Some(&b'\\'),
-        "Updates must be staged on a local Windows drive"
-    );
-    ensure!(
-        hash.len() == 64
-            && hash
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
-        "Invalid verified package digest"
-    );
-    ensure!(
-        user.starts_with("S-1-")
-            && user.len() <= 184
-            && user
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'S' | b'-')),
-        "Invalid deployment user"
-    );
-    Ok(format!(
-        "$Package = '{}'\n$ExpectedHash = '{hash}'\n$ExpectedUser = '{user}'\n$Framework = $null\n{}",
-        text.replace('\'', "''"),
-        include_str!("deploy.ps1")
-    ))
 }
 
 unsafe fn duplicate(handle: HANDLE, rights: u32) -> Result<OwnedHandle> {
@@ -879,6 +822,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn coordinator_verification_releases_the_installed_engine_for_replacement() {
+        let directory = tempfile::tempdir().unwrap();
+        let engine = directory.path().join("crosshair-engine.exe");
+        let coordinator = std::env::current_exe().unwrap();
+        let replacement = directory.path().join("next-engine.exe");
+        fs::copy(&coordinator, &engine).unwrap();
+        fs::write(&replacement, b"new engine").unwrap();
+        let digest = file_hash(&mut File::open(&coordinator).unwrap(), 128 * 1024 * 1024).unwrap();
+        verify_coordinator_images(&engine, &coordinator, &digest).unwrap();
+        // This test process is the live coordinator whose image we just verified.
+        fs::rename(&replacement, &engine).unwrap();
+        assert_eq!(fs::read(&engine).unwrap(), b"new engine");
+        assert!(verify_coordinator_images(&engine, &coordinator, &digest).is_err());
+    }
+
+    #[test]
     fn helper_activation_arguments_are_accepted_by_the_engine() {
         let options = crate::lifecycle::Options::parse(&[RESUME_ARGUMENT.into()]).unwrap();
         assert_eq!(options.scope, "app");
@@ -898,6 +857,7 @@ mod tests {
                 reopen_editor: true,
             },
             succeeded: false,
+            awaiting_restart: false,
             error: Some("Installation was cancelled".into()),
             job: Id::new_v4(),
         });
@@ -910,12 +870,12 @@ mod tests {
 
     fn journal() -> Journal {
         Journal {
-            schema: 1,
+            schema: 2,
             job: Id::new_v4(),
             manifest: crate::updates::tests::release(),
             sha256: "a".repeat(64),
             bytes: 42,
-            family: "OhneB.crosshair-rs_123456789abcd".into(),
+            directory: std::env::temp_dir(),
             engine_sha256: "b".repeat(64),
             restart: RestartIntent {
                 visible: false,
@@ -924,6 +884,27 @@ mod tests {
             phase: Phase::Prepared,
             error: None,
         }
+    }
+
+    #[test]
+    fn pending_reboot_only_completes_when_the_installed_engine_runs() {
+        let reconcile_version = |registered: &str, running: &str| {
+            let mut journal = journal();
+            journal.phase = Phase::RebootRequired;
+            let installed = Installation {
+                channel: Channel::Stable,
+                directory: journal.directory.clone(),
+                version: registered.into(),
+            };
+            reconcile(journal, Some(installed), running).unwrap()
+        };
+        let waiting = reconcile_version("1.2.3", "1.2.2");
+        assert!(waiting.awaiting_restart && !waiting.succeeded);
+        assert_eq!(waiting.installed_version.as_deref(), Some("1.2.2"));
+        let restarted = reconcile_version("1.2.3", "1.2.3");
+        assert!(restarted.succeeded && !restarted.awaiting_restart);
+        let rolled_back = reconcile_version("1.2.2", "1.2.2");
+        assert!(!rolled_back.succeeded && !rolled_back.awaiting_restart);
     }
 
     #[test]
@@ -968,51 +949,5 @@ mod tests {
         assert!(keep.join("setup.exe").exists());
         assert!(!remove.exists());
         assert!(directory.path().join("unrelated.txt").exists());
-    }
-
-    #[test]
-    fn deployment_arguments_preserve_unicode_and_never_execute_path_text() {
-        use std::os::windows::process::CommandExt;
-        let directory = tempfile::tempdir().unwrap();
-        for name in [
-            "package #1.msix",
-            "package %231.msix",
-            "über $(throw 'injected').msix",
-        ] {
-            let path = directory.path().join(name);
-            fs::write(&path, b"fixture").unwrap();
-            let script =
-                deployment_script(&path, &"a".repeat(64), "S-1-5-21-123-456-789-1001").unwrap();
-            // Execute only the argument bindings, never deployment or elevation.
-            let bindings = script.split_once("# Embedded").unwrap().0;
-            let check = format!(
-                "{bindings}\n[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); @($Package,$ExpectedHash,$ExpectedUser) | ConvertTo-Json -Compress"
-            );
-            let encoded: Vec<u8> = check.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            let output = std::process::Command::new("powershell.exe")
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-EncodedCommand",
-                    &STANDARD.encode(encoded),
-                ])
-                .creation_flags(CREATE_NO_WINDOW.0)
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let values: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(
-                PathBuf::from(&values[0]).canonicalize().unwrap(),
-                path.canonicalize().unwrap()
-            );
-            assert_eq!(values[1], "a".repeat(64));
-            assert_eq!(values[2], "S-1-5-21-123-456-789-1001");
-            assert!(deployment_script(&path, "not a digest", &values[2]).is_err());
-            assert!(deployment_script(&path, &values[1], "S-1-5'; throw 'bad'").is_err());
-        }
     }
 }

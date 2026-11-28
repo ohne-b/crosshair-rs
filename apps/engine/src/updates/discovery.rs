@@ -83,7 +83,7 @@ fn discover(
             }
             Err(error) => return Err(error),
         };
-        return checked_manifest(&bytes, None, false).map(Some);
+        return available_manifest(&bytes, None, false);
     }
 
     let mut latest = None;
@@ -102,7 +102,40 @@ fn discover(
     };
     let url =
         format!("https://github.com/ohne-b/crosshair-rs/releases/download/v{version}/latest.json");
-    checked_manifest(&fetch(&url, manifest::MAX_MANIFEST)?, Some(&version), true).map(Some)
+    available_manifest(&fetch(&url, manifest::MAX_MANIFEST)?, Some(&version), true)
+}
+
+// A desktop release candidate can be newer than Latest while Latest still uses
+// the old, MSIX-only schema. It must never try to install that release.
+fn available_manifest(
+    bytes: &[u8],
+    expected: Option<&Version>,
+    allow_prereleases: bool,
+) -> Result<Option<Manifest>> {
+    #[derive(Deserialize)]
+    struct Header {
+        #[serde(rename = "schemaVersion")]
+        schema: u32,
+        version: String,
+    }
+    ensure!(
+        bytes.len() as u64 <= manifest::MAX_MANIFEST,
+        "Update metadata exceeds 64 KiB"
+    );
+    let header: Header = serde_json::from_slice(bytes)?;
+    if header.schema == 1 {
+        let version = manifest::release_version(&header.version)?;
+        ensure!(
+            expected.is_none_or(|v| *v == version) && (allow_prereleases || version.pre.is_empty()),
+            "Unexpected legacy release version"
+        );
+        ensure!(
+            version <= manifest::release_version(crosshair_core::protocol::PRODUCT_VERSION)?,
+            "This release uses the previous installer format. Open Releases for installation instructions."
+        );
+        return Ok(None);
+    }
+    checked_manifest(bytes, expected, allow_prereleases).map(Some)
 }
 
 pub(super) fn checked_manifest(
@@ -136,6 +169,17 @@ pub fn api_target(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_msix_release_never_offers_a_downgrade_to_a_desktop_candidate() {
+        let bytes = br#"{"schemaVersion":1,"version":"0.1.0"}"#;
+        assert!(available_manifest(bytes, None, false).unwrap().is_none());
+        assert!(available_manifest(bytes, Some(&Version::new(1, 0, 0)), true).is_err());
+        assert!(
+            available_manifest(br#"{"schemaVersion":1,"version":"65535.0.0"}"#, None, false)
+                .is_err()
+        );
+    }
 
     #[test]
     fn no_stable_release_is_normal_but_missing_assets_and_api_failures_are_errors() {

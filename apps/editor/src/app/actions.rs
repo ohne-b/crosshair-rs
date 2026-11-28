@@ -731,6 +731,7 @@ impl App {
                 }
                 self.profile_edit(profile)?;
             }
+            "install-gamebar" => self.send("gamebar", Command::InstallGameBar)?,
             "open-gamebar" => self.send("gamebar", Command::OpenGameBar)?,
             "open-data" => self.send("open-data", Command::OpenDataDirectory)?,
             "reset-settings" => {

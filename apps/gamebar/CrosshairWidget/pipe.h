@@ -13,7 +13,7 @@ class Pipe {
 public:
     using FrameHandler = std::function<void(wire::Frame)>;
     using ConnectionHandler = std::function<void()>;
-    Pipe(std::wstring package_name, std::wstring engine_path, std::uint32_t session,
+    Pipe(bool preview, std::uint32_t session,
          FrameHandler frame, ConnectionHandler connection);
     ~Pipe();
     Pipe(Pipe const&) = delete;
@@ -28,7 +28,8 @@ private:
     bool authenticate(HANDLE pipe) const;
     bool transfer(HANDLE pipe, std::span<std::byte> bytes, bool write, DWORD deadline);
     bool write_status(HANDLE pipe);
-    std::wstring package_name_, engine_path_, pipe_name_;
+    bool preview_;
+    std::wstring pipe_name_;
     std::uint32_t session_;
     FrameHandler on_frame_;
     ConnectionHandler on_connection_;
