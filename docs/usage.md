@@ -161,11 +161,9 @@ could not be read. Adjust the monitor, position and output scale in
 **Settings > Display**. **Center crosshair** resets X and Y to zero and keeps
 the current scale.
 
-Windows adds crosshair-rs to Start. Setup offers a desktop shortcut, launch at
-Windows sign-in, and launch after installation. Sign-in starts off on a new
-installation. Leaving it unchecked keeps your existing preference. Unchecking
-the desktop shortcut removes the matching link created by setup.
+Setup adds crosshair-rs to Start and offers a desktop shortcut. Launch at
+sign-in starts off on a new installation. You can change it later in Settings.
 
-To keep your settings when updating, run the newer installer over the existing
-installation. Before uninstalling or switching between Preview and release,
-export all your data from Settings so you can restore your profiles and shortcuts.
+Upgrades keep your library and installation folder. The uninstaller keeps your
+data unless you select **Delete my crosshairs and settings**. To move a library
+between Preview and release, export it from **Settings > Data**.

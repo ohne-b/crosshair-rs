@@ -13,8 +13,8 @@ export over the current collection and settings.
 **Reset all app data…** saves a recovery copy, then replaces your crosshairs,
 profiles, shortcuts and settings with the defaults.
 
-Updates keep your data. Uninstalling removes the installed app's local data, so
-export first. Quit through the tray before copying or editing the data folder.
+Updates and default uninstalls keep your data. To remove local data, select
+**Delete my crosshairs and settings** during uninstall. Quit through the tray before copying or editing the data folder.
 Keep backups private: they can contain names and imported images.
 
 ## Network and input

@@ -20,8 +20,8 @@ its interactions are illustrative, not an implementation of the application.
 | Crosshair rendering | Shared Rust renderer: tiny-skia, Windows DirectWrite text outlines, bounded image/SVG decoding. |
 | Communication | Local authenticated named pipes; versioned JSON control and bounded binary widget frames. |
 | Storage | Engine-owned versioned JSON and managed local image assets. |
-| Installation | One unsigned MSIX containing editor, engine and widget. Administrator approval for installation/updates; no Windows service. |
-| Updates | TDM's Settings interaction and signed latest.json contract, adapted to MSIX. |
+| Installation | Native Windows setup installs the editor and engine in a user-selected directory. Game Bar support is a separate, optional download. |
+| Updates | Settings downloads the desktop installer and verifies its version-bound project signature before updating. |
 | Input | Global keyboard, mouse and controller shortcuts, Aim actions, Hold to hide, and Fire, Movement and Reload animation triggers. |
 | Appearance | Orange placeholder logo, Tabler outline icons, Manrope interface font. |
 | License | GPL-3.0-only with a Game Bar SDK linking exception; third-party components retain their licenses. |
@@ -57,9 +57,9 @@ define the boundary.
 The widget is the deliberate exception to Rust-only native code. Microsoft's
 documented widget model uses UWP XAML, with C++/WinRT samples. Its code only owns
 activation, connection, pixels and widget lifecycle, never a second editor,
-renderer, keybinding system or settings store. Put all three executables in one
-package to simplify activation and communication. [Microsoft's packaging/IPC
-guidance][gamebar-ipc] supports this arrangement.
+renderer, keybinding system or settings store. The optional package contains the widget
+and its SDK runtime. The widget can start the native desktop app through its
+registered URI scheme. [Microsoft's Game Bar guidance][gamebar-ipc] describes this arrangement.
 
 ## Reference inspection and visual direction
 
@@ -487,7 +487,7 @@ assets/
   logo.svg
   icons/                        # selected Tabler icons and license
   fonts/                        # Manrope and license
-packaging/windows/              # MSIX identity/manifest/artwork
+packaging/windows/              # desktop setup, optional widget manifest and artwork
 crates/renderer/tests/           # deterministic synthetic rendering fixtures
 scripts/                        # actual build/QA/package entry points only
 .github/workflows/              # validation, manual prepare/publish
@@ -805,10 +805,12 @@ newest results to its event loop.
 
 Desktop pipe: current-user logon-session ACL, remote rejection, authenticated
 peer identity. Names include user/session but are not the security boundary.
-Prevent first-instance squatting; verify expected packaged executable identity.
-Handshake verifies build/protocol before accepting commands. Control protocol v10
+The first listener reserves its name. Desktop peers verify their executable names,
+shared install directory, user and logon session. Source builds, installed releases
+and installed previews have separate instance names.
+Handshake verifies build/protocol before accepting commands. Control protocol v11
 includes an on-demand startup-state read, both input assignments in atomic
-SetBindings commands, source-specific capture tokens and independently ordered engine status.
+SetBindings commands, source-specific capture tokens, optional Game Bar installation and independently ordered engine status.
 Connection epochs are checked when queued events reach the editor, so a retired connection cannot change
 the current UI. Both executables must be rebuilt together.
 
@@ -824,16 +826,20 @@ capture/bindings, visibility/settings, imports/exports, updates, Open menu/Quit.
 No generic filesystem/executable command endpoint. Large imports use engine-issued
 staging tokens and bounded files; validate/open/copy before adopting managed assets.
 
-Widget pipe is separate: connect, frame/status and visibility acknowledgement
-only. AppContainer access needs documented package/capability SID handling and
-package-local namespace plus session checks; a desktop user ACL alone does not
-prove it works. Verify package/session; broad AppContainer identities get no
-settings/update/shutdown authority. Prove the restricted endpoint in the first
-packaged spike and test denial to another package/user/session.
+The widget pipe carries bounded frames, status and visibility acknowledgements.
+Windows names it in the optional widget's AppContainer namespace. The engine
+grants that container access, then verifies the connecting process against the
+current user's registered package, exact version, executable path and logon
+session. The widget verifies its server's user, session and executable path
+against the machine's read-only desktop installation record. Desktop control
+requests use a separate pipe.
 
 ### Durable state
 
-Use per-user `ApplicationData.Current.LocalFolder`, never the install directory.
+The installed desktop app stores user data in `%LOCALAPPDATA%\crosshair-rs\Desktop`.
+Installed previews use `Desktop.Preview`. Source builds keep their existing
+`%LOCALAPPDATA%\crosshair-rs` store. The first installed launch checks for
+legacy package data before opening the desktop store.
 Engine writes authoritative state/assets; editor can write temporary staging only.
 Because this folder is shared across the user's Windows sessions, acquire a
 per-user lifetime storage lock as well as the per-session instance mutex. Only
@@ -841,8 +847,8 @@ one session for a Windows user may run an authoritative engine at a time. A seco
 session reports that the app is running in another session and asks the user to
 quit it there; it never opens a second writer or migrates the store. A per-user
 update coordination lock also protects deployment handoff across sessions.
-Updates retain data; uninstall removes package data, so provide export. Freeze
-package identity before release.
+Updates and default uninstalls preserve the user's data. An explicit uninstall
+checkbox removes the current account's data for that installation channel.
 
 Debounce committed state by 300 ms, with a two-second maximum. Unsaved Designer
 drafts and transient previews are excluded from snapshots. Write complete
@@ -898,24 +904,17 @@ missing exports or contrast themes retain system styling. It loads only from
 System32, stays on the tray thread and adds no renderer, polling or dashboard
 dependency. Menus release their native handles when dismissed, including on errors.
 
-One packaged StartupTask, off by default, starts only engine mode. Honor Windows
-DisabledByUser. Activation uses stable app IDs, not versioned WindowsApps paths.
-When launched by the editor or Game Bar with a different application ID, the
-packaged engine activates its own `Engine` ID before opening storage or IPC so
-Windows can resolve its startup task.
-Opening General settings reads the current Windows sign-in setting on demand.
-The storage worker runs each Windows startup request in a short-lived copy of
-the engine, so Windows can release Runtime Broker while the overlay stays open.
-Engine launch, editor connection and display changes leave the startup task
-alone. An explicit startup toggle, an import that changes startup,
-or recovery verifies the Windows setting and restores its previous value if
-reconciliation or durable publication fails.
-The settings switch uses queried Windows state, including changes made outside
-the app; an unknown state is shown as unavailable. A dedicated startup command
-always reconciles the requested Windows state, even when the saved preference
-already matches. Installer configuration activates the packaged Engine by stable
-identity and exits before input or overlay initialization, or delegates to an
-already running engine's serialized worker.
+Launch at sign-in is off by default. The current user's Run entry starts the
+installed engine with `--startup`. General settings reads the Windows entry and
+its startup approval when opened. Windows can disable the entry independently.
+The engine reports that choice and directs the user to Windows Settings to change it.
+Startup changes and imports reconcile the Windows setting through the storage
+worker, which restores the previous setting if persistence fails. Setup can
+configure the installed engine before input or overlay initialization.
+
+The optional Game Bar package activates the desktop editor or engine through
+two channel-specific URI handlers. Each starts a fixed executable. The engine
+opens the registered widget through Game Bar's widget activation URI.
 Handle lock/unlock, sleep/wake, display change and Windows shutdown deliberately.
 Normal use needs no administrator rights.
 
@@ -960,186 +959,97 @@ asset using the API's latest-release endpoint. Changing the preference requires
 idle update work and clears the previous offer after settings commit; checking
 is blocked during that transaction. Never offer a downgrade.
 
-TDM schema, with `windows-x86_64-nsis` platform and an embedded-package signature:
+Schema 2 lists two Windows x64 executables under `platforms`. Each entry contains
+an exact GitHub release asset URL and a base64-encoded Minisign signature.
 
-```json
-{
-  "schemaVersion": 1,
-  "version": "1.2.3",
-  "notes": "[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)",
-  "pub_date": "2026-11-11T12:00:00Z",
-  "platforms": {
-    "windows-x86_64-nsis": {
-      "url": "https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe",
-      "signature": "BASE64_ENCODED_SETUP_SIGNATURE",
-      "package_signature": "BASE64_ENCODED_MSIX_SIGNATURE"
-    }
-  }
-}
-```
+| Platform | Filename suffix | Authenticated trusted comment |
+| --- | --- | --- |
+| `windows-x86_64-nsis` | `-windows-x64-setup.exe` | `desktop:VERSION` |
+| `windows-x86_64-gamebar` | `-windows-x64-gamebar.exe` | `gamebar:VERSION` |
 
-Illustrative only, not a published release. Treat metadata as untrusted: small
-size cap, strict schema/SemVer/HTTPS, exact repository/tag/asset validation and
-bounded allowlisted GitHub asset redirects. Reject userinfo, unexpected ports,
-query/path tricks. Notes are inert text/link, never HTML. Metadata timeout 20 s,
-download deadline ten minutes, package cap 512 MiB enforced against actual bytes.
-
-Stream the setup EXE to private staging, not a whole installer RAM buffer. Verify
-the pinned project-specific Minisign key and authenticated trusted-comment
-`version:VERSION` before executing its silent extraction mode. Keep the EXE locked
-against replacement during extraction, bound that child to 60 seconds and cancel it
-with the download. Independently verify the extracted MSIX using `package_signature`
-and the same authenticated version, then match its identity/publisher/architecture.
-The existing helper re-verifies that MSIX before shutdown and deployment.
-Otherwise old signed bytes could be relabeled as a new version. A verifier that
-requires contiguous input may use a bounded read-only mapping; do not claim
-streaming cryptographic verification without its support.
-
-Minisign authenticates the download; the Windows package itself is unsigned by
-explicit product decision. Never install trust certificates or reuse another
-project's private key. Rotate updater keys through a reviewed trust transition,
-not a manifest-provided key. The implementation uses streaming prehashed Minisign
-verification and native WinHTTP on a short-lived worker, with an absolute request
-watchdog and cancellation. It has no idle networking thread. Signature, version,
-identity and dependency failures block installation before the app stops.
+Both filenames start with `crosshair-rs-VERSION`. The engine checks the schema,
+SemVer, release notes link, publication date, exact URLs and component-specific
+signature comments. A valid signature for another role or version cannot
+authorize execution. Only official GitHub asset redirect hosts are accepted.
+Metadata is capped at 64 KiB. Downloads stream to private staging with a
+ten-minute deadline and a 512 MiB limit enforced against bytes received.
+The release public key is compiled into the engine. Key rotation requires a
+reviewed trust transition.
 
 ### Install and restart
 
-One NSIS setup EXE bundles the unsigned MSIX and its Microsoft framework. The
-native installer checks pinned payload hashes (binding the build-validated identity)
-before using Windows `PackageManager.AddPackageByUriAsync` with `AllowUnsigned`,
-with no `.appinstaller` update association. It reuses a healthy installed x64
-VCLibs runtime meeting the minimum version, supplying the bundled dependency only
-when needed. This avoids redeploying a shared runtime used by other running apps.
-Windows provides the editor's Start entry. The optional desktop link targets the
-packaged editor and uses a copy of its icon in the package's per-user LocalState
-so version changes keep the icon path valid. Setup assigns the icon when
-creating the link. Silent setup changes shortcut choices only when explicitly
-requested. An unchecked sign-in option preserves the existing preference.
-Initial installation trusts the setup obtained from the project's GitHub release;
-it does not claim Windows code signing or a self-authenticating executable.
-[Microsoft's unsigned-package
-deployment][unsigned-msix] requires Windows 11 and administrator privileges for
-this executable package. Setup uses a temporary native helper elevated through
-the normal UAC prompt; it verifies the same user, stages and rechecks payloads in
-an administrator/SYSTEM-only directory, and reports Windows errors directly.
-The existing in-app update coordinator still uses its separate PowerShell deployment
-path. The engine, editor, widget and recovery coordinator stay unelevated. No Windows
-App SDK dependency just for deployment.
+Desktop setup installs the editor and engine into the chosen directory. The
+64-bit machine uninstall registration records the absolute install location and
+product version. In-app updates require the running editor/engine installation
+to match that registration and the engine's compiled version. Preview and
+developer builds have separate data and do not consume production updates.
+Users of the original all-in-one MSIX run desktop setup manually once to migrate.
+The updater in those older binaries understands only the original manifest.
 
-1. Verify before stopping anything. Install and restart acquires update lock,
-   flushes state, records target/restart intent and rejects further mutations.
-2. Start a temporary engine copy in update-only mode in private staging. Accept
-   only fixed package identity and verified local package; reverify before use
-   and prevent replacement between check/deployment.
-3. Coordinator must run outside package identity and survive package shutdown.
-   Prove desktop process policy/identity; copying an EXE is insufficient. It must
-   work without old versioned install paths or loading writable adjacent DLLs.
-4. After takeover acknowledgement, close editor, blank/release widget, unregister
-   input/tray, exit engine. The helper then snapshots matching editor/widget
-   processes once, verifies their user/session/exact installed package identity
-   and waits on their handles for at most 15 seconds. It never kills them or uses
-   forced package shutdown; failure preserves the installed version.
-5. Ask for administrator approval in the same Windows account. Copy the verified
-   package into an administrator/SYSTEM-only directory, lock it against writes
-   and replacement, and recheck its hash before deployment. Observe the result;
-   cancellation preserves the existing installation. No downgrade flags. Query actually
-   installed version, activate stable app identity and restore selection,
-   visibility/output. Reopen Settings if editor initiated the update.
-6. On failure reactivate the still-installed version with the recorded error.
-   On interruption reconcile installed state/journal at startup. No duplicate
-   relaunch mechanism. Remove staging after success/diagnosis.
-7. Recheck widget connection/pin/placement. Their preservation through every
-   reinstall/update is not documented; surface repinning help if needed.
+1. On **Download**, verify the desktop setup signature and hold its file against
+   writes and deletion. Cancellation removes partial files.
+2. On **Install and restart**, flush durable state. Recheck the registered
+   version, signature, digest and byte count. Save the target and restart intent
+   in a private journal. A temporary copy of the engine takes over through
+   inherited Windows handles. It checks its own bytes against the installed
+   parent, checks the same user and logon session and authenticates the installer
+   before signalling readiness.
+3. The engine closes the editor and stops. The coordinator waits on the parent
+   and exact registered editor process, then runs verified setup with
+   `/S /UPDATE`. Setup upgrades its registered directory using Windows Installer.
+   The app and coordinator run with the user's privileges.
+4. After setup exits, check the registered location and version, then restart
+   the engine from its registered path. On next startup the engine reconciles
+   the journal against the installed version, restores intent and records
+   failures in Settings. If setup requires a Windows restart, the coordinator
+   asks the user to restart Windows and leaves the app closed. Recovery keeps
+   the journal while registration points to a newer build than the running
+   engine. No update is installed from an unattended check.
 
-Helper is a temporary engine mode, not a permanent service or second settings
-writer. The first packaging spike proves shutdown survival, deployment failure
-and restart. Resolve failures before depending on this updater; do not ship an
-untested handoff.
+Game Bar support is a separate, per-user Windows package. Its optional installer
+contains the widget and the Microsoft-signed x64 VCLibs framework. When a user
+chooses to install the component, fetch the manifest for the running desktop
+version, authenticate the widget installer and hold it locked through execution.
+An unconfigured build cannot fetch release components. The widget setup checks
+both embedded hashes and requires the matching desktop version and channel. Its
+native helper requests administrator approval for the
+same Windows user and calls `PackageManager.AddPackageByUriAsync` with
+`AllowUnsigned`. A healthy x64 VCLibs runtime meeting the minimum version can
+serve multiple applications. The installer supplies the bundled dependency only
+when needed. Game Bar downloads and desktop updates use separate staging areas.
 
 ### Packaging and publication
 
-Freeze package name/publisher/app IDs/widget extension before first release.
-Project updater-key verification is a release prerequisite. Test framework
-dependencies on clean machines: C++ widget may need Microsoft VCLibs. Supply
-trusted dependencies for offline distribution or state online acquisition
-requirements. One application package does not imply zero runtime dependencies.
-No separate Store-widget installation in the standard path. Game Bar itself is a
-prerequisite only for its output mode. The package identity is
-`OhneB.crosshair-rs`, with `Editor`, `Engine` and `Widget` app IDs and
-`CrosshairOverlay` widget extension. Publisher is compiled as
-`CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1`, Microsoft's
-unsigned-package namespace. This does not claim certificate ownership. The three
-executables are package-root siblings.
+`scripts/package-windows.ps1` produces both installers. The desktop payload
+contains the native editor and engine, licenses and brand assets. The optional
+payload has package name `OhneB.crosshair-rs.GameBar` (local builds append
+`.Preview`), publisher `CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1`,
+application ID `Widget` and extension ID `CrosshairOverlay`. It requires Windows
+11 x64 and Microsoft.VCLibs.140.00 x64 14.0.33519.0 or later. Packaging checks
+the pinned framework hash, identity and Microsoft signature. Neither installer
+adds certificates or changes Developer Mode.
 
-Taskbar logos use transparent target-size PNGs rendered from `assets/logo.svg`
-at 16, 24, 32, 48 and 256 pixels, including unplated light/dark variants. Packaging
-builds `resources.pri` with the Windows SDK so the shell resolves those variants.
-The editor, engine and Game Bar executables embed the same target-size artwork
-and identify their roles in their Windows file descriptions. Installer checks
-verify these resources, the package index and transparent backgrounds.
+The workspace owns the product version. For Windows package and executable
+metadata, prereleases map their fourth component to `N`, `20000+N` or `40000+N`
+for alpha, beta or rc respectively, with `0 <= N < 20000`. Stable releases use
+65535. The two installers, program icons, shortcuts and widget tile use the
+project artwork. The widget package resource index maps transparent target-size
+PNGs to Windows shell sizes.
 
-`scripts/package-windows.ps1` validates a real build and bundles an offline
-`Microsoft.VCLibs.140.00` x64 **14.0.33519.0** dependency inside the setup EXE. The
-framework is extracted from Microsoft's hash-pinned VS2022 CRT redistributable
-CAB and checked for exact hash, identity and Microsoft signature. The embedded
-deployment script passes it to Windows as a dependency without importing
-certificates or changing Developer Mode. This is the UWP VCLibs framework,
-not `UWPDesktop`. A hash-pinned NSIS toolchain builds the installer during Validation;
-publication signs and copies those exact tested bytes without rebuilding.
+Validation retains immutable `windows-SHA-RUN-ATTEMPT` artifacts for 14 days.
+PR artifacts use preview identities and lack production update trust. Manual
+publication selects the latest successful validation of exact canonical main
+and checks the validated commit, flags, version, public key and payload hashes.
+It signs both installers with separate authenticated comments without rebuilding.
+A draft release carries the two executables, `latest.json` and `SHA256SUMS`.
+The publisher downloads them, verifies their hashes and signatures and checks
+the extracted widget against its original validated MSIX hash and identity.
+Only stable releases advance Latest. Published tags and assets are immutable.
 
-Freeze the Microsoft framework minimum versions for the first stable release
-line. Before stopping the app, validate that installed dependencies satisfy the
-new package. A release requiring higher framework versions must extend the
-signed update contract with pinned Microsoft-signed dependency assets, acquire
-and verify them before handoff, and supply them to deployment; otherwise block
-in-app installation with an actionable manual-install link while the old app
-continues running. Never discover missing dependencies only after shutdown.
-
-Workspace version owns product version; derive/check Rust, widget and MSIX
-metadata. `A.B.C-alpha.N`, `-beta.N` and `-rc.N` map to fourth components `N`,
-`20000+N` and `40000+N`, with `0 <= N < 20000`. Stable `A.B.C` maps to
-`A.B.C.65535`; each version component fits 16 bits. This preserves SemVer order.
-Release prereleases share the production identity; local development packages use
-`OhneB.crosshair-rs.Preview` with updates disabled. The editor instance and engine
-control pipe use the package family so each installation opens its own editor and
-widget. Unpackaged development keeps its own control pipe. Like TDM, the updater consumes
-stable Latest by default, with optional prerelease discovery using versioned
-`latest.json` assets. Prereleases never advance Latest.
-`0.1.0-alpha.0` is the unreleased development baseline.
-
-Follow existing OhneGuessr/TDM conventions:
-
-- Draft release PR changes version/changelog; merge and publication are separate.
-  No publish on ordinary pushes/tags.
-- Validate exact canonical main and retain immutable artifacts with version,
-  commit/platform/SHA-256 metadata. Publisher consumes that revision's successful
-  artifacts, not an older success after a failed/cancelled newer attempt or a
-  silent rebuild. Expired artifacts require revalidation.
-- Manual publication signs both the validated setup and its unsigned MSIX with the
-  authenticated release version. Both signatures live in latest.json; no verifier
-  executable or detached signature is distributed. No signing secrets in PR jobs.
-- Draft release gets only setup.exe, latest.json and SHA256SUMS.
-  Download/verify assets and complete clean-install/upgrade/recovery evidence
-  before publication. Only stable advances latest.
-- Title `crosshair-rs vVERSION`, one Changelog comparison footer, one issue link.
-  Never overwrite published tags/assets. Broken releases get a new corrected
-  version; preserve old config until recovery succeeds.
-
-`validation.yml` retains immutable `windows-SHA-RUN-ATTEMPT` artifacts for 14
-days. `prepare-release.yml` creates the version draft PR; reviewed notes are added
-to that PR. `publish-release.yml` signs the selected exact-main download, verifies
-all downloaded assets and publishes the verified draft. Public build variables and protected
-signing secrets, local commands and the final manual acceptance boundary are
-specified in [CONTRIBUTING.md](CONTRIBUTING.md#maintainer-commands-and-signing-configuration).
-Missing keys fail closed before any update request. Unsigned installation, helper
-breakaway survival, two-version deployment and clean-install behavior require
-actual runtime evidence; source checks alone do not prove those gates.
-Validation installs the setup on its disposable hosted Windows runner, checks
-registration, stable shortcuts, packaged startup configuration and an isolated
-input-disabled engine, then removes that test registration. Signing in to Windows
-and visual installer acceptance remain manual checks.
-Interactive elevation/cancellation and upgrade recovery still need separate acceptance.
+The [contributor guide](CONTRIBUTING.md#releases) owns release permissions,
+commands, required manual upgrade, cancellation and recovery checks. Windows
+CI verifies packaging and deployment on a disposable runner. Interactive UAC,
+sign-in and Game Bar overlay acceptance need deliberate runtime checks.
 
 ## Performance and validation
 

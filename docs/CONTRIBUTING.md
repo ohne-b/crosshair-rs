@@ -74,8 +74,7 @@ and preview renderers are substantially slower without compiler optimization;
 an unoptimized debug build is not representative of interaction performance.
 
 The editor starts its sibling engine. Closing the editor leaves the overlay
-running; use the tray's **Quit** action to stop both. Game Bar and launch at
-sign-in require an installed package. Unpackaged builds store their data in
+running; use the tray's **Quit** action to stop both. The native desktop installer provides launch at sign-in and optional Game Bar support. Source builds store their data in
 `%LOCALAPPDATA%\crosshair-rs`.
 
 ## Validation
@@ -107,16 +106,16 @@ changes skip automatic application validation. The separate
 [Website validation workflow](../.github/workflows/website-validation.yml) checks
 and builds website changes; Markdown-only changes skip it too. Mixed application
 and website changes run both workflows. Manual validation remains available.
-Packaging builds the real engine,
-Slint editor and Game Bar host, validates the MSIX manifest and bundles it with
-the Microsoft-signed x64 VCLibs dependency in one NSIS setup EXE. Packaging itself
-never installs the result. `test-deployment.ps1` installs and removes it only on
-the disposable GitHub-hosted Windows runner. A PR package
-is unsigned, has its updater disabled and cannot be promoted to a release.
-`-Offline` on build/package scripts uses previously verified cached dependencies.
-Choose a fresh package output directory rather than overwriting an artifact.
-Packaging remaps local source/cache paths and checks the resulting executables;
-`-SkipBuild` accepts only binaries already built with those privacy settings.
+Packaging produces a branded desktop setup EXE and a separate Game Bar setup
+EXE. A hash-pinned WiX compiler authors the embedded Windows Installer database
+for desktop files, registry entries and rollback. The Game Bar add-on includes
+its MSIX and the pinned Microsoft x64 VCLibs dependency. Both setup wizards use
+the hash-pinned NSIS toolchain. Packaging does not install either component.
+`test-deployment.ps1` exercises both on a disposable GitHub-hosted Windows
+runner. PR artifacts use separate Preview identities and have updates disabled.
+`-Offline` uses previously verified cached dependencies. Choose a fresh package
+output directory. Packaging remaps local source/cache paths and checks the
+resulting executables. `-SkipBuild` requires binaries built with these flags.
 
 Packaging also runs `node scripts/generate-notices.mjs OUTPUT` against the locked
 Windows normal/build dependency graph and bundles complete upstream license
@@ -175,8 +174,8 @@ The manual workflows implement these boundaries:
    Publication needs separate explicit authorization and a manual workflow from
    validated canonical main. Require successful validation on the exact commit.
 4. Create a draft release titled `crosshair-rs vVERSION`. Attach the validated
-   setup EXE containing the unsigned Windows package, Game Bar widget and runtime,
-   `latest.json` with updater signatures, and SHA-256 checksums. Verify
+   desktop and optional Game Bar setup executables, `latest.json` with their
+   component-specific signatures, and SHA-256 checksums. Verify
    downloaded assets and clean-install/upgrade behavior before publication.
    Never promote PR artifacts or silently rebuild a different revision.
 5. Generate exactly one `Changelog:` comparison link and one issue-report link
@@ -221,39 +220,31 @@ unsigned-package namespace and must remain stable between releases.
 After release acceptance and explicit publication authorization, run **Publish
 release** from main with only the version. It selects the latest Validation run
 for exact current main and rejects old, failed, cancelled, superseded, expired,
-dirty or PR artifacts. It copies the immutable setup EXE byte-for-byte and signs
-both the EXE and its embedded MSIX, authenticating their version in `latest.json`,
-then creates a draft release.
-After downloading and verifying the assets it publishes that draft. Prereleases
-do not advance Latest; stable releases do. A failed verification leaves the draft
-unpublished for investigation; do not overwrite it or rerun blindly.
+dirty or PR artifacts. Publication signs the exact validated desktop and optional
+Game Bar installers, binding their roles and versions in `latest.json`, then
+creates a draft release. It downloads that draft and verifies the files before
+publishing. Only stable releases advance Latest. Failed verification leaves
+the draft available for investigation. Never overwrite an existing release.
 
-The draft contains only `crosshair-rs-VERSION-windows-x64-setup.exe`, `latest.json`
-and `SHA256SUMS`. The workflow verifies all three assets, then verifies and extracts
-the installer without elevation and authenticates the enclosed MSIX against the
-original Validation hash. NSIS and Minisign remain build/release tools; users do
-not download them separately.
-Complete clean-machine installation, authenticated N-to-N+1 update, cancellation,
-interrupted deployment and restart checks before publication. The updater uses
-TDM's stable Latest endpoint by default. Optional prerelease discovery uses GitHub's
-releases API and the selected release's `latest.json`, with the same signature
-checks. Local development packages use `.Preview`
-identity and have updates disabled.
+The four public assets are `crosshair-rs-VERSION-windows-x64-setup.exe`,
+`crosshair-rs-VERSION-windows-x64-gamebar.exe`, `latest.json` and `SHA256SUMS`.
+The desktop installer contains the editor and engine. Game Bar users can fetch
+the matching optional installer from Settings. Only that installer contains
+the widget MSIX and Microsoft VCLibs. Both executables support `/S /VERIFYONLY`
+for noninstalling acceptance checks. The widget setup also supports `/S /EXTRACT`
+in an empty directory. Publication verifies its extracted package against the
+original Validation hash, x64 identity, publisher and Windows version mapping.
 
-For a release, download and run its setup EXE from the project's GitHub Releases
-page. It checks embedded package identity and hashes, requests administrator
-approval in the same Windows account, and calls the native Windows package
-deployment API. Setup runs no PowerShell script or console window.
-It requires x64 Windows 11 and never imports a certificate, enables Developer Mode
-or installs a service. The EXE and MSIX are not Windows-signed. In-app updates
-verify the project signatures before extraction and deployment.
-
-For acceptance tooling, `/S /VERIFYONLY` checks the bundled files without
-installation or elevation. `/S /EXTRACT` writes the MSIX beside the installer
-only when that destination does not exist. Development setups bundle `.Preview`
-packages with updates disabled; they cannot be promoted to a release. Alpha 1
-requires a manual setup upgrade to consume the new updater metadata format.
-
+Before publication, complete clean-machine installation, authenticated N-to-N+1
+in-app upgrade, cancellation, interrupted update recovery and restart checks.
+For the transition from the original combined MSIX, also test the one-time
+manual desktop installation and preservation of real-format synthetic user data.
+The old updater cannot consume the new two-component manifest. Check native
+in-app upgrades between two desktop installer candidates. Local development
+uses separate Preview registration and storage and cannot consume release
+downloads. Windows Authenticode and Minisign update authentication are separate.
+The project signs both component executables with Minisign and
+does not use a Windows code-signing certificate.
 
 ## Website
 
