@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serenity::all::*;
 
 const TITLE: &str = "## Download crosshair-rs";
-const BANNER: &str = "crosshair-downloads-v2.png";
+const BANNER: &str = "crosshair-downloads-v3.png";
 const REPO: &str = "https://github.com/ohne-b/crosshair-rs/releases/download";
 
 #[derive(Deserialize)]
@@ -227,15 +227,15 @@ fn render_banner(stable: &str, prerelease: Option<&str>) -> Result<Vec<u8>> {
         .replacen("<svg ", "<svg x='36' y='26' ", 1)
         .replace("height=\"1024\" width=\"1024\"", "height='66' width='66'");
     // Release tags have already passed the installer filename character check.
-    let pre_column = prerelease.map_or(String::new(), |v| format!(r##"<text x="490" y="157" font-size="22" fill="#ff9954">Latest prerelease</text><text x="490" y="209" font-weight="700" font-size="{}">{v}</text>"##, (410 / v.len().max(1)).min(40)));
+    let pre_column = prerelease.map_or(String::new(), |v| format!(r##"<text x="490" y="157" font-size="22" fill="#f97316">Latest prerelease</text><text x="490" y="209" font-weight="700" font-size="{}">{v}</text>"##, (410 / v.len().max(1)).min(40)));
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="244">
-        <rect width="960" height="244" fill="#141619"/>{logo}
-        <g font-family="Manrope" fill="#fafafa">
+        <rect width="960" height="244" fill="#101112"/>{logo}
+        <g font-family="Manrope" fill="#f1f1ef">
         <text x="120" y="70" font-size="38" font-weight="700">crosshair-rs</text>
-        <text x="916" y="64" text-anchor="end" font-size="21" fill="#afb3ba">Windows x64</text>
+        <text x="916" y="64" text-anchor="end" font-size="21" fill="#a3a5a8">Windows x64</text>
         <path d="M40 110H920" stroke="#383b40"/>
-        <g font-size="22" fill="#ff9954"><text x="44" y="157">Latest stable</text>
+        <g font-size="22" fill="#f97316"><text x="44" y="157">Latest stable</text>
         </g>
         <g font-weight="700"><text x="44" y="209" font-size="{stable_size}">{stable}</text>
         </g>{pre_column}</g></svg>"##,
