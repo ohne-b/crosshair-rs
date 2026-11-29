@@ -107,7 +107,7 @@ impl PresetValidator {
             .iter()
             .filter_map(|layer| layer.content.asset_id())
             .collect();
-        if referenced != state.assets.keys().copied().collect() {
+        if referenced.iter().ne(state.assets.keys()) {
             return Err(Error::Document(
                 "asset index must contain exactly the preset's referenced assets".into(),
             ));
