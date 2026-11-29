@@ -88,22 +88,18 @@ fn newer_prerelease(tag: &str, stable: Option<&str>) -> bool {
 }
 
 fn buttons(latest: &[Option<Release>; 2]) -> Vec<CreateButton> {
-    ["Latest stable", "Latest prerelease"]
+    ["Download stable", "Download prerelease"]
         .into_iter()
         .zip(latest)
         .take(if latest[1].is_some() { 2 } else { 1 })
-        .map(|(label, release)| {
-            match release
-                .as_ref()
-                .and_then(|r| Some((&r.tag_name, r.installer()?)))
-            {
-                Some((tag, asset)) => CreateButton::new_link(&asset.browser_download_url)
-                    .label(format!("{label} · {tag}")),
+        .map(
+            |(label, release)| match release.as_ref().and_then(Release::installer) {
+                Some(asset) => CreateButton::new_link(&asset.browser_download_url).label(label),
                 None => CreateButton::new(label)
                     .label(format!("{label} · unavailable"))
                     .disabled(true),
-            }
-        })
+            },
+        )
         .collect()
 }
 
