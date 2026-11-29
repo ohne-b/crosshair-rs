@@ -29,6 +29,14 @@ function Get-WindowsSdkTool([string]$Name) {
     return $tool
 }
 
+function Build-ProcessResource([string]$RepoRoot, [string]$Version, [ValidateSet('GAMEBAR', 'GAMEBAR_SETUP', 'DESKTOP_SETUP')][string]$Component) {
+    $numericVersion = $Version.Split('-')[0].Replace('.', ',')
+    $assets = Join-Path $RepoRoot 'assets'
+    $resource = Join-Path $RepoRoot 'packaging/windows/process.rc'
+    & (Get-WindowsSdkTool 'rc') /nologo /i $assets /d $Component "/dAPP_VERSION=$Version" "/dNUMERIC_VERSION=$numericVersion" /fo process.res $resource
+    if ($LASTEXITCODE) { throw "Failed to compile process resources for $Component." }
+}
+
 function Get-PinnedFile([string]$Uri, [string]$Destination, [string]$Sha256, [switch]$Offline) {
     if (!(Test-Path -LiteralPath $Destination)) {
         if ($Offline) { throw "Required cached dependency is missing: $([IO.Path]::GetFileName($Destination))" }

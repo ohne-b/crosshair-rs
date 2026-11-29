@@ -36,9 +36,7 @@ $installer = Join-Path $stage 'install.exe'
 Push-Location $stage
 try {
     $source = Resolve-Path -LiteralPath (Join-Path $repoRoot 'packaging/windows/install.cpp') -Relative
-    $numericVersion = $Version.Split('-')[0].Replace('.', ',')
-    & (Get-WindowsSdkTool 'rc') /nologo /i (Join-Path $repoRoot 'assets') /d GAMEBAR_SETUP "/dAPP_VERSION=$Version" "/dNUMERIC_VERSION=$numericVersion" /fo process.res (Join-Path $repoRoot 'packaging/windows/process.rc')
-    if ($LASTEXITCODE) { throw 'Game Bar setup resources could not be built.' }
+    Build-ProcessResource $repoRoot $Version GAMEBAR_SETUP
     & cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /DWINRT_NO_SOURCE_LOCATION "/I$stage" "/I$(Join-Path $repoRoot 'target/gamebar/generated')" $source /Fe:install.exe /link process.res /SUBSYSTEM:WINDOWS '/MANIFESTUAC:level="asInvoker" uiAccess="false"' /DEPENDENTLOADFLAG:0x800 '/PDBALTPATH:%_PDB%' windowsapp.lib advapi32.lib shell32.lib shlwapi.lib bcrypt.lib user32.lib
     if ($LASTEXITCODE) { throw 'Native installer compilation failed.' }
 } finally { Pop-Location }
