@@ -169,6 +169,8 @@ dependencies = [
  "anyhow",
  "crosshair-rs-welcome-renderer",
  "reqwest",
+ "serde",
+ "serde_json",
  "serenity",
  "tokio",
 ]
