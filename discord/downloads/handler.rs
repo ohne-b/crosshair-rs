@@ -70,13 +70,28 @@ async fn releases(client: &reqwest::Client) -> Result<[Option<Release>; 2]> {
             break;
         }
     }
+    let stable = latest[0].as_ref().map(|r| r.tag_name.as_str());
+    if latest[1]
+        .as_ref()
+        .is_some_and(|r| !newer_prerelease(&r.tag_name, stable))
+    {
+        latest[1] = None;
+    }
     Ok(latest)
+}
+
+fn newer_prerelease(tag: &str, stable: Option<&str>) -> bool {
+    let parse = |tag: &str| semver::Version::parse(tag.trim_start_matches('v')).ok();
+    parse(tag).is_some_and(|pre| {
+        stable.is_none_or(|s| parse(s).is_some_and(|v| pre.cmp_precedence(&v).is_gt()))
+    })
 }
 
 fn buttons(latest: &[Option<Release>; 2]) -> Vec<CreateButton> {
     ["Latest stable", "Latest prerelease"]
         .into_iter()
         .zip(latest)
+        .take(if latest[1].is_some() { 2 } else { 1 })
         .map(|(label, release)| {
             match release
                 .as_ref()
@@ -123,20 +138,18 @@ async fn sync(
     );
     let latest = releases(client).await?;
     let buttons = buttons(&latest);
-    let content = format!(
-        "{TITLE}\nChoose **stable** for everyday use or **prerelease** to try an early build. Both buttons download the Windows x64 installer."
-    );
+    let content = format!("{TITLE}\nDownload the Windows x64 installer below.");
     let components = vec![CreateActionRow::Buttons(buttons)];
     let banner = || -> Result<CreateAttachment> {
-        let versions = latest
-            .each_ref()
-            .map(|r| r.as_ref().map_or("Unavailable", |r| r.tag_name.as_str()));
-        Ok(
-            CreateAttachment::bytes(render_banner(versions)?, BANNER).description(format!(
-                "Windows x64. Stable {}, prerelease {}.",
-                versions[0], versions[1]
-            )),
-        )
+        let stable = latest[0]
+            .as_ref()
+            .map_or("Unavailable", |r| r.tag_name.as_str());
+        let pre = latest[1].as_ref().map(|r| r.tag_name.as_str());
+        let description = format!(
+            "Windows x64. Stable {stable}.{}",
+            pre.map_or(String::new(), |v| format!(" Prerelease {v}."))
+        );
+        Ok(CreateAttachment::bytes(render_banner(stable, pre)?, BANNER).description(description))
     };
     let mut query = GetMessages::new().limit(100);
     loop {
@@ -209,12 +222,13 @@ fn installer_requires_the_published_repo_asset() {
     release.assets[0].browser_download_url = "https://example.org/file".into();
     assert!(release.installer().is_none());
 }
-fn render_banner([stable, prerelease]: [&str; 2]) -> Result<Vec<u8>> {
+fn render_banner(stable: &str, prerelease: Option<&str>) -> Result<Vec<u8>> {
     use resvg::{tiny_skia, usvg};
     let logo = include_str!("logo.svg")
         .replacen("<svg ", "<svg x='36' y='26' ", 1)
         .replace("height=\"1024\" width=\"1024\"", "height='66' width='66'");
     // Release tags have already passed the installer filename character check.
+    let pre_column = prerelease.map_or(String::new(), |v| format!(r##"<text x="490" y="157" font-size="22" fill="#ff9954">Latest prerelease</text><text x="490" y="209" font-weight="700" font-size="{}">{v}</text>"##, (410 / v.len().max(1)).min(40)));
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="244">
         <rect width="960" height="244" fill="#141619"/>{logo}
@@ -223,11 +237,10 @@ fn render_banner([stable, prerelease]: [&str; 2]) -> Result<Vec<u8>> {
         <text x="916" y="64" text-anchor="end" font-size="21" fill="#afb3ba">Windows x64</text>
         <path d="M40 110H920" stroke="#383b40"/>
         <g font-size="22" fill="#ff9954"><text x="44" y="157">Latest stable</text>
-        <text x="490" y="157">Latest prerelease</text></g>
+        </g>
         <g font-weight="700"><text x="44" y="209" font-size="{stable_size}">{stable}</text>
-        <text x="490" y="209" font-size="{pre_size}">{prerelease}</text></g></g></svg>"##,
+        </g>{pre_column}</g></svg>"##,
         stable_size = (410 / stable.len().max(1)).min(40),
-        pre_size = (410 / prerelease.len().max(1)).min(40)
     );
     let mut options = usvg::Options::default();
     options
@@ -247,10 +260,18 @@ fn render_banner([stable, prerelease]: [&str; 2]) -> Result<Vec<u8>> {
 #[cfg(test)]
 #[test]
 fn renders_release_banner() {
-    let png = render_banner(["v0.5.0", "v0.4.0-rc.3"]).unwrap();
+    let png = render_banner("v0.5.0", None).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    assert_ne!(png, render_banner(["v0.6.0", "Unavailable"]).unwrap());
+    assert_ne!(png, render_banner("v0.5.0", Some("v0.6.0-rc.1")).unwrap());
     if let Some(path) = std::env::var_os("DOWNLOADS_BANNER_PREVIEW") {
         std::fs::write(path, png).unwrap();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn prerelease_must_lead_stable() {
+    assert!(!newer_prerelease("v0.5.0-rc.3", Some("v0.5.0")));
+    assert!(!newer_prerelease("v0.5.0+build", Some("v0.5.0")));
+    assert!(newer_prerelease("v0.10.0-rc.1", Some("v0.9.0")));
 }

@@ -11,6 +11,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+semver = "1"
 resvg = { version = "0.45.1", default-features = false, features = ["text"] }
 anyhow = "=1.0.104"
 crosshair_welcome = { package = "crosshair-rs-welcome-renderer", path = "welcome" }
