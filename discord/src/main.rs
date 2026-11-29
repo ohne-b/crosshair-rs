@@ -4,12 +4,16 @@ use anyhow::{Context as _, Result, ensure};
 use serenity::{all::*, async_trait};
 use tokio::sync::Semaphore;
 
+#[path = "../downloads/handler.rs"]
+mod downloads;
 #[path = "../showcase/handler.rs"]
 mod showcase;
 #[path = "../welcome/handler.rs"]
 mod welcome;
 
 struct Bot {
+    downloads: Option<ChannelId>,
+    downloads_started: std::sync::Once,
     guild: GuildId,
     welcome_channel: ChannelId,
     showcase_channel: ChannelId,
@@ -20,7 +24,18 @@ struct Bot {
 
 #[async_trait]
 impl EventHandler for Bot {
-    async fn ready(&self, ctx: Context, _: Ready) {
+    async fn ready(&self, ctx: Context, ready: Ready) {
+        if let Some(channel) = self.downloads {
+            self.downloads_started.call_once(|| {
+                tokio::spawn(downloads::run(
+                    ctx.http.clone(),
+                    self.cdn.clone(),
+                    self.guild,
+                    channel,
+                    ready.user.id,
+                ));
+            });
+        }
         match self
             .guild
             .create_command(&ctx.http, showcase::command())
@@ -121,6 +136,13 @@ async fn downloads_require_a_discord_https_address() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let bot = Bot {
+        downloads: match env::var("DOWNLOADS_CHANNEL_ID") {
+            Ok(value) if !value.is_empty() => {
+                Some(ChannelId::new(id("DOWNLOADS_CHANNEL_ID")?.get()))
+            }
+            _ => None,
+        },
+        downloads_started: std::sync::Once::new(),
         guild: GuildId::new(id("DISCORD_GUILD_ID")?.get()),
         welcome_channel: ChannelId::new(id("WELCOME_CHANNEL_ID")?.get()),
         showcase_channel: ChannelId::new(id("SHOWCASE_CHANNEL_ID")?.get()),
