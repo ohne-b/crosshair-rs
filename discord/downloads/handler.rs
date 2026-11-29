@@ -138,7 +138,6 @@ async fn sync(
     );
     let latest = releases(client).await?;
     let buttons = buttons(&latest);
-    let content = format!("{TITLE}\nDownload the Windows x64 installer below.");
     let components = vec![CreateActionRow::Buttons(buttons)];
     let banner = || -> Result<CreateAttachment> {
         let stable = latest[0]
@@ -161,8 +160,8 @@ async fn sync(
             let has_banner = message.attachments.iter().any(|a| a.filename == BANNER);
             let matches =
                 serde_json::to_value(&components)? == serde_json::to_value(&message.components)?;
-            if !matches || message.content != content || !has_banner {
-                let mut edit = EditMessage::new().content(content).components(components);
+            if !matches || message.content != TITLE || !has_banner {
+                let mut edit = EditMessage::new().content(TITLE).components(components);
                 if !has_banner || !matches {
                     edit = edit.attachments(EditAttachments::new().add(banner()?));
                 }
@@ -180,7 +179,7 @@ async fn sync(
     id.send_message(
         http,
         CreateMessage::new()
-            .content(content)
+            .content(TITLE)
             .components(components)
             .add_file(banner()?),
     )
