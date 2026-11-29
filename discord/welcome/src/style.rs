@@ -5,7 +5,7 @@ pub const WIDTH: u32 = 1200;
 pub const HEIGHT: u32 = 400;
 pub(crate) const SCALE: u32 = 3;
 
-pub(crate) const BACKGROUND: [u8; 4] = [0x10, 0x11, 0x12, 255];
+pub(crate) const BACKGROUND: [u8; 4] = [0x14, 0x16, 0x19, 255];
 pub(crate) const INK: [u8; 4] = [0xf1, 0xf1, 0xef, 255];
 pub(crate) const MUTED: [u8; 4] = [0xa3, 0xa5, 0xa8, 255];
 pub(crate) const ACCENT: [u8; 4] = [0xf9, 0x73, 0x16, 255];

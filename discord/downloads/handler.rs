@@ -230,7 +230,7 @@ fn render_banner(stable: &str, prerelease: Option<&str>) -> Result<Vec<u8>> {
     let pre_column = prerelease.map_or(String::new(), |v| format!(r##"<text x="490" y="157" font-size="22" fill="#f97316">Latest prerelease</text><text x="490" y="209" font-weight="700" font-size="{}">{v}</text>"##, (410 / v.len().max(1)).min(40)));
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="244">
-        <rect width="960" height="244" fill="#101112"/>{logo}
+        <rect width="960" height="244" fill="#141619"/>{logo}
         <g font-family="Manrope" fill="#f1f1ef">
         <text x="120" y="70" font-size="38" font-weight="700">crosshair-rs</text>
         <text x="916" y="64" text-anchor="end" font-size="21" fill="#a3a5a8">Windows x64</text>

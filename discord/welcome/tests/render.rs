@@ -29,9 +29,9 @@ fn outputs_a_decodable_png_with_the_approved_dimensions_and_colors() {
     let image = image::load_from_memory(&bytes).unwrap().into_rgba8();
     assert_eq!(image.dimensions(), (WIDTH, HEIGHT));
     for (x, y) in [(0, 0), (1199, 0), (0, 399), (1199, 399), (600, 0)] {
-        assert_eq!(*image.get_pixel(x, y), Rgba([0x10, 0x11, 0x12, 255]));
+        assert_eq!(*image.get_pixel(x, y), Rgba([0x14, 0x16, 0x19, 255]));
     }
-    assert_eq!(*image.get_pixel(600, 320), Rgba([0x10, 0x11, 0x12, 255]));
+    assert_eq!(*image.get_pixel(600, 320), Rgba([0x14, 0x16, 0x19, 255]));
     let orange_in_title = (480..1142)
         .flat_map(|x| (110..210).map(move |y| (x, y)))
         .filter(|&(x, y)| *image.get_pixel(x, y) == Rgba([0xf9, 0x73, 0x16, 255]))
@@ -55,7 +55,7 @@ fn a_long_name_stays_inside_the_text_column() {
     // Leave 3 pixels for downsampling fringes past the nominal right edge.
     for x in 1145..1180 {
         for y in 90..280 {
-            assert_eq!(*image.get_pixel(x, y), Rgba([0x10, 0x11, 0x12, 255]));
+            assert_eq!(*image.get_pixel(x, y), Rgba([0x14, 0x16, 0x19, 255]));
         }
     }
 }
@@ -125,7 +125,7 @@ fn transparent_and_nonsquare_avatars_are_supported() {
         .unwrap();
     // Sample inside the circular crop but away from the crosshair and bolt holes.
     assert_eq!(*image.get_pixel(165, 155), Rgba([0, 255, 0, 255]));
-    assert_eq!(*image.get_pixel(600, 320), Rgba([0x10, 0x11, 0x12, 255]));
+    assert_eq!(*image.get_pixel(600, 320), Rgba([0x14, 0x16, 0x19, 255]));
 }
 
 #[test]
