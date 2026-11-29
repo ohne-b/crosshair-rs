@@ -137,23 +137,15 @@ impl Store {
         let changed = previous.as_deref() != Some(bytes.as_slice());
         // Launch also saves. Keep the previous distinct snapshot until the live bytes change.
         if (changed && previous.is_some()) || !backup.try_exists()? {
-            atomic_write(&backup, |writer| {
-                writer.write_all(previous.as_deref().unwrap_or(&bytes))?;
-                Ok(())
-            })?;
+            atomic_write_bytes(&backup, previous.as_deref().unwrap_or(&bytes))?;
         }
-        if !self.root.join("initialized").try_exists()? {
-            atomic_write(&self.root.join("initialized"), |writer| {
-                writer.write_all(b"1\n")?;
-                Ok(())
-            })?;
+        let initialized = self.root.join("initialized");
+        if !initialized.try_exists()? {
+            atomic_write_bytes(&initialized, b"1\n")?;
         }
         if changed {
-            atomic_write(&destination, |writer| {
-                writer.write_all(&bytes)?;
-                Ok(())
-            })
-            .context("Settings could not be saved; the last durable state is preserved")?;
+            atomic_write_bytes(&destination, &bytes)
+                .context("Settings could not be saved; the last durable state is preserved")?;
         }
         self.pending_assets
             .borrow_mut()
@@ -332,6 +324,10 @@ pub(super) fn read_bounded(file: File, limit: u64) -> Result<Vec<u8>> {
         "File grew beyond the supported size limit"
     );
     Ok(bytes)
+}
+
+pub(super) fn atomic_write_bytes(destination: &Path, bytes: &[u8]) -> Result<()> {
+    atomic_write(destination, |file| Ok(file.write_all(bytes)?))
 }
 
 pub(super) fn atomic_write(
