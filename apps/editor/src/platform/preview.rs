@@ -187,6 +187,13 @@ fn worker(
         ))),
     }
     let cache = std::cell::RefCell::new(BTreeMap::<Id, AssetData>::new());
+    let cached_asset = |id| {
+        cache
+            .borrow()
+            .get(&id)
+            .cloned()
+            .or_else(|| client.cached_asset(id))
+    };
     let mut thumbnail_revisions = BTreeMap::new();
     loop {
         let mut queued = pending
@@ -257,14 +264,7 @@ fn worker(
                     pending.stopped.load(Ordering::Acquire)
                         || pending.bitmap_generation.load(Ordering::Acquire) != generation
                 };
-                let source = |id| {
-                    cache
-                        .borrow()
-                        .get(&id)
-                        .cloned()
-                        .or_else(|| client.cached_asset(id))
-                        .context("Preview image is not ready")
-                };
+                let source = |id| cached_asset(id).context("Preview image is not ready");
                 let result = canvas_preview(
                     &mut renderer,
                     &document,
@@ -295,10 +295,7 @@ fn worker(
             .filter_map(|layer| layer.content.asset_id())
             .collect();
         let source = |id: Id| -> Result<AssetData> {
-            if let Some(asset) = cache.borrow().get(&id) {
-                return Ok(asset.clone());
-            }
-            if let Some(asset) = client.cached_asset(id) {
+            if let Some(asset) = cached_asset(id) {
                 return Ok(asset);
             }
             let metadata = request
