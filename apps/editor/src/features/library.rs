@@ -19,11 +19,12 @@ pub fn filtered_presets<'a>(
     let mut presets: Vec<_> = presets
         .iter()
         .filter(|preset| {
-            (!favorites || preset.favorite) && preset.name.to_lowercase().contains(&search)
+            (!favorites || preset.favorite)
+                && (search.is_empty() || preset.name.to_lowercase().contains(&search))
         })
         .collect();
     match sort {
-        1 => presets.sort_by_key(|preset| preset.name.to_lowercase()),
+        1 => presets.sort_by_cached_key(|preset| preset.name.to_lowercase()),
         2 => presets.sort_by_key(|preset| std::cmp::Reverse(preset.modified_order)),
         _ => {}
     }

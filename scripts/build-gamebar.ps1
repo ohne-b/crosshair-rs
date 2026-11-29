@@ -16,11 +16,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Restore-PinnedPackage([string]$Name, [string]$Version, [string]$Sha256) {
     $archive = Join-Path $dependencies "$Name.$Version.nupkg"
-    if (!(Test-Path -LiteralPath $archive)) {
-        if ($Offline) { throw "Missing cached package: $Name $Version" }
-        Invoke-WebRequest -UseBasicParsing -Uri "https://api.nuget.org/v3-flatcontainer/$Name/$Version/$Name.$Version.nupkg" -OutFile $archive -TimeoutSec 60
-    }
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Sha256) { throw "Package hash mismatch: $Name" }
+    $uri = "https://api.nuget.org/v3-flatcontainer/$Name/$Version/$Name.$Version.nupkg"
+    $null = Get-PinnedFile -Uri $uri -Destination $archive -Sha256 $Sha256 -Offline:$Offline
     $directory = Join-Path $dependencies "$Name.$Version"
     if (!(Test-Path -LiteralPath $directory)) { [IO.Compression.ZipFile]::ExtractToDirectory($archive, $directory) }
     return $directory
@@ -45,9 +42,7 @@ try {
     $appSource = Resolve-Path -LiteralPath (Join-Path $source 'app.cpp') -Relative
     $pipeSource = Resolve-Path -LiteralPath (Join-Path $source 'pipe.cpp') -Relative
     $version = Get-WorkspaceProductVersion $repoRoot
-    $numericVersion = $version.Split('-')[0].Replace('.', ',')
-    & (Get-WindowsSdkTool 'rc') /nologo /i (Join-Path $repoRoot 'assets') /d GAMEBAR "/dAPP_VERSION=$version" "/dNUMERIC_VERSION=$numericVersion" /fo process.res (Join-Path $repoRoot 'packaging/windows/process.rc')
-    if ($LASTEXITCODE -ne 0) { throw 'Game Bar process resource compilation failed.' }
+    Build-ProcessResource $repoRoot $version GAMEBAR
     & cl.exe @compilerArgs $appSource $pipeSource '/Fe:crosshair-gamebar.exe' /link process.res /APPCONTAINER /SUBSYSTEM:WINDOWS /MANIFESTUAC:NO '/PDBALTPATH:%_PDB%' windowsapp.lib advapi32.lib user32.lib
     if ($LASTEXITCODE -ne 0) { throw 'Game Bar host compilation failed.' }
     if ($Test) {

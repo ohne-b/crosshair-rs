@@ -59,6 +59,10 @@ test('only latest successful canonical-main validation can be promoted', () => {
     head_repository: { full_name: 'ohne-b/crosshair-rs' }, head_branch: 'main', head_sha: 'a'.repeat(40),
     event: 'push', status: 'completed', conclusion: 'success', path: '.github/workflows/validation.yml' };
   assert.equal(validateRun(run, [run], run.head_sha), `windows-${run.head_sha}-42-2`);
+  const newer = { ...run, id: 43, run_number: 6 };
+  for (const patch of [{ head_sha: 'b'.repeat(40) }, { head_branch: 'feature' }, { event: 'pull_request' }]) {
+    assert.equal(validateRun(run, [{ ...newer, ...patch }, run], run.head_sha), `windows-${run.head_sha}-42-2`);
+  }
   for (const patch of [{ head_branch: 'feature' }, { event: 'pull_request' }, { conclusion: 'cancelled' },
     { path: '.github/workflows/other.yml' }, { head_repository: { full_name: 'attacker/crosshair-rs' } }]) assert.throws(() => validateRun({ ...run, ...patch }, [run], run.head_sha));
   assert.throws(() => validateRun(run, [{ ...run, id: 43, run_number: 6, conclusion: 'failure' }, run], run.head_sha));
@@ -73,6 +77,8 @@ test('latest manifest rejects wrong signed version and legacy signatures', () =>
   const result = manifest('1.2.3', signature, '2026-11-11T12:00:00Z');
   assert.equal(result.notes, '[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)');
   assert.deepEqual(Object.keys(result.platforms), ['windows-x86_64-nsis']);
+  assert.equal(result.platforms['windows-x86_64-nsis'].url,
+    'https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe');
   assert.equal(Buffer.from(result.platforms['windows-x86_64-nsis'].signature, 'base64').toString(), signature);
   assert.throws(() => manifest('1.2.3', undefined, result.pub_date));
   assert.throws(() => manifest('1.2.4', signature, result.pub_date));

@@ -1,5 +1,5 @@
-const repository = 'https://github.com/ohne-b/crosshair-rs';
-export const releasesPage = `${repository}/releases`;
+import { releasesPage } from '../data/site';
+
 export const releasesApi =
   'https://api.github.com/repos/ohne-b/crosshair-rs/releases?per_page=100';
 

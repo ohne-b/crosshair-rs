@@ -313,7 +313,7 @@ pub fn validate_chord(chord: &InputChord) -> Result {
             !chord
                 .modifiers
                 .iter()
-                .any(|modifier| modifiers_match(&[*modifier], trigger)),
+                .any(|modifier| modifier_matches(*modifier, trigger)),
             "chord.modifiers",
             "trigger cannot also be a required modifier",
         )?;
@@ -630,22 +630,29 @@ pub fn chord_specificity(chord: &InputChord) -> usize {
             .sum::<usize>()
 }
 
+fn modifier_matches(modifier: Modifier, bits: u8) -> bool {
+    let mask = match modifier {
+        Modifier::Shift => 0b00000011,
+        Modifier::Control => 0b00001100,
+        Modifier::Alt => 0b00110000,
+        Modifier::Windows => 0b11000000,
+        Modifier::LeftShift => 1,
+        Modifier::RightShift => 2,
+        Modifier::LeftControl => 4,
+        Modifier::RightControl => 8,
+        Modifier::LeftAlt => 16,
+        Modifier::RightAlt => 32,
+        Modifier::LeftWindows => 64,
+        Modifier::RightWindows => 128,
+    };
+    bits & mask != 0
+}
+
 /// Bits are L/R Shift, L/R Control, L/R Alt, L/R Windows, in that order.
 pub fn modifiers_match(modifiers: &[Modifier], bits: u8) -> bool {
-    modifiers.iter().all(|modifier| match modifier {
-        Modifier::Shift => bits & 0b00000011 != 0,
-        Modifier::Control => bits & 0b00001100 != 0,
-        Modifier::Alt => bits & 0b00110000 != 0,
-        Modifier::Windows => bits & 0b11000000 != 0,
-        Modifier::LeftShift => bits & 1 != 0,
-        Modifier::RightShift => bits & 2 != 0,
-        Modifier::LeftControl => bits & 4 != 0,
-        Modifier::RightControl => bits & 8 != 0,
-        Modifier::LeftAlt => bits & 16 != 0,
-        Modifier::RightAlt => bits & 32 != 0,
-        Modifier::LeftWindows => bits & 64 != 0,
-        Modifier::RightWindows => bits & 128 != 0,
-    })
+    modifiers
+        .iter()
+        .all(|modifier| modifier_matches(*modifier, bits))
 }
 
 #[cfg(test)]

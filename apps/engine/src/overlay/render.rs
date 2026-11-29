@@ -172,16 +172,17 @@ impl Drop for Worker {
 #[derive(Default)]
 pub struct Cache {
     entries: VecDeque<(Key, Arc<Raster>)>,
-    bytes: usize,
 }
 impl Cache {
     pub fn retain(&mut self, keys: &[Key]) {
         self.entries.retain(|(key, _)| keys.contains(key));
-        self.bytes = self
-            .entries
+    }
+
+    fn bytes(&self) -> usize {
+        self.entries
             .iter()
             .map(|(_, raster)| raster.pixels.len())
-            .sum();
+            .sum()
     }
 
     pub fn warm(&mut self, key: Key, raster: Arc<Raster>) -> bool {
@@ -209,14 +210,10 @@ impl Cache {
             self.entries.remove(index);
         }
         self.entries.push_back((key, raster));
-        self.bytes = self
-            .entries
-            .iter()
-            .map(|(_, raster)| raster.pixels.len())
-            .sum();
-        while self.bytes > 32 * 1024 * 1024 {
+        let mut bytes = self.bytes();
+        while bytes > 32 * 1024 * 1024 {
             if let Some((_, raster)) = self.entries.pop_front() {
-                self.bytes -= raster.pixels.len();
+                bytes -= raster.pixels.len();
             }
         }
     }
@@ -273,7 +270,7 @@ mod tests {
         );
         assert!(cache.get(Key::new(&presets[1], 1.0)).is_none());
         assert!(cache.get(Key::new(&presets[0], 1.0)).is_some());
-        assert_eq!(cache.bytes, 32 * 1024 * 1024);
+        assert_eq!(cache.bytes(), 32 * 1024 * 1024);
         let extra = Key::new(&Preset::new("uncached shortcut"), 1.0);
         assert!(!cache.warm(
             extra,
@@ -286,7 +283,7 @@ mod tests {
         ));
         assert!(cache.get(Key::new(&presets[0], 1.0)).is_some());
         cache.retain(&[Key::new(&presets[0], 1.0)]);
-        assert_eq!(cache.bytes, 4 * 1024 * 1024);
+        assert_eq!(cache.bytes(), 4 * 1024 * 1024);
         assert!(cache.warm(
             extra,
             Arc::new(Raster {

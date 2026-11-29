@@ -23,7 +23,7 @@ use serde::{
 
 use super::{
     Store, assets,
-    state::{atomic_write, open_read, read_bounded},
+    state::{atomic_write, atomic_write_bytes, open_read, read_bounded},
 };
 
 const FORMAT: &str = "crosshair-rs";
@@ -112,10 +112,7 @@ impl Store {
                     .render(preset, 1.0, &|id| self.read_asset(state, id))?
                     .to_png()?
             };
-            return atomic_write(&destination, |writer| {
-                writer.write_all(&bytes)?;
-                Ok(())
-            });
+            return atomic_write_bytes(&destination, &bytes);
         }
         let (kind, state) = select_export(state, kind)?;
         atomic_write(&destination, |writer| {

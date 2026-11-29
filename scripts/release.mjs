@@ -11,6 +11,7 @@ const url = `https://github.com/${repository}`;
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: root, encoding: 'utf8', ...options }).trim();
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+const setupFilename = version => `crosshair-rs-${version}-windows-x64-setup.exe`;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function releaseVersion(value, previous) {
@@ -52,7 +53,7 @@ export function validateBuild(build, version, commit, publicKey, publisher) {
       build.commit !== commit || build.dirty !== false || build.platform !== 'windows-x86_64-nsis' ||
       build.signed !== false || build.releaseCandidate !== true || !/^[a-f0-9]{64}$/.test(build.sha256) ||
       build.package !== `crosshair-rs-${version}-windows-x64-gamebar.unsigned.msix` ||
-      build.setup !== `crosshair-rs-${version}-windows-x64-setup.exe` || !/^[a-f0-9]{64}$/.test(build.setupSha256) ||
+      build.setup !== setupFilename(version) || !/^[a-f0-9]{64}$/.test(build.setupSha256) ||
       !/^[a-f0-9]{64}$/.test(build.gamebarSha256) ||
       build.configuration?.updatesConfigured !== true || build.configuration.version !== version ||
       build.configuration.packageName !== 'OhneB.crosshair-rs' || !publicKey || !publisher ||
@@ -61,14 +62,18 @@ export function validateBuild(build, version, commit, publicKey, publisher) {
   }
 }
 
+function latestValidation(candidates, main) {
+  return candidates.filter(run => run.head_sha === main && run.head_branch === 'main' &&
+    ['push', 'workflow_dispatch'].includes(run.event)).sort((a, b) => b.run_number - a.run_number)[0];
+}
+
 export function validateRun(selected, candidates, main, expectedArtifact) {
   if (selected.repository?.full_name !== repository || selected.head_repository?.full_name !== repository ||
       selected.head_branch !== 'main' || selected.head_sha !== main || !['push', 'workflow_dispatch'].includes(selected.event) ||
       selected.status !== 'completed' || selected.conclusion !== 'success' || selected.path !== '.github/workflows/validation.yml') {
     throw new Error('Publication requires successful Validation on exact canonical main.');
   }
-  const latest = candidates.filter(value => value.head_sha === main && value.head_branch === 'main' &&
-      ['push', 'workflow_dispatch'].includes(value.event)).sort((a, b) => b.run_number - a.run_number)[0];
+  const latest = latestValidation(candidates, main);
   if (!latest || latest.id !== selected.id || latest.run_attempt !== selected.run_attempt || latest.conclusion !== 'success') {
     throw new Error('A newer validation run or attempt supersedes this artifact. Revalidate main.');
   }
@@ -89,7 +94,7 @@ export function manifest(version, signature, date) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(date) || !Number.isFinite(Date.parse(date)) ||
       new Date(date).toISOString().replace('.000Z', 'Z') !== date) throw new Error('Invalid publication date.');
   return { schemaVersion: 2, version, notes: `[Check release notes on GitHub](${url}/releases/tag/v${version})`, pub_date: date,
-    platforms: { 'windows-x86_64-nsis': { url: `${url}/releases/download/v${version}/crosshair-rs-${version}-windows-x64-setup.exe`,
+    platforms: { 'windows-x86_64-nsis': { url: `${url}/releases/download/v${version}/${setupFilename(version)}`,
       signature: Buffer.from(signature).toString('base64') } } };
 }
 
@@ -138,8 +143,7 @@ function gate(requested, expectedArtifact, phase) {
   const main = api(`repos/${repository}/commits/main`).sha;
   if (run('git', ['rev-parse', 'HEAD']) !== main || process.env.GITHUB_REF !== 'refs/heads/main') throw new Error('Run this workflow from current canonical main.');
   const candidates = api(`repos/${repository}/actions/workflows/validation.yml/runs?branch=main&head_sha=${main}&per_page=100`).workflow_runs;
-  const latest = candidates.filter(value => value.head_sha === main && value.head_branch === 'main' &&
-    ['push', 'workflow_dispatch'].includes(value.event)).sort((a, b) => b.run_number - a.run_number)[0];
+  const latest = latestValidation(candidates, main);
   if (!latest) throw new Error('Exact-main validation is missing.');
   const id = latest.id;
   const selected = api(`repos/${repository}/actions/runs/${id}`);
@@ -161,7 +165,7 @@ function gate(requested, expectedArtifact, phase) {
 
 export function metadata(directory, value, setupSignature) {
   releaseVersion(value);
-  const filename = `crosshair-rs-${value}-windows-x64-setup.exe`;
+  const filename = setupFilename(value);
   writeJson(join(directory, 'latest.json'), manifest(value, readFileSync(setupSignature, 'utf8'),
     new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')));
   const files = [filename, 'latest.json'];
@@ -170,7 +174,7 @@ export function metadata(directory, value, setupSignature) {
 
 export function verifyAssets(directory, value) {
   releaseVersion(value);
-  const filename = `crosshair-rs-${value}-windows-x64-setup.exe`;
+  const filename = setupFilename(value);
   const expected = [filename, 'latest.json'].sort();
   const lines = readFileSync(join(directory, 'SHA256SUMS'), 'utf8').trimEnd().split('\n');
   const names = [];

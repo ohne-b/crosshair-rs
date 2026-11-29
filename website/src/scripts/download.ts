@@ -1,4 +1,5 @@
-import { resolveDownload, releasesPage } from '../lib/releases';
+import { releasesPage } from '../data/site';
+import { resolveDownload } from '../lib/releases';
 
 const button = document.querySelector<HTMLAnchorElement>('[data-download]');
 if (button) {
