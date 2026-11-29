@@ -249,10 +249,6 @@ impl Renderer {
             scale.is_finite() && scale > 0.0 && scale <= 16.0,
             "Output scale is outside the supported range"
         );
-        ensure!(
-            preset.layers.len() <= 64,
-            "A crosshair can contain at most 64 layers"
-        );
         crosshair_core::validation::validate_preset_geometry(preset)?;
         let mut hash = Sha256::new();
         hash.update(serde_json::to_vec(preset)?);
