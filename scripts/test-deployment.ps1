@@ -56,8 +56,8 @@ function Invoke-EngineCommand([string]$Json) {
     if (!$response.result.PSObject.Properties['Ok']) { throw "Engine rejected $Json" }
     return $response.result.Ok
 }
-function Wait-For([scriptblock]$Condition, [string]$ErrorText, [int]$Seconds = 30) {
-    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+function Wait-For([scriptblock]$Condition, [string]$ErrorText) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
     $lastError = ''
     do {
         try {
@@ -69,21 +69,9 @@ function Wait-For([scriptblock]$Condition, [string]$ErrorText, [int]$Seconds = 3
     throw "$ErrorText $lastError".TrimEnd()
 }
 
-# Fresh setup runs as an ordinary user. The hosted runner starts elevated.
-function Invoke-UserSetup([string]$Arguments, [bool]$ExpectSuccess = $true, [string]$File = $setup) {
-    $name = 'crosshair-rs-setup-' + [Guid]::NewGuid().ToString('N')
-    $user = New-ScheduledTaskPrincipal -UserId $principal.Identity.Name -LogonType S4U -RunLevel Limited
-    $action = New-ScheduledTaskAction -Execute $File -Argument $Arguments
-    Register-ScheduledTask -TaskName $name -Principal $user -Action $action | Out-Null
-    try {
-        Start-ScheduledTask -TaskName $name
-        $result = Wait-For {
-            $info = Get-ScheduledTaskInfo -TaskName $name
-            if ($info.LastRunTime -gt [DateTime]::Today.AddDays(-1) -and
-                (Get-ScheduledTask -TaskName $name).State -eq 'Ready') { $info }
-        } 'Per-user setup did not finish.' 180
-        if (($result.LastTaskResult -eq 0) -ne $ExpectSuccess) { throw "Per-user setup returned $($result.LastTaskResult) for $Arguments" }
-    } finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
+function Invoke-UserSetup([string]$Arguments, [int]$ExpectedExitCode = 0, [string]$File = $setup) {
+    & $userLauncher $File $Arguments
+    if ($LASTEXITCODE -ne $ExpectedExitCode) { throw "Per-user setup returned $LASTEXITCODE for $Arguments (expected $ExpectedExitCode)." }
 }
 
 function Install-MachineFixture([string]$BuildRoot) {
@@ -186,6 +174,14 @@ function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
 }
 
 try {
+    Initialize-X64Compiler
+    $userLauncher = Join-Path $fixture 'run-user-setup.exe'
+    $launcherSource = Join-Path $PSScriptRoot 'tests/run-user-setup.cpp'
+    Push-Location $fixture
+    try {
+        & cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX $launcherSource /Fe:run-user-setup.exe /link advapi32.lib windowsapp.lib
+        if ($LASTEXITCODE) { throw 'Could not build the ordinary-user test launcher.' }
+    } finally { Pop-Location }
     Install-MachineFixture $artifactRoot
     Invoke-Program $setup "/S /GAMEBAR=0 /DESKTOP=1 /STARTUP=1 /D=$install"
     $installed = Get-ItemProperty -LiteralPath $arp
@@ -264,7 +260,7 @@ try {
         Invoke-Program $setup '/S /UNINSTALL' $false
         if ((Test-Path -LiteralPath $arp) -or (Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne 0) { throw 'Interrupted default uninstall did not record keep-data intent.' }
         foreach ($choice in @(1,0)) {
-            Invoke-UserSetup "/S /UNINSTALL /REMOVEDATA=$choice" $false
+            Invoke-UserSetup "/S /UNINSTALL /REMOVEDATA=$choice" -ExpectedExitCode 32 # ERROR_SHARING_VIOLATION from the held shortcut.
             if ((Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne $choice) { throw 'Interrupted retry discarded the explicit data choice.' }
         }
         # Earlier uninstallers recorded the directory alone. Upgrading their cleanup must keep data.
