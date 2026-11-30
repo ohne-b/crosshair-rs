@@ -307,6 +307,27 @@ try {
     if ((Get-ItemProperty -LiteralPath $userArp).InstallLocation.TrimEnd('\') -ine $custom -or
         $shell.CreateShortcut($desktopLink).TargetPath -ine (Join-Path $custom 'crosshair-editor.exe') -or
         !(Get-ItemPropertyValue -LiteralPath $run -Name $channel).Contains((Join-Path $custom 'crosshair-engine.exe'))) { throw 'Personal setup did not apply the chosen folder and shortcuts.' }
+
+    # Run the move selected on the manual directory page using the same verified payloads.
+    $beforeMove = (Get-FileHash -LiteralPath $statePath).Hash
+    $movePayload = New-Item -ItemType Directory -Path (Join-Path $fixture 'move')
+    $moveMsi = Copy-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop.msi') -Destination $movePayload -PassThru
+    $moveWidget = Copy-Item -LiteralPath (Join-Path $artifactRoot 'gamebar-bootstrap.exe') -Destination (Join-Path $movePayload 'gamebar.exe') -PassThru
+    $moveArgs = '--silent --move-user "' + $moveMsi.FullName + '" ' + (Get-FileHash $moveMsi.FullName).Hash.ToLowerInvariant() +
+        ' "' + $userInstall + '" keep keep ' + (Get-FileHash $moveWidget.FullName).Hash.ToLowerInvariant() + ' 0 "' + $custom + '"'
+    $moveHelper = (Get-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop-user.exe')).FullName
+    $held = [IO.File]::Open($desktopLink, 'Open', 'Read', 'Read')
+    try {
+        Invoke-UserSetup $moveArgs -File $moveHelper -ExpectedExitCode 32
+        if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $custom -or !(Test-Path (Join-Path $custom 'crosshair-editor.exe'))) { throw 'Failed move lost the original install.' }
+    } finally { $held.Dispose() }
+    Invoke-UserSetup $moveArgs -File $moveHelper
+    $newEditor = Join-Path $userInstall 'crosshair-editor.exe'
+    if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $userInstall -or
+        !(Test-Path $newEditor) -or (Test-Path (Join-Path $custom 'crosshair-editor.exe')) -or
+        $shell.CreateShortcut($desktopLink).TargetPath -ine $newEditor -or $shell.CreateShortcut($userStart).TargetPath -ine $newEditor -or
+        !(Get-ItemPropertyValue $run $channel).Contains((Join-Path $userInstall 'crosshair-engine.exe')) -or
+        (Get-FileHash -LiteralPath $statePath).Hash -cne $beforeMove) { throw 'Moving the desktop installation left stale files or shortcuts, or changed the library.' }
     Invoke-UserSetup '/S /UNINSTALL /REMOVEDATA=1'
     if ((Test-Path -LiteralPath $userArp) -or (Test-Path -LiteralPath $userStart) -or (Get-AppxPackage -Name $identity.Name) -or
         (Test-Path -LiteralPath $desktopLink) -or (Test-Path -LiteralPath $data)) { throw 'Personal uninstall left its registration, shortcuts or opted-in data.' }
