@@ -974,9 +974,13 @@ reviewed trust transition.
 
 ### Install and restart
 
-Desktop setup installs the editor and engine into the chosen directory. The
-64-bit machine uninstall registration records the absolute install location and
-product version. In-app updates require the running editor/engine installation
+Desktop setup installs the editor and engine for the current user. The default
+directory is `%LOCALAPPDATA%\Programs\crosshair-rs`. Setup first checks the
+64-bit machine uninstall registration for an existing shared installation,
+then checks the current user's registration. Repairs and upgrades reuse the
+registered scope and directory. Windows Installer owns the files, Start menu
+shortcut and protocol registrations in that scope. Both install scopes use the
+same per-user data directory. In-app updates require the running editor/engine installation
 to match that registration and the engine's compiled version. Preview and
 developer builds have separate data and do not consume production updates.
 Users of the original all-in-one MSIX run desktop setup manually once to migrate.

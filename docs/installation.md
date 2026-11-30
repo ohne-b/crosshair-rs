@@ -5,29 +5,34 @@ Requires Windows 11, x64. Xbox Game Bar is needed only for Game Bar display mode
 ## Install a release
 
 1. Download `crosshair-rs-VERSION-windows-x64-setup.exe` from [Releases](https://github.com/ohne-b/crosshair-rs/releases).
-2. Run setup and choose an installation folder. The default is `C:\Program Files\crosshair-rs`. To use another drive, choose an empty folder under an existing location where only administrators can change installed files.
-3. Leave **Game Bar support** selected to install the fullscreen widget for your Windows account. The widget needs administrator approval from that same account. If you use another account's administrator credentials, clear this option to install the desktop app. Choose your shortcut and sign-in preferences.
-4. Approve the Windows installation prompts, then open **crosshair-rs** from Start.
+2. Choose the components you want. **Xbox Game Bar widget** adds fullscreen support and is selected by default. It needs administrator approval from the same Windows account. The desktop shortcut and launch at sign-in are optional.
+3. Choose where to install the desktop app. The default is `%LOCALAPPDATA%\Programs\crosshair-rs`. Use **Browse** to select a new or empty folder on a local drive where only you and administrators can change the files.
+4. Select **Install**, then open **crosshair-rs** from Start.
 
 Setup includes the widget and its runtime dependency, so installation works
-offline. The desktop app is available to everyone on the computer. Each Windows
-account has its own crosshairs and settings. Windows shows an unknown publisher
-because setup has no Authenticode signature. The in-app updater verifies the
-project's release signature before running setup.
+offline. Open setup normally to install for your Windows account. Setup asks
+for administrator approval when the widget needs it. Windows shows an unknown
+publisher because setup has no Authenticode signature. The in-app updater
+verifies the project's release signature before running setup.
+
+Setup reuses the folder of an existing installation, including an all-users
+installation in Program Files. To move it, uninstall crosshair-rs, leave
+**Delete my crosshairs and settings** unchecked, then run setup and choose
+the new folder. Moving from an all-users install to a personal install removes
+the shared app for other accounts. Each account keeps its own library.
 
 To upgrade from the older WindowsApps installation, save your edits, choose
 **Quit** from the tray and run the new desktop setup once. Setup copies the
 current account's saved library, assets and backups before removing its old
-package. A conflict keeps both copies and stops migration. Future desktop
-upgrades reuse the selected folder. Preview installs use separate settings and
-appear as **crosshair-rs Preview**.
+package. A conflict keeps both copies and stops migration. Preview installs
+use separate settings and appear as **crosshair-rs Preview**.
 
 For a source build, see [Contributing](CONTRIBUTING.md#development).
 
 ## Fullscreen with Game Bar
 
 1. In **Settings > Display**, choose **Game Bar**. If you skipped the widget during
-   installation, quit crosshair-rs from the tray and rerun the same setup with **Game Bar support** selected. Clearing the option removes this account's widget and keeps your saved crosshairs. App updates remember your choice.
+   installation, quit crosshair-rs from the tray and rerun the same setup with **Xbox Game Bar widget** selected. Clearing the option removes this account's widget and keeps your saved crosshairs. App updates remember your choice.
 2. Click **Open widget**. If the toolbar is hidden, press **Win+G**. You can
    also open **crosshair-rs** (or **crosshair-rs Preview**) from **Widgets**.
    Pin it on your target display and turn on **Enable click-through**.
@@ -43,7 +48,7 @@ into games or bypass those restrictions.
 ## Updates
 
 Open **Settings > Updates**, check for updates, then choose **Download**.
-After verification, choose **Install and restart** and approve the Windows prompt.
+After verification, choose **Install and restart**. Approve the Windows prompt if one appears.
 The overlay and editor close during installation. Your settings are retained.
 
 Checks use the latest stable release by default. Enable **Include prereleases**
