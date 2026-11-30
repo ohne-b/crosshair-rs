@@ -74,6 +74,8 @@ jobs:
           if (!!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -ne !!$env:CROSSHAIR_PACKAGE_PUBLISHER) { throw 'Configure both public release variables, or neither.' }
           ./scripts/package-windows.ps1 -OutputDirectory target/validated -ReleaseCandidate:$configured
           ./scripts/test-installer.ps1 -ArtifactDirectory target/validated
+          # Exercise unmanaged per-user MSI installs on the disposable Windows Server runner.
+          [Microsoft.Win32.Registry]::SetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Installer', 'DisableMSI', 0, 'DWord')
           ./scripts/test-deployment.ps1 -ArtifactDirectory target/validated
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
