@@ -70,10 +70,10 @@ function Wait-For([scriptblock]$Condition, [string]$ErrorText, [int]$Seconds = 3
 }
 
 # Fresh setup runs as an ordinary user. The hosted runner starts elevated.
-function Invoke-UserSetup([string]$Arguments, [bool]$ExpectSuccess = $true) {
+function Invoke-UserSetup([string]$Arguments, [bool]$ExpectSuccess = $true, [string]$File = $setup) {
     $name = 'crosshair-rs-setup-' + [Guid]::NewGuid().ToString('N')
     $user = New-ScheduledTaskPrincipal -UserId $principal.Identity.Name -LogonType S4U -RunLevel Limited
-    $action = New-ScheduledTaskAction -Execute $setup -Argument $Arguments
+    $action = New-ScheduledTaskAction -Execute $File -Argument $Arguments
     Register-ScheduledTask -TaskName $name -Principal $user -Action $action | Out-Null
     try {
         Start-ScheduledTask -TaskName $name
@@ -279,14 +279,21 @@ try {
     Assert-DesktopUpgrade $stateHash
     Uninstall-Desktop $false
 
-    Invoke-UserSetup '/S /GAMEBAR=0'
+    $previousSetup = Get-Item -LiteralPath (Join-Path $fixture 'previous-setup.exe')
+    Invoke-UserSetup '/S /GAMEBAR=0' -File $previousSetup.FullName
     $registeredUser = Get-ItemProperty -LiteralPath $userArp
     $userStart = Join-Path ([Environment]::GetFolderPath('Programs')) ($displayName + '.lnk')
-    if ($registeredUser.InstallLocation.TrimEnd('\') -ine $userInstall -or (Test-Path -LiteralPath $arp) -or
+    if ($registeredUser.DisplayVersion -cne $previousSetup.VersionInfo.FileVersion -or
+        $registeredUser.InstallLocation.TrimEnd('\') -ine $userInstall -or (Test-Path -LiteralPath $arp) -or
         $shell.CreateShortcut($userStart).TargetPath -ine (Join-Path $userInstall 'crosshair-editor.exe') -or
         (Test-Path -LiteralPath $desktopLink) -or $channel -in (Get-Item -LiteralPath $run -ErrorAction SilentlyContinue).Property -or
         (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Moving to a personal install changed the library, scope or default shortcuts.' }
     $custom = Join-Path $env:LOCALAPPDATA ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
+    Invoke-UserSetup "/S /UPDATE /D=$custom"
+    $updated = Get-ItemProperty -LiteralPath $userArp
+    if ($updated.DisplayVersion -cne $build.version -or $updated.InstallLocation.TrimEnd('\') -ine $userInstall -or
+        (Test-Path -LiteralPath $custom) -or (Test-Path -LiteralPath (Join-Path $userInstall 'old-payload.txt')) -or
+        (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'A personal upgrade changed the folder or library, or failed to replace the previous version.' }
     # Supply the widget's same-account elevation outside the non-interactive task.
     Invoke-Program (Join-Path $artifactRoot 'gamebar-bootstrap.exe') '/S'
     $family = (Get-AppxPackage -Name $identity.Name).PackageFamilyName.ToLowerInvariant()
@@ -297,9 +304,8 @@ try {
     finally { $userKey.Dispose() }
     if (!($access | Where-Object { $_.IdentityReference.Value -eq $widgetSid -and $_.AccessControlType -eq 'Allow' -and
             ($_.RegistryRights -band [Security.AccessControl.RegistryRights]::QueryValues) })) { throw 'The Game Bar widget cannot read the per-user desktop registration.' }
-    Invoke-UserSetup "/S /UPDATE /D=$custom"
+    Invoke-UserSetup '/S /UPDATE'
     Assert-WidgetVersion $build.packageVersion
-    if ((Test-Path -LiteralPath $custom) -or (Get-ItemProperty -LiteralPath $userArp).InstallLocation.TrimEnd('\') -ine $userInstall) { throw 'Updating a personal install changed its directory.' }
     Invoke-UserSetup '/S /UNINSTALL'
     Invoke-UserSetup "/S /GAMEBAR=0 /DESKTOP=1 /STARTUP=1 /D=$custom"
     if ((Get-ItemProperty -LiteralPath $userArp).InstallLocation.TrimEnd('\') -ine $custom -or
