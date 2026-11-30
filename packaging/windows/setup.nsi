@@ -3,6 +3,7 @@ Unicode true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
+!include "Sections.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
 !include "nsDialogs.nsh"
@@ -13,7 +14,7 @@ ManifestSupportedOS all
 ManifestDPIAware true
 CRCCheck force
 SetCompressor /SOLID lzma
-InstallDir "$PROGRAMFILES64\${PRODUCT_NAME}"
+InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
 VIProductVersion "${PACKAGE_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT_NAME}"
 !ifdef BUILD_UNINSTALLER
@@ -43,11 +44,10 @@ Var Mode
 Var PreviousLocation
 Var DesktopShortcut
 Var StartAtLogin
+Var OriginalDesktop
 Var OriginalStartup
-Var DesktopControl
-Var StartupControl
 Var GameBar
-Var GameBarControl
+Var OriginalGameBar
 !endif
 
 !ifdef BUILD_UNINSTALLER
@@ -61,10 +61,13 @@ UninstPage custom un.Options un.OptionsLeave
 OutFile "${SETUP_OUT}"
 !define MUI_WELCOMEPAGE_TEXT "Install ${PRODUCT_NAME} ${VERSION} on this computer."
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_COMPONENTSPAGE_SMALLDESC
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Choose which components to install."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ComponentsShow
+!insertmacro MUI_PAGE_COMPONENTS
 !define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPre
 !define MUI_DIRECTORYPAGE_TEXT_TOP "To install in a different folder, click Browse."
 !insertmacro MUI_PAGE_DIRECTORY
-Page custom OptionsPage OptionsLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\crosshair-editor.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${PRODUCT_NAME}"
@@ -103,6 +106,9 @@ Function un.onInit
     StrCpy $RemoveData 0
     ReadRegStr $0 HKLM "${ARP_KEY}" "ProductCode"
     ${If} $0 == ""
+        ReadRegStr $0 HKCU "${ARP_KEY}" "ProductCode"
+    ${EndIf}
+    ${If} $0 == ""
         ReadRegStr $0 HKCU "Software\ohne-b\${CHANNEL}\Uninstall" "InstallLocation"
         ${If} $0 != ""
             ClearErrors
@@ -132,7 +138,13 @@ Function un.Options
     !insertmacro MUI_HEADER_TEXT "Remove ${PRODUCT_NAME}" "Choose what to keep on this computer."
     nsDialogs::Create 1018
     Pop $0
-    ${NSD_CreateLabel} 0 4u 100% 26u "The application will be removed for everyone who uses this computer."
+    ReadRegStr $0 HKLM "${ARP_KEY}" "ProductCode"
+    ${If} $0 != ""
+        StrCpy $1 "The application will be removed for everyone who uses this computer."
+    ${Else}
+        StrCpy $1 "The application will be removed from your Windows account."
+    ${EndIf}
+    ${NSD_CreateLabel} 0 4u 100% 26u "$1"
     Pop $0
     ${NSD_CreateCheckbox} 0 42u 100% 14u "Delete my crosshairs and settings"
     Pop $DeleteControl
@@ -168,27 +180,28 @@ Function .onInit
         Quit
     ${EndIf}
     ReadRegStr $PreviousLocation HKLM "${ARP_KEY}" "InstallLocation"
+    ${If} $PreviousLocation == ""
+        ReadRegStr $PreviousLocation HKCU "${ARP_KEY}" "InstallLocation"
+    ${EndIf}
     ${If} $PreviousLocation != ""
         StrCpy $INSTDIR $PreviousLocation
     ${EndIf}
     StrCpy $Mode "install"
-    StrCpy $DesktopShortcut "keep"
-    StrCpy $StartAtLogin 0
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/DESKTOP=" $DesktopShortcut
     IfErrors 0 +2
     StrCpy $DesktopShortcut "keep"
-    ClearErrors
-    ${GetOptions} $0 "/STARTUP=" $StartAtLogin
-    IfErrors 0 +2
-    StrCpy $StartAtLogin 0
     ${If} $DesktopShortcut != 0
     ${AndIf} $DesktopShortcut != 1
     ${AndIf} $DesktopShortcut != "keep"
         Goto invalid
     ${EndIf}
-    ${If} $StartAtLogin != 0
+    ClearErrors
+    ${GetOptions} $0 "/STARTUP=" $StartAtLogin
+    ${If} ${Errors}
+        StrCpy $StartAtLogin "keep"
+    ${ElseIf} $StartAtLogin != 0
     ${AndIf} $StartAtLogin != 1
         Goto invalid
     ${EndIf}
@@ -202,6 +215,7 @@ Function .onInit
     ${If} ${Errors}
         StrCpy $GameBar 1
         ${If} $Mode == "update"
+        ${OrIf} $PreviousLocation != ""
             StrCpy $GameBar "keep"
         ${EndIf}
     ${ElseIf} $GameBar != 0
@@ -233,6 +247,8 @@ Function .onInit
         MessageBox MB_OK|MB_ICONSTOP "This version requires x64 Windows 11." /SD IDOK
         Goto invalid
     ${EndIf}
+    IfSilent +2
+    Call InitComponents
     Return
 invalid:
     SetErrorLevel 87
@@ -244,74 +260,20 @@ Function DirectoryPre
     Abort
 FunctionEnd
 
-Function OptionsPage
-    !insertmacro MUI_HEADER_TEXT "Installation options" "Choose features and shortcuts for your Windows account."
-    nsDialogs::Create 1018
-    Pop $0
-    ${NSD_CreateCheckbox} 0 10u 100% 13u "Create a desktop shortcut"
-    Pop $DesktopControl
-    ${If} $DesktopShortcut == "keep"
-        IfFileExists "$DESKTOP\${PRODUCT_NAME}.lnk" 0 +2
-        ${NSD_Check} $DesktopControl
-    ${Else}
-        ${NSD_SetState} $DesktopControl $DesktopShortcut
+Function ComponentsShow
+    ${If} $PreviousLocation != ""
+        GetDlgItem $0 $HWNDPARENT 1
+        SendMessage $0 ${WM_SETTEXT} 0 "STR:$(^InstallBtn)"
     ${EndIf}
-    ${NSD_CreateCheckbox} 0 32u 100% 13u "Launch at Windows sign-in"
-    Pop $StartupControl
-    !insertmacro LoadHelper
-    ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent --startup-default' $0
-    StrCpy $OriginalStartup $0
-    ${If} $0 == 1
-        ${NSD_Check} $StartupControl
-    ${Else}
-        ${NSD_SetState} $StartupControl $StartAtLogin
-    ${EndIf}
-    ${NSD_CreateCheckbox} 0 54u 100% 13u "Game Bar support"
-    Pop $GameBarControl
-    ClearErrors
-    ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent --has-gamebar' $0
-    IfErrors 0 +2
-    StrCpy $0 -1
-    ${If} $0 == 0
-        StrCpy $1 "Clear this option to remove the widget."
-    ${ElseIf} $0 == 1
-        StrCpy $1 "You can add the widget later by running Setup again."
-    ${Else}
-        StrCpy $1 "Run Setup again to add the widget, or clear this option to remove it."
-    ${EndIf}
-    ${If} $GameBar == "keep"
-        ${If} $0 == 0
-            ${NSD_Check} $GameBarControl
-        ${ElseIf} $0 != 1
-            EnableWindow $GameBarControl 0
-            StrCpy $1 "Setup could not check whether the widget is installed. This update will keep your current choice."
-        ${EndIf}
-    ${Else}
-        ${NSD_SetState} $GameBarControl $GameBar
-    ${EndIf}
-    ${NSD_OnClick} $GameBarControl GameBarChanged
-    ${NSD_CreateLabel} 12u 70u 90% 34u "Show your crosshair in supported fullscreen games with Xbox Game Bar. $1"
-    Pop $0
-    nsDialogs::Show
 FunctionEnd
 
-Function GameBarChanged
-    Pop $0
-    ${NSD_GetState} $GameBarControl $GameBar
-FunctionEnd
-
-Function OptionsLeave
-    ${NSD_GetState} $DesktopControl $DesktopShortcut
-    ${NSD_GetState} $StartupControl $StartAtLogin
-    ; A silent upgrade preserves preferences. An interactive choice is explicit.
-    ${If} $StartAtLogin == $OriginalStartup
-        StrCpy $StartAtLogin "keep"
-    ${ElseIf} $StartAtLogin == 0
+Section "${PRODUCT_NAME} (required)" SecApp
+    SectionIn RO
+    IfSilent +2
+    Call ApplyComponentChoices
+    ${If} $StartAtLogin == 0
         StrCpy $StartAtLogin "disable"
     ${EndIf}
-FunctionEnd
-
-Section "Install"
     !insertmacro LoadHelper
     SetOutPath "$PLUGINSDIR"
     File /oname=desktop.msi "${DESKTOP_MSI}"
@@ -330,4 +292,63 @@ Section "Install"
     !insertmacro RunHelper '--$Mode "$PLUGINSDIR\desktop.msi" ${MSI_HASH} "$1" $DesktopShortcut $StartAtLogin ${GAMEBAR_HASH} $GameBar'
     SetErrorLevel $0
 SectionEnd
+
+; The desktop helper applies all three choices when it installs the selected components.
+Section "Xbox Game Bar widget" SecGameBar
+SectionEnd
+Section /o "Create a desktop shortcut" SecDesktop
+SectionEnd
+Section /o "Launch at sign-in" SecStartup
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "Install the crosshair editor and overlay."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecGameBar} "Show your crosshair in supported fullscreen games with Xbox Game Bar. Run Setup again to add or remove the widget."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Add a crosshair editor shortcut to your desktop."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecStartup} "Start the crosshair overlay when you sign in to Windows."
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+!macro InitChoice Section Choice Original Probe
+    ${If} ${Choice} == "keep"
+        ClearErrors
+        ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent ${Probe}' $0
+        IfErrors 0 +2
+        StrCpy $0 2
+        ${If} $0 == 0
+            StrCpy $0 ${SF_SELECTED}
+        ${ElseIf} $0 == 1
+            StrCpy $0 0
+        ${Else}
+            ; An unreadable preference must survive setup.
+            StrCpy $0 ${SF_RO}
+            SectionGetText ${Section} $1
+            SectionSetText ${Section} "$1 (unavailable)"
+        ${EndIf}
+    ${Else}
+        StrCpy $0 ${Choice}
+    ${EndIf}
+    SectionSetFlags ${Section} $0
+    IntOp ${Original} $0 & ${SF_SELECTED}
+!macroend
+
+Function InitComponents
+    !insertmacro LoadHelper
+    !insertmacro InitChoice ${SecGameBar} $GameBar $OriginalGameBar --has-gamebar
+    !insertmacro InitChoice ${SecDesktop} $DesktopShortcut $OriginalDesktop --has-shortcut
+    !insertmacro InitChoice ${SecStartup} $StartAtLogin $OriginalStartup --startup-enabled
+FunctionEnd
+
+!macro ApplyChoice Section Choice Original
+    SectionGetFlags ${Section} $0
+    IntOp $0 $0 & ${SF_SELECTED}
+    ${If} $0 != ${Original}
+        StrCpy ${Choice} $0
+    ${EndIf}
+!macroend
+
+Function ApplyComponentChoices
+    !insertmacro ApplyChoice ${SecGameBar} $GameBar $OriginalGameBar
+    !insertmacro ApplyChoice ${SecDesktop} $DesktopShortcut $OriginalDesktop
+    !insertmacro ApplyChoice ${SecStartup} $StartAtLogin $OriginalStartup
+FunctionEnd
 !endif
