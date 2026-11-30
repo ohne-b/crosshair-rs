@@ -72,7 +72,7 @@ if ($LASTEXITCODE) { throw 'Uninstaller compilation failed.' }
 $writer = Start-Process -FilePath (Join-Path $stage 'write-uninstaller.exe') -WindowStyle Hidden -Wait -PassThru
 if ($writer.ExitCode -ne 0) { throw 'Uninstaller generation failed.' }
 
-# Windows Installer owns the privileged file transaction, rollback and exact removal list.
+# Windows Installer owns the file transaction, rollback and exact removal list.
 $cache = Join-Path $repoRoot 'target/release-deps'
 $zip = Get-PinnedFile -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -Destination (Join-Path $cache 'wix314-binaries.zip') -Sha256 '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31' -Offline:$Offline
 $wix = Join-Path $stage 'wix'
@@ -91,7 +91,8 @@ try {
     $upgrade = if ($Preview) { '9b47f0ea-5e0f-4a05-8975-c3d3858a8cf1' } else { '93b26df0-fb9f-42b6-939c-2b155c21d580' }
     $shell = if ($Preview) { 'f31c34f3-0521-42a0-a2fc-d2e0d649ac9f' } else { '3874a703-902c-4525-b30f-e844d9f8758e' }
     $protocol = if ($Preview) { 'crosshair-rs-preview' } else { 'crosshair-rs' }
-    & (Join-Path $wix 'candle.exe') -nologo -arch x64 "-dSourceDir=$inputDir" "-dProductName=$product" "-dArpKey=$arpKey" "-dProtocol=$protocol" "-dMsiVersion=$msiVersion" "-dVersion=$Version" "-dVersionOrder=$order" "-dUpgradeCode=$upgrade" "-dShellGuid=$shell" (Join-Path $source 'desktop.wxs') files.wxs
+    $widgetSid = if ($Preview) { 'S-1-15-2-759164155-1511105724-3745110417-1389205550-2178680498-632270367-409749595' } else { 'S-1-15-2-4239991991-284328968-3593046576-2916557646-2025765597-3033655429-1814825082' }
+    & (Join-Path $wix 'candle.exe') -nologo -arch x64 "-dSourceDir=$inputDir" "-dProductName=$product" "-dArpKey=$arpKey" "-dProtocol=$protocol" "-dMsiVersion=$msiVersion" "-dVersion=$Version" "-dVersionOrder=$order" "-dUpgradeCode=$upgrade" "-dShellGuid=$shell" "-dWidgetSid=$widgetSid" (Join-Path $source 'desktop.wxs') files.wxs
     if ($LASTEXITCODE) { throw 'MSI compilation failed.' }
     & (Join-Path $wix 'light.exe') -nologo -spdb -sval -out desktop.msi desktop.wixobj files.wixobj
     if ($LASTEXITCODE) { throw 'MSI linking failed.' }
