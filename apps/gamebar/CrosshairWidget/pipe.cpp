@@ -1,4 +1,5 @@
 #include "pipe.h"
+#include "../../../packaging/windows/desktop-registration.h"
 #include <appmodel.h>
 #include <algorithm>
 #include <memory>
@@ -58,8 +59,8 @@ bool Pipe::authenticate(HANDLE pipe) const {
     if (preview_) key += L".Preview";
     std::wstring engine_path(32768, L'\0');
     DWORD bytes = static_cast<DWORD>(engine_path.size() * sizeof(wchar_t));
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"InstallLocation", RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_SZ,
-                     nullptr, engine_path.data(), &bytes) != ERROR_SUCCESS || bytes < 2 * sizeof(wchar_t)) return false;
+    if (read_desktop_registration(key.c_str(), L"InstallLocation", engine_path.data(), bytes) != ERROR_SUCCESS ||
+        bytes < 2 * sizeof(wchar_t) || bytes % sizeof(wchar_t)) return false;
     engine_path.resize(bytes / sizeof(wchar_t) - 1);
     if (engine_path.back() != L'\\') engine_path += L'\\';
     engine_path += L"crosshair-engine.exe";
@@ -67,7 +68,8 @@ bool Pipe::authenticate(HANDLE pipe) const {
     std::wstring path(path_length, L'\0');
     if (!QueryFullProcessImageNameW(process.get(), 0, path.data(), &path_length)) return false;
     path.resize(path_length);
-    if (CompareStringOrdinal(path.c_str(), -1, engine_path.c_str(), -1, TRUE) != CSTR_EQUAL) return false;
+    if (CompareStringOrdinal(path.data(), static_cast<int>(path.size()),
+                             engine_path.data(), static_cast<int>(engine_path.size()), TRUE) != CSTR_EQUAL) return false;
     auto server_user = user(process.get()), own_user = user(GetCurrentProcess());
     return !server_user.empty() && !own_user.empty() &&
         EqualSid(reinterpret_cast<TOKEN_USER*>(server_user.data())->User.Sid,

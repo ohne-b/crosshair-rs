@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include "desktop-registration.h"
 #include "payload.h"
 
 namespace fs = std::filesystem;
@@ -126,12 +127,11 @@ void require_desktop() {
     // The widget talks to the desktop engine of the same channel and version.
     std::array<wchar_t, 130> version{};
     DWORD size = sizeof(version);
-    auto result = RegGetValueW(HKEY_LOCAL_MACHINE, desktop_key, L"DisplayVersion",
-        RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_SZ, nullptr, version.data(), &size);
+    auto result = read_desktop_registration(desktop_key, L"DisplayVersion", version.data(), size);
     if (result != ERROR_SUCCESS || size != sizeof(desktop_version) ||
         !std::equal(std::begin(desktop_version), std::end(desktop_version), version.begin()))
         throw hresult_error(HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH),
-            L"Run the matching crosshair-rs Setup and select Game Bar support.");
+            L"Run the matching crosshair-rs Setup and select Xbox Game Bar widget.");
 }
 
 bool widget_current() {

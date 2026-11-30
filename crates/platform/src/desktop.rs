@@ -7,11 +7,16 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use windows::{
     Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND},
-        System::{Com::CoTaskMemFree, Registry::*},
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE},
+        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+        System::{
+            Com::CoTaskMemFree,
+            Registry::*,
+            Threading::{GetCurrentProcess, OpenProcessToken},
+        },
         UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
     },
-    core::HSTRING,
+    core::{HSTRING, Owned},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,26 +65,72 @@ impl Channel {
     }
 
     pub fn installation(self) -> Result<Option<Installation>> {
-        let key = format!(
+        self.find_installation(None)
+    }
+
+    fn find_installation(self, image: Option<&Path>) -> Result<Option<Installation>> {
+        let key = HSTRING::from(format!(
             r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{}",
             self.name()
-        );
-        let Some(directory) = registry_string(HKEY_LOCAL_MACHINE, &key, "InstallLocation")? else {
-            return Ok(None);
-        };
-        let directory = PathBuf::from(directory);
-        ensure!(
-            directory.is_absolute(),
-            "The installed application directory is invalid"
-        );
-        let version = registry_string(HKEY_LOCAL_MACHINE, &key, "DisplayVersion")?
-            .context("The installed application version is missing")?;
-        Ok(Some(Installation {
-            channel: self,
-            directory,
-            version,
-        }))
+        ));
+        for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+            let mut registration = Owned::<HKEY>::default();
+            let status = unsafe {
+                RegOpenKeyExW(
+                    hive,
+                    &key,
+                    None,
+                    KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                    &mut *registration,
+                )
+            };
+            if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
+                continue;
+            }
+            status.ok()?;
+            let directory = registry_string(*registration, "", "InstallLocation")?
+                .context("The installed application directory is missing")?;
+            let directory = PathBuf::from(directory);
+            ensure!(
+                directory.is_absolute(),
+                "The installed application directory is invalid"
+            );
+            let version = registry_string(*registration, "", "DisplayVersion")?
+                .context("The installed application version is missing")?;
+            let app = Installation {
+                channel: self,
+                directory,
+                version,
+            };
+            if image.is_some_and(|image| !app.contains(image)) {
+                return Ok(None);
+            }
+            // The updater and uninstaller launch executables from this directory.
+            ensure!(
+                hive != HKEY_CURRENT_USER || !process_elevated()?,
+                "Open the per-user installation of crosshair-rs without administrator privileges"
+            );
+            return Ok(Some(app));
+        }
+        Ok(None)
     }
+}
+
+fn process_elevated() -> Result<bool> {
+    let mut token = Owned::<HANDLE>::default();
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut size = 0;
+    unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut *token)?;
+        GetTokenInformation(
+            *token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        )?;
+    }
+    Ok(elevation.TokenIsElevated != 0)
 }
 
 impl Installation {
@@ -100,9 +151,7 @@ impl Installation {
 pub fn current_installation() -> Result<Option<Installation>> {
     let image = std::env::current_exe()?.canonicalize()?;
     for channel in [Channel::Stable, Channel::Preview] {
-        if let Some(installation) = channel.installation()?
-            && installation.contains(&image)
-        {
+        if let Some(installation) = channel.find_installation(Some(&image))? {
             return Ok(Some(installation));
         }
     }
