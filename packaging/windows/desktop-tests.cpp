@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <shlobj.h>
 #include <winrt/base.h>
 #include <filesystem>
 #include <fstream>
@@ -8,7 +9,9 @@ namespace fs = std::filesystem;
 
 winrt::handle migrate_data(fs::path const&, fs::path const&);
 void erase_tree(fs::path const&);
-std::vector<winrt::handle> protect_install_path(fs::path const&);
+std::vector<winrt::handle> protect_install_path(fs::path const&, bool);
+fs::path known_folder(REFKNOWNFOLDERID);
+bool overlapping_paths(fs::path const&, fs::path const&);
 bool needs_reboot(UINT);
 std::wstring gamebar_install_error(HRESULT);
 std::array<winrt::handle, 2> lock_update_cache(fs::path const&);
@@ -100,11 +103,17 @@ int wmain(int count, wchar_t** argv) {
         require(!fs::exists(target) && fs::file_size(external) == 8 &&
                 (GetFileAttributesW(external.c_str()) & FILE_ATTRIBUTE_READONLY), "cleanup crossed or modified a link");
 
-        protect_install_path(fs::path(argv[2]) / L"crosshair-rs");
-        bool writable{};
-        try { protect_install_path(root / L"public" / L"app"); writable = true; } catch (...) {}
-        require(!writable, "accepted a user-writable install directory");
-        std::cout << "Desktop migration, conflict recovery, writer exclusion, junction/hardlink cleanup and Program Files permissions passed.\n";
+        protect_install_path(fs::path(argv[2]) / L"crosshair-rs", false);
+        protect_install_path(known_folder(FOLDERID_LocalAppData) / L"Programs" / L"crosshair-test-folder" / L"app", true);
+        for (bool per_user : {false, true}) {
+            bool accepted{};
+            try { protect_install_path(root / L"public" / L"app", per_user); accepted = true; } catch (...) {}
+            require(!accepted, "accepted an install directory writable by other accounts");
+        }
+        require(overlapping_paths(root / L"local", root / L"LOCAL" / L"new data") &&
+                overlapping_paths(root / L"local" / L"new data", root / L"local") &&
+                !overlapping_paths(root / L"local-app", root / L"local"), "incorrect install/data folder overlap");
+        std::cout << "Desktop migration, conflict recovery, writer exclusion, link cleanup and install scope permissions passed.\n";
         return 0;
     } catch (...) {
         std::wcerr << winrt::to_message().c_str() << '\n';
