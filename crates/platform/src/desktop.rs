@@ -1,13 +1,14 @@
 use std::{
     ffi::OsString,
     os::windows::ffi::OsStringExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use windows::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE},
+        Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         System::{
             Com::CoTaskMemFree,
@@ -90,9 +91,20 @@ impl Channel {
             status.ok()?;
             let directory = registry_string(*registration, "", "InstallLocation")?
                 .context("The installed application directory is missing")?;
+            // Never resolve a current-user registry path with an administrator token.
+            if hive == HKEY_CURRENT_USER && process_elevated()? {
+                if image.is_some_and(|image| !names_image_directory(&directory, image)) {
+                    return Ok(None);
+                }
+                bail!(
+                    "Open the per-user installation of crosshair-rs without administrator privileges"
+                );
+            }
             let directory = PathBuf::from(directory);
             ensure!(
-                directory.is_absolute(),
+                directory.has_root()
+                    && matches!(directory.components().next(),
+                    Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_))),
                 "The installed application directory is invalid"
             );
             let version = registry_string(*registration, "", "DisplayVersion")?
@@ -105,15 +117,19 @@ impl Channel {
             if image.is_some_and(|image| !app.contains(image)) {
                 return Ok(None);
             }
-            // The updater and uninstaller launch executables from this directory.
-            ensure!(
-                hive != HKEY_CURRENT_USER || !process_elevated()?,
-                "Open the per-user installation of crosshair-rs without administrator privileges"
-            );
             return Ok(Some(app));
         }
         Ok(None)
     }
+}
+
+fn names_image_directory(directory: &str, image: &Path) -> bool {
+    let Some(parent) = image.parent().and_then(Path::to_str) else {
+        return false;
+    };
+    let parent = HSTRING::from(parent.strip_prefix(r"\\?\").unwrap_or(parent));
+    let directory = HSTRING::from(directory.trim_end_matches(['\\', '/']).replace('/', "\\"));
+    unsafe { CompareStringOrdinal(&directory, &parent, true) == CSTR_EQUAL }
 }
 
 fn process_elevated() -> Result<bool> {
@@ -188,6 +204,17 @@ pub fn registry_string(hive: HKEY, key: &str, name: &str) -> Result<Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elevated_lookup_matches_the_image_without_opening_the_registered_directory() {
+        let image = Path::new(r"\\?\C:\Apps\Crosshair\crosshair-engine.exe");
+        assert!(names_image_directory(r"c:\apps\crosshair\", image));
+        assert!(!names_image_directory(r"C:\Apps\Other", image));
+        assert!(!names_image_directory(
+            r"\\example.invalid\Apps\Crosshair",
+            image
+        ));
+    }
 
     #[test]
     fn only_the_desktop_executables_in_the_registered_directory_match() -> Result<()> {
