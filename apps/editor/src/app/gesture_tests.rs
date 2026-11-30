@@ -713,7 +713,7 @@ fn missing_widget_points_to_setup_and_keeps_desktop_active() -> Result<()> {
     assert!(!store.get_widget_installed());
     assert_eq!(
         store.get_widget_status(),
-        "Run crosshair-rs Setup and select Game Bar support"
+        "Run crosshair-rs Setup and select Xbox Game Bar widget"
     );
     assert_eq!(store.get_output_mode(), 0);
     assert!(

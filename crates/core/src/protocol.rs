@@ -340,7 +340,8 @@ pub struct WidgetStatus {
 }
 
 impl WidgetStatus {
-    pub const SETUP_REQUIRED: &'static str = "Run crosshair-rs Setup and select Game Bar support";
+    pub const SETUP_REQUIRED: &'static str =
+        "Run crosshair-rs Setup and select Xbox Game Bar widget";
 
     pub fn is_open(&self) -> bool {
         self.window_open || self.connected
@@ -444,7 +445,7 @@ mod tests {
         let mut widget = WidgetStatus::default();
         assert_eq!(
             widget.setup_hint(),
-            Some("Run crosshair-rs Setup and select Game Bar support")
+            Some("Run crosshair-rs Setup and select Xbox Game Bar widget")
         );
         widget.installed = true;
         assert_eq!(

@@ -16,13 +16,16 @@ $preview = $identity.Name.EndsWith('.Preview')
 $channel = if ($preview) { 'crosshair-rs.Preview' } else { 'crosshair-rs' }
 $displayName = if ($preview) { 'crosshair-rs Preview' } else { 'crosshair-rs' }
 $legacyName = $identity.Name.Replace('.GameBar', '')
-$arp = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$channel"
+$uninstallKey = "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$channel"
+$arp = "HKLM:\$uninstallKey"
+$userArp = "HKCU:\$uninstallKey"
 $pending = "HKCU:\Software\ohne-b\$channel\Uninstall"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $data = Join-Path $env:LOCALAPPDATA $(if ($preview) { 'crosshair-rs\Desktop.Preview' } else { 'crosshair-rs\Desktop' })
 $desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) ($displayName + '.lnk')
 $fixture = Join-Path $artifactRoot ('deployment-' + [Guid]::NewGuid().ToString('N'))
 $install = Join-Path $env:ProgramFiles ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
+$userInstall = Join-Path $env:LOCALAPPDATA "Programs\$displayName"
 $distribution = Join-Path $fixture 'download'
 $setup = Join-Path $distribution $build.setup
 $editor = Join-Path $install 'crosshair-editor.exe'
@@ -31,7 +34,8 @@ $uninstaller = Join-Path $install 'Uninstall.exe'
 $statePath = Join-Path $data 'state.json'
 $testData = Join-Path $fixture 'runtime'
 $scope = 'deployment-qa'
-if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $desktopLink) -or
+if ((Test-Path -LiteralPath $arp) -or (Test-Path -LiteralPath $userArp) -or (Test-Path -LiteralPath $userInstall) -or
+    (Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $desktopLink) -or
     (Test-Path -LiteralPath $install) -or (Get-AppxPackage -Name $legacyName) -or (Get-AppxPackage -Name $identity.Name)) {
     throw 'Refusing to alter an existing installation, shortcut or data folder.'
 }
@@ -63,6 +67,17 @@ function Wait-For([scriptblock]$Condition, [string]$ErrorText) {
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "$ErrorText $lastError".TrimEnd()
+}
+
+function Invoke-UserSetup([string]$Arguments, [int]$ExpectedExitCode = 0, [string]$File = $setup) {
+    & $userLauncher $File $Arguments
+    if ($LASTEXITCODE -ne $ExpectedExitCode) { throw "Per-user setup returned $LASTEXITCODE for $Arguments (expected $ExpectedExitCode)." }
+}
+
+function Install-MachineFixture([string]$BuildRoot) {
+    $msi = @(Get-Item -Path (Join-Path $BuildRoot 'desktop-build-*/desktop.msi'))
+    if ($msi.Count -ne 1) { throw 'Expected one desktop MSI for the shared installation fixture.' }
+    Invoke-Program "$env:SystemRoot\System32\msiexec.exe" ('/qn /norestart /i "' + $msi[0].FullName + '" ALLUSERS=1 MSIINSTALLPERUSER="" INSTALLFOLDER="' + $install + '"')
 }
 function Uninstall-Desktop([bool]$RemoveData) {
     # Execute a copy just as NSIS does for Installed Apps. _?= lets the test wait for the actual uninstaller.
@@ -140,12 +155,15 @@ function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
     $oldWidget = Join-Path $fixture 'previous-gamebar.exe'
     & (Join-Path $PSScriptRoot 'build-gamebar-setup.ps1') -Package $oldPackage -Framework (Join-Path $artifactRoot 'Microsoft.VCLibs.x64.14.00.appx') -Output $oldWidget -Version $previousVersion -Offline | Out-Null
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $source -GameBarSetup $oldWidget -Output $oldSetup -Version $previousVersion -Preview:$preview -Offline | Out-Null
-    Invoke-Program $oldSetup "/S /D=$install"
+    Install-MachineFixture $fixture
+    Invoke-Program $oldSetup '/S /GAMEBAR=1'
     if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $previousVersion) { throw 'Previous desktop fixture was not installed.' }
     Assert-WidgetVersion $previousPackageVersion
-    Invoke-Program $setup '/S /UPDATE'
+    Invoke-Program $setup "/S /UPDATE /D=$userInstall"
     Assert-WidgetVersion $build.packageVersion
-    if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $build.version -or
+    $registration = Get-ItemProperty -LiteralPath $arp
+    if ($registration.DisplayVersion -cne $build.version -or $registration.InstallLocation.TrimEnd('\') -ine $install -or
+        (Test-Path -LiteralPath $userArp) -or (Test-Path -LiteralPath $userInstall) -or
         (Test-Path -LiteralPath (Join-Path $install 'old-payload.txt')) -or
         (Get-FileHash -LiteralPath $statePath).Hash -cne $ExpectedStateHash) { throw 'Desktop upgrade left an old component or changed user data.' }
     Invoke-Program $oldSetup '/S /UPDATE' $false
@@ -156,6 +174,15 @@ function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
 }
 
 try {
+    Initialize-X64Compiler
+    $userLauncher = Join-Path $fixture 'run-user-setup.exe'
+    $launcherSource = Join-Path $PSScriptRoot 'tests/run-user-setup.cpp'
+    Push-Location $fixture
+    try {
+        & cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX $launcherSource /Fe:run-user-setup.exe /link advapi32.lib windowsapp.lib
+        if ($LASTEXITCODE) { throw 'Could not build the ordinary-user test launcher.' }
+    } finally { Pop-Location }
+    Install-MachineFixture $artifactRoot
     Invoke-Program $setup "/S /GAMEBAR=0 /DESKTOP=1 /STARTUP=1 /D=$install"
     $installed = Get-ItemProperty -LiteralPath $arp
     if ($installed.InstallLocation.TrimEnd('\') -ine $install -or $installed.DisplayVersion -cne $build.version) { throw 'Incorrect install directory or version in Installed Apps.' }
@@ -233,24 +260,81 @@ try {
         Invoke-Program $setup '/S /UNINSTALL' $false
         if ((Test-Path -LiteralPath $arp) -or (Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne 0) { throw 'Interrupted default uninstall did not record keep-data intent.' }
         foreach ($choice in @(1,0)) {
-            Invoke-Program $setup "/S /UNINSTALL /REMOVEDATA=$choice" $false
+            Invoke-UserSetup "/S /UNINSTALL /REMOVEDATA=$choice" -ExpectedExitCode 32 # ERROR_SHARING_VIOLATION from the held shortcut.
             if ((Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne $choice) { throw 'Interrupted retry discarded the explicit data choice.' }
         }
         # Earlier uninstallers recorded the directory alone. Upgrading their cleanup must keep data.
         Remove-ItemProperty -LiteralPath $pending -Name 'RemoveData'
     } finally { $held.Dispose() }
-    Invoke-Program $setup '/S /UNINSTALL'
+    Invoke-UserSetup '/S /UNINSTALL'
     if ((Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $desktopLink)) { throw 'Finishing a legacy uninstall left pending cleanup.' }
     if ((Test-Path -LiteralPath $updates) -or (Test-Path -LiteralPath $staging) -or
         (Get-FileHash -LiteralPath $backup).Hash -cne $stateHash -or
         (Get-FileHash -LiteralPath $export).Hash -cne $stateHash) { throw 'Default uninstall did not clear scratch and keep backups and exports.' }
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Default uninstall did not keep settings.' }
     Assert-DesktopUpgrade $stateHash
-    Uninstall-Desktop $true
-    if (Test-Path -LiteralPath $data) { throw 'Opt-in removal left the installed data folder.' }
+    Uninstall-Desktop $false
+
+    $previousSetup = Get-Item -LiteralPath (Join-Path $fixture 'previous-setup.exe')
+    Invoke-UserSetup '/S /GAMEBAR=0' -File $previousSetup.FullName
+    $registeredUser = Get-ItemProperty -LiteralPath $userArp
+    $userStart = Join-Path ([Environment]::GetFolderPath('Programs')) ($displayName + '.lnk')
+    if ($registeredUser.DisplayVersion -cne $previousSetup.VersionInfo.FileVersion -or
+        $registeredUser.InstallLocation.TrimEnd('\') -ine $userInstall -or (Test-Path -LiteralPath $arp) -or
+        $shell.CreateShortcut($userStart).TargetPath -ine (Join-Path $userInstall 'crosshair-editor.exe') -or
+        (Test-Path -LiteralPath $desktopLink) -or $channel -in (Get-Item -LiteralPath $run -ErrorAction SilentlyContinue).Property -or
+        (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Moving to a personal install changed the library, scope or default shortcuts.' }
+    $custom = Join-Path $env:LOCALAPPDATA ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
+    Invoke-UserSetup "/S /UPDATE /D=$custom"
+    $updated = Get-ItemProperty -LiteralPath $userArp
+    if ($updated.DisplayVersion -cne $build.version -or $updated.InstallLocation.TrimEnd('\') -ine $userInstall -or
+        (Test-Path -LiteralPath $custom) -or (Test-Path -LiteralPath (Join-Path $userInstall 'old-payload.txt')) -or
+        (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'A personal upgrade changed the folder or library, or failed to replace the previous version.' }
+    # Supply the widget's same-account elevation outside the non-interactive task.
+    Invoke-Program (Join-Path $artifactRoot 'gamebar-bootstrap.exe') '/S'
+    $family = (Get-AppxPackage -Name $identity.Name).PackageFamilyName.ToLowerInvariant()
+    $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::Unicode.GetBytes($family))
+    $widgetSid = 'S-1-15-2-' + ((0..6 | ForEach-Object { [BitConverter]::ToUInt32($hash, $_ * 4) }) -join '-')
+    $userKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($uninstallKey)
+    try { $access = $userKey.GetAccessControl().GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) }
+    finally { $userKey.Dispose() }
+    if (!($access | Where-Object { $_.IdentityReference.Value -eq $widgetSid -and $_.AccessControlType -eq 'Allow' -and
+            ($_.RegistryRights -band [Security.AccessControl.RegistryRights]::QueryValues) })) { throw 'The Game Bar widget cannot read the per-user desktop registration.' }
+    Invoke-UserSetup '/S /UPDATE'
+    Assert-WidgetVersion $build.packageVersion
+    Invoke-UserSetup '/S /UNINSTALL'
+    Invoke-UserSetup "/S /GAMEBAR=0 /DESKTOP=1 /STARTUP=1 /D=$custom"
+    if ((Get-ItemProperty -LiteralPath $userArp).InstallLocation.TrimEnd('\') -ine $custom -or
+        $shell.CreateShortcut($desktopLink).TargetPath -ine (Join-Path $custom 'crosshair-editor.exe') -or
+        !(Get-ItemPropertyValue -LiteralPath $run -Name $channel).Contains((Join-Path $custom 'crosshair-engine.exe'))) { throw 'Personal setup did not apply the chosen folder and shortcuts.' }
+
+    # Run the move selected on the manual directory page using the same verified payloads.
+    $beforeMove = (Get-FileHash -LiteralPath $statePath).Hash
+    $movePayload = New-Item -ItemType Directory -Path (Join-Path $fixture 'move')
+    $moveMsi = Copy-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop.msi') -Destination $movePayload -PassThru
+    $moveWidget = Copy-Item -LiteralPath (Join-Path $artifactRoot 'gamebar-bootstrap.exe') -Destination (Join-Path $movePayload 'gamebar.exe') -PassThru
+    $moveArgs = '--silent --move-user "' + $moveMsi.FullName + '" ' + (Get-FileHash $moveMsi.FullName).Hash.ToLowerInvariant() +
+        ' "' + $userInstall + '" keep keep ' + (Get-FileHash $moveWidget.FullName).Hash.ToLowerInvariant() + ' 0 "' + $custom + '"'
+    $moveHelper = (Get-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop-user.exe')).FullName
+    $held = [IO.File]::Open($desktopLink, 'Open', 'Read', 'Read')
+    try {
+        Invoke-UserSetup $moveArgs -File $moveHelper -ExpectedExitCode 32
+        if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $custom -or !(Test-Path (Join-Path $custom 'crosshair-editor.exe'))) { throw 'Failed move lost the original install.' }
+    } finally { $held.Dispose() }
+    Invoke-UserSetup $moveArgs -File $moveHelper
+    $newEditor = Join-Path $userInstall 'crosshair-editor.exe'
+    if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $userInstall -or
+        !(Test-Path $newEditor) -or (Test-Path (Join-Path $custom 'crosshair-editor.exe')) -or
+        $shell.CreateShortcut($desktopLink).TargetPath -ine $newEditor -or $shell.CreateShortcut($userStart).TargetPath -ine $newEditor -or
+        !(Get-ItemPropertyValue $run $channel).Contains((Join-Path $userInstall 'crosshair-engine.exe')) -or
+        (Get-FileHash -LiteralPath $statePath).Hash -cne $beforeMove) { throw 'Moving the desktop installation left stale files or shortcuts, or changed the library.' }
+    Invoke-UserSetup '/S /UNINSTALL /REMOVEDATA=1'
+    if ((Test-Path -LiteralPath $userArp) -or (Test-Path -LiteralPath $userStart) -or (Get-AppxPackage -Name $identity.Name) -or
+        (Test-Path -LiteralPath $desktopLink) -or (Test-Path -LiteralPath $data)) { throw 'Personal uninstall left its registration, shortcuts or opted-in data.' }
 
     Install-LegacyFixture
-    Invoke-Program $setup "/S /D=$install"
+    Install-MachineFixture $artifactRoot
+    Invoke-Program $setup '/S /GAMEBAR=1'
     if ((Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash -or (Get-AppxPackage -Name $legacyName)) { throw 'Migration did not preserve the legacy settings or retire the legacy package.' }
     Assert-WidgetVersion $build.packageVersion
 
@@ -293,7 +377,7 @@ try {
         Invoke-Program $setup '/S /UNINSTALL /REMOVEDATA=1' $false
         if ((Test-Path -LiteralPath $arp) -or (Get-ItemPropertyValue -LiteralPath $pending -Name 'RemoveData') -ne 1) { throw 'Interrupted uninstall lost the requested purge.' }
     } finally { $blocker.Dispose() }
-    Invoke-Program $setup '/S /UNINSTALL'
+    Invoke-UserSetup '/S /UNINSTALL'
     if (Test-Path -LiteralPath $pending) { throw 'A completed uninstall left its pending data choice.' }
     if ((Test-Path -LiteralPath $data) -or (Get-AppxPackage -Name $identity.Name)) { throw 'Uninstall did not remove the selected data and optional widget.' }
     if (!(Test-Path -LiteralPath $unowned -PathType Leaf)) { throw 'Uninstall removed an unrelated file from the selected directory.' }

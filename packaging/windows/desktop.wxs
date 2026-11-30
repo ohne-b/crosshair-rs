@@ -2,7 +2,10 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="$(var.ProductName)" Manufacturer="ohne-b" Language="1033"
            Version="$(var.MsiVersion)" UpgradeCode="$(var.UpgradeCode)">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"/>
+    <Package InstallerVersion="500" Compressed="yes" Platform="x64"/>
+    <Property Id="ALLUSERS" Value="2"/>
+    <Property Id="MSIINSTALLPERUSER" Value="1"/>
+    <Property Id="DesktopVersionOrder" Value="$(var.VersionOrder)"/>
     <MediaTemplate EmbedCab="yes" CompressionLevel="none"/>
     <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of [ProductName] is installed."/>
@@ -11,11 +14,18 @@
     <Property Id="REBOOT" Value="ReallySuppress"/>
     <Property Id="INSTALLFOLDER" Secure="yes"/>
     <!-- MSI compares only three product version fields. Include prerelease order too. -->
-    <Property Id="EXISTINGORDER">
+    <Property Id="MACHINEORDER">
       <RegistrySearch Id="InstalledOrder" Root="HKLM" Key="$(var.ArpKey)" Name="VersionOrder" Type="raw" Win64="yes"/>
     </Property>
+    <Property Id="USERORDER">
+      <RegistrySearch Id="UserInstalledOrder" Root="HKCU" Key="$(var.ArpKey)" Name="VersionOrder" Type="raw" Win64="yes"/>
+    </Property>
+    <Condition Message="Run setup to update the existing installation.">
+      Installed OR (ALLUSERS AND (MACHINEORDER OR NOT USERORDER)) OR (NOT ALLUSERS AND NOT MACHINEORDER)
+    </Condition>
     <Condition Message="A newer version of [ProductName] is installed.">
-      Installed OR NOT EXISTINGORDER OR EXISTINGORDER &lt;= "$(var.VersionOrder)"
+      Installed OR (ALLUSERS AND (NOT MACHINEORDER OR MACHINEORDER &lt;= "$(var.VersionOrder)")) OR
+                   (NOT ALLUSERS AND (NOT USERORDER OR USERORDER &lt;= "$(var.VersionOrder)"))
     </Condition>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -26,10 +36,17 @@
     <DirectoryRef Id="INSTALLFOLDER">
       <Component Id="ShellRegistration" Guid="$(var.ShellGuid)" Win64="yes">
         <CreateFolder>
-          <PermissionEx Sddl="O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;AC)(A;OICI;0x1200a9;;;S-1-15-2-2)"/>
+          <PermissionEx Sddl="O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;AC)(A;OICI;0x1200a9;;;S-1-15-2-2)">
+            <Condition>ALLUSERS = "1"</Condition>
+          </PermissionEx>
         </CreateFolder>
-        <RegistryKey Root="HKLM" Key="$(var.ArpKey)">
-          <RegistryValue Name="DisplayName" Value="$(var.ProductName)" Type="string" KeyPath="yes"/>
+        <RegistryKey Root="HKMU" Key="$(var.ArpKey)">
+          <RegistryValue Name="DisplayName" Value="$(var.ProductName)" Type="string" KeyPath="yes">
+            <!-- The widget reads InstallLocation to authenticate the engine's pipe. -->
+            <PermissionEx Sddl="D:(A;;KA;;;OW)(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;$(var.WidgetSid))">
+              <Condition>NOT ALLUSERS</Condition>
+            </PermissionEx>
+          </RegistryValue>
           <RegistryValue Name="DisplayVersion" Value="$(var.Version)" Type="string"/>
           <RegistryValue Name="VersionOrder" Value="$(var.VersionOrder)" Type="string"/>
           <RegistryValue Name="Publisher" Value="ohne-b" Type="string"/>
@@ -42,13 +59,13 @@
           <RegistryValue Name="NoModify" Value="1" Type="integer"/>
           <RegistryValue Name="NoRepair" Value="1" Type="integer"/>
         </RegistryKey>
-        <RegistryKey Root="HKLM" Key="Software\Classes\$(var.Protocol)">
+        <RegistryKey Root="HKMU" Key="Software\Classes\$(var.Protocol)">
           <RegistryValue Value="URL:$(var.ProductName)" Type="string"/>
           <RegistryValue Name="URL Protocol" Value="" Type="string"/>
           <RegistryValue Key="DefaultIcon" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot;,0" Type="string"/>
           <RegistryValue Key="shell\open\command" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot;" Type="string"/>
         </RegistryKey>
-        <RegistryKey Root="HKLM" Key="Software\Classes\$(var.Protocol)-engine">
+        <RegistryKey Root="HKMU" Key="Software\Classes\$(var.Protocol)-engine">
           <RegistryValue Value="URL:$(var.ProductName) engine" Type="string"/>
           <RegistryValue Name="URL Protocol" Value="" Type="string"/>
           <RegistryValue Key="shell\open\command" Value="&quot;[INSTALLFOLDER]crosshair-engine.exe&quot;" Type="string"/>
