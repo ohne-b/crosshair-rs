@@ -12,6 +12,7 @@ void erase_tree(fs::path const&);
 std::vector<winrt::handle> protect_install_path(fs::path const&, bool);
 fs::path known_folder(REFKNOWNFOLDERID);
 bool overlapping_paths(fs::path const&, fs::path const&);
+void require_startup_approval(DWORD, DWORD);
 bool needs_reboot(UINT);
 std::wstring gamebar_install_error(HRESULT);
 std::array<winrt::handle, 2> lock_update_cache(fs::path const&);
@@ -30,6 +31,12 @@ int wmain(int count, wchar_t** argv) {
                 "Game Bar errors did not identify the failed operation");
         require(needs_reboot(3010) && needs_reboot(1641) && !needs_reboot(0) && !needs_reboot(1603),
                 "installer reboot results were misclassified");
+        for (DWORD state : {2u, 6u}) require_startup_approval(state, 12);
+        for (DWORD state : {3u, 7u, 4u, 0x102u}) {
+            bool rejected{};
+            try { require_startup_approval(state, 12); } catch (winrt::hresult_error const&) { rejected = true; }
+            require(rejected, "setup allowed a disabled or unrecognized Windows startup setting");
+        }
         const fs::path root(argv[1]);
         const auto source = root / L"old";
         const auto target = root / L"local" / L"Desktop";

@@ -442,20 +442,29 @@ void set_startup(fs::path const& installed, bool enabled) {
     else if (!current.empty()) check_win32(RegDeleteKeyValueW(HKEY_CURRENT_USER, run_key, channel));
 }
 
+void require_startup_approval(DWORD state, DWORD size) {
+    if (size >= sizeof(DWORD)) {
+        if (state == 2 || state == 6) return;
+        if (state == 3 || state == 7) fail(L"Enable crosshair-rs in Windows Settings > Apps > Startup.");
+    }
+    fail(L"Unrecognized Windows startup setting.");
+}
+
 bool startup_enabled() {
+    DWORD record[3]{}, size = sizeof(record);
+    auto status = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+                               channel, RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY, nullptr, record, &size);
+    if (status != ERROR_FILE_NOT_FOUND && status != ERROR_PATH_NOT_FOUND) {
+        check_win32(status);
+        require_startup_approval(record[0], size);
+    }
     auto command = registry_string(HKEY_CURRENT_USER, run_key, channel);
     if (command.empty()) return legacy_startup();
     auto installed = installation().path;
-    if (installed.empty() || command != L"\"" + (installed / L"crosshair-engine.exe").wstring() + L"\" --startup")
-        return false;
-    std::array<BYTE, 12> bytes{};
-    DWORD size = static_cast<DWORD>(bytes.size());
-    auto status = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
-                               channel, RRF_RT_REG_BINARY, nullptr, bytes.data(), &size);
-    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return true;
-    check_win32(status);
-    if (size < 4) fail(L"Invalid Windows startup setting.");
-    return bytes[0] == 2 || bytes[0] == 6;
+    auto expected = L"\"" + (installed / L"crosshair-engine.exe").wstring() + L"\" --startup";
+    if (installed.empty() || _wcsicmp(command.c_str(), expected.c_str()) != 0)
+        fail(L"A different startup command already uses this name.");
+    return true;
 }
 
 DWORD run_setup_child(fs::path const& program, std::wstring const& options, DWORD timeout = INFINITE) {
