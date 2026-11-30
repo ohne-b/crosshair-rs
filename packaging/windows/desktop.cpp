@@ -538,10 +538,11 @@ void deferred_startup(fs::path const& installed, std::wstring const& enabled) {
     }
 }
 
-std::wstring product_info(std::wstring const& code, HKEY hive, wchar_t const* property) {
+std::wstring product_info(std::wstring const& code, HKEY hive, wchar_t const* property, bool allow_missing = false) {
     DWORD length{};
     auto context = hive == HKEY_LOCAL_MACHINE ? MSIINSTALLCONTEXT_MACHINE : MSIINSTALLCONTEXT_USERUNMANAGED;
     auto result = MsiGetProductInfoExW(code.c_str(), nullptr, context, property, nullptr, &length);
+    if (allow_missing && (result == ERROR_UNKNOWN_PROPERTY || result == ERROR_UNKNOWN_PRODUCT)) return {};
     if (result != ERROR_MORE_DATA) check_win32(result);
     std::wstring value(length + 1, L'\0');
     ++length;
@@ -564,6 +565,40 @@ void redirect_shortcuts(fs::path const& from, fs::path const& to, bool shortcut,
     }
 }
 
+struct MsiTransaction {
+    PMSIHANDLE transaction;
+    handle owner_event;
+    bool active = true;
+
+    MsiTransaction() { check_win32(MsiBeginTransactionW(product, 0, &transaction, owner_event.put())); }
+    void commit() { check_win32(MsiEndTransaction(MSITRANSACTIONSTATE_COMMIT)); active = false; }
+    void rollback() {
+        if (active) MsiEndTransaction(MSITRANSACTIONSTATE_ROLLBACK);
+        active = false;
+    }
+    ~MsiTransaction() { rollback(); }
+};
+
+void restore_product(Installation const& desktop, std::wstring const& code, fs::path const& recovery) {
+    MsiTransaction repair;
+    auto state = product_info(code, desktop.hive, INSTALLPROPERTY_PRODUCTSTATE, true);
+    auto local = product_info(code, desktop.hive, INSTALLPROPERTY_LOCALPACKAGE, true);
+    // MSI can restore the files while dropping the cached package needed for repair and uninstall.
+    if (state.empty() || state == L"1" || local.empty() || !fs::is_regular_file(local)) {
+        const bool shared = desktop.hive == HKEY_LOCAL_MACHINE;
+        MsiSetInternalUI(static_cast<INSTALLUILEVEL>(INSTALLUILEVEL_NONE | (shared ? INSTALLUILEVEL_UACONLY : 0)), nullptr);
+        auto original = L"REBOOT=ReallySuppress INSTALLFOLDER=\"" + desktop.path.wstring() + L"\"";
+        if (shared) original += L" ALLUSERS=1";
+        if (!state.empty()) {
+            auto retired = MsiInstallProductW(recovery.c_str(), (original + L" REINSTALLMODE=v REMOVE=ALL").c_str());
+            if (!needs_reboot(retired)) check_win32(retired);
+        }
+        auto restored = MsiInstallProductW(recovery.c_str(), original.c_str());
+        if (!needs_reboot(restored)) check_win32(restored);
+    }
+    repair.commit();
+}
+
 UINT move_desktop(Installation const& desktop, fs::path const& requested, fs::path const& msi, std::wstring const& options) {
     wchar_t order[32]{};
     {
@@ -584,9 +619,7 @@ UINT move_desktop(Installation const& desktop, fs::path const& requested, fs::pa
     source.close();
     const bool shortcut = find_shortcut(shortcut_path(), desktop.path) == Shortcut::desktop;
     const bool startup = _wcsicmp(registry_string(HKEY_CURRENT_USER, run_key, channel).c_str(), startup_command(desktop.path).c_str()) == 0;
-    PMSIHANDLE transaction;
-    handle owner_event;
-    check_win32(MsiBeginTransactionW(product, 0, &transaction, owner_event.put()));
+    MsiTransaction transaction;
     bool removed_old{}, redirecting{};
     try {
         auto current = installation();
@@ -603,21 +636,16 @@ UINT move_desktop(Installation const& desktop, fs::path const& requested, fs::pa
         if (!needs_reboot(result)) check_win32(result);
         redirecting = true;
         redirect_shortcuts(desktop.path, requested, shortcut, startup);
-        check_win32(MsiEndTransaction(MSITRANSACTIONSTATE_COMMIT));
+        transaction.commit();
         return needs_reboot(removed) ? removed : result;
     } catch (...) {
-        MsiEndTransaction(MSITRANSACTIONSTATE_ROLLBACK);
-        if (removed_old && (product_info(code, desktop.hive, INSTALLPROPERTY_PRODUCTSTATE) == L"1" ||
-                           !fs::is_regular_file(product_info(code, desktop.hive, INSTALLPROPERTY_LOCALPACKAGE)))) {
-            // MSI can restore the files while dropping the cached package needed for repair and uninstall.
-            const bool shared = desktop.hive == HKEY_LOCAL_MACHINE;
-            MsiSetInternalUI(static_cast<INSTALLUILEVEL>(INSTALLUILEVEL_NONE | (shared ? INSTALLUILEVEL_UACONLY : 0)), nullptr);
-            auto original = L"REBOOT=ReallySuppress INSTALLFOLDER=\"" + desktop.path.wstring() + L"\"";
-            if (shared) original += L" ALLUSERS=1";
-            check_win32(MsiInstallProductW(recovery.c_str(), (original + L" REINSTALLMODE=v REMOVE=ALL").c_str()));
-            check_win32(MsiInstallProductW(recovery.c_str(), original.c_str()));
-        }
-        if (redirecting) redirect_shortcuts(requested, desktop.path, shortcut, startup);
+        transaction.rollback();
+        auto shell_error = S_OK;
+        try {
+            if (redirecting) redirect_shortcuts(requested, desktop.path, shortcut, startup);
+        } catch (...) { shell_error = to_hresult(); }
+        if (removed_old) restore_product(desktop, code, recovery);
+        check_hresult(shell_error);
         throw;
     }
 }
