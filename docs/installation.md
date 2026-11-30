@@ -15,11 +15,12 @@ for administrator approval when the widget needs it. Windows shows an unknown
 publisher because setup has no Authenticode signature. The in-app updater
 verifies the project's release signature before running setup.
 
-Setup reuses the folder of an existing installation, including an all-users
-installation in Program Files. To move it, uninstall crosshair-rs, leave
-**Delete my crosshairs and settings** unchecked, then run setup and choose
-the new folder. Moving from an all-users install to a personal install removes
-the shared app for other accounts. Each account keeps its own library.
+When you run setup again, **Choose Install Location** shows the current folder.
+Keep it to update in place, or choose a new or empty folder to move the app
+for your Windows account. Setup asks for confirmation before moving an
+all-users installation because other accounts will lose access to the app.
+Each account keeps its saved crosshairs and settings. In-app updates always
+use the current folder.
 
 To upgrade from the older WindowsApps installation, save your edits, choose
 **Quit** from the tray and run the new desktop setup once. Setup copies the

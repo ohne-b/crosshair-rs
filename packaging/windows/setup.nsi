@@ -42,6 +42,8 @@ Var DeleteControl
 !else
 Var Mode
 Var PreviousLocation
+Var PreviousScope
+Var MoveFrom
 Var DesktopShortcut
 Var StartAtLogin
 Var OriginalDesktop
@@ -63,9 +65,8 @@ OutFile "${SETUP_OUT}"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Choose which components to install."
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW ComponentsShow
 !insertmacro MUI_PAGE_COMPONENTS
-!define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPre
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !define MUI_DIRECTORYPAGE_TEXT_TOP "To install in a different folder, click Browse."
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -180,10 +181,13 @@ Function .onInit
         Quit
     ${EndIf}
     ReadRegStr $PreviousLocation HKLM "${ARP_KEY}" "InstallLocation"
+    StrCpy $PreviousScope "shared"
     ${If} $PreviousLocation == ""
+        StrCpy $PreviousScope "user"
         ReadRegStr $PreviousLocation HKCU "${ARP_KEY}" "InstallLocation"
     ${EndIf}
     ${If} $PreviousLocation != ""
+        GetFullPathName $PreviousLocation "$PreviousLocation\."
         StrCpy $INSTDIR $PreviousLocation
     ${EndIf}
     StrCpy $Mode "install"
@@ -255,15 +259,19 @@ invalid:
     Quit
 FunctionEnd
 
-Function DirectoryPre
-    StrCmp $PreviousLocation "" +2
-    Abort
-FunctionEnd
-
-Function ComponentsShow
-    ${If} $PreviousLocation != ""
-        GetDlgItem $0 $HWNDPARENT 1
-        SendMessage $0 ${WM_SETTEXT} 0 "STR:$(^InstallBtn)"
+Function DirectoryLeave
+    ${If} $PreviousLocation == ""
+    ${OrIf} $Mode != "install"
+        Return
+    ${EndIf}
+    GetFullPathName $0 "$INSTDIR\."
+    ${If} $0 != $PreviousLocation
+        ${If} $PreviousScope == "shared"
+            MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Move ${PRODUCT_NAME} to this folder for your account? Other Windows users will lose access to the shared installation. Saved crosshairs and settings will be kept." IDYES +2
+            Abort
+        ${EndIf}
+        StrCpy $Mode "move-$PreviousScope"
+        StrCpy $MoveFrom ' "$PreviousLocation"'
     ${EndIf}
 FunctionEnd
 
@@ -289,7 +297,7 @@ Section "${PRODUCT_NAME} (required)" SecApp
     ${If} $Mode == "export-gamebar"
         StrCpy $1 "$EXEDIR\gamebar.exe"
     ${EndIf}
-    !insertmacro RunHelper '--$Mode "$PLUGINSDIR\desktop.msi" ${MSI_HASH} "$1" $DesktopShortcut $StartAtLogin ${GAMEBAR_HASH} $GameBar'
+    !insertmacro RunHelper '--$Mode "$PLUGINSDIR\desktop.msi" ${MSI_HASH} "$1" $DesktopShortcut $StartAtLogin ${GAMEBAR_HASH} $GameBar$MoveFrom'
     SetErrorLevel $0
 SectionEnd
 

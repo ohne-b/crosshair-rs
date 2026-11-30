@@ -977,8 +977,12 @@ reviewed trust transition.
 Desktop setup installs the editor and engine for the current user. The default
 directory is `%LOCALAPPDATA%\Programs\crosshair-rs`. Setup first checks the
 64-bit machine uninstall registration for an existing shared installation,
-then checks the current user's registration. Repairs and upgrades reuse the
-registered scope and directory. Windows Installer owns the files, Start menu
+then checks the current user's registration. Manual setup preselects the
+registered folder. Choosing a different folder moves the app into a per-user
+installation. Moving a shared installation requires confirmation. Windows
+Installer removes the old product and installs the new one in one transaction.
+In-app updates and silent reinstalls reuse the registered scope and directory.
+Windows Installer owns the files, Start menu
 shortcut and protocol registrations in that scope. Both install scopes use the
 same per-user data directory. In-app updates require the running editor/engine installation
 to match that registration and the engine's compiled version. Preview and
