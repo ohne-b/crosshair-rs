@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.6.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.6.0) 2026-12-02
+
+- feat: New desktop installs default to `%LOCALAPPDATA%\Programs\crosshair-rs` for the current Windows account. Choose the Game Bar widget, desktop shortcut and launch at sign-in during setup. ([#65](https://github.com/ohne-b/crosshair-rs/pull/65))
+- feat: Run setup again to move the desktop app to another folder. In-app updates keep the current folder, including for existing installs in Program Files. An interrupted folder move can require a manual repair. ([#65](https://github.com/ohne-b/crosshair-rs/pull/65))
+- docs: If a Game Bar update stops after the desktop app updates, rerun setup with the widget selected to finish. ([#65](https://github.com/ohne-b/crosshair-rs/pull/65))
+- fix: Setup respects Windows startup restrictions when you reinstall. ([#65](https://github.com/ohne-b/crosshair-rs/pull/65))
+- feat: Open the uninstall wizard from **Settings > General > Installation**. ([#60](https://github.com/ohne-b/crosshair-rs/pull/60))
+- fix: The **Free Download** button in Discord Rich Presence opens the project website. ([#61](https://github.com/ohne-b/crosshair-rs/pull/61))
+- feat: The Discord downloads post shows the stable version and any newer prerelease, with separate installer buttons. ([#63](https://github.com/ohne-b/crosshair-rs/pull/63), [#64](https://github.com/ohne-b/crosshair-rs/pull/64))
+- docs: Refresh the README and website screenshots and add the Open Source Alternatives badge. ([#59](https://github.com/ohne-b/crosshair-rs/pull/59), [#67](https://github.com/ohne-b/crosshair-rs/pull/67))
+
 ## [v0.6.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.6.0-rc.1) 2026-11-30
 
 - feat: New desktop installs default to `%LOCALAPPDATA%\Programs\crosshair-rs` for the current Windows account. Choose the Game Bar widget, desktop shortcut and launch at sign-in during setup. ([#65](https://github.com/ohne-b/crosshair-rs/pull/65))
