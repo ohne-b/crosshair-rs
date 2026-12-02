@@ -6,7 +6,23 @@ import ExternalArrow from './ExternalArrow.astro';
 <footer class="site-footer">
   <div class="wrap">
     <div class="footer-row">
-      <span class="footer-name">crosshair-rs</span>
+      <div class="footer-brand">
+        <span class="footer-name">crosshair-rs</span>
+        <a
+          class="osa-badge"
+          href="https://www.opensourcealternatives.to"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <img
+            src="https://www.opensourcealternatives.to/badge-osa.svg"
+            alt="As seen on Open Source Alternatives"
+            width="270"
+            height="20"
+            referrerpolicy="no-referrer"
+          />
+        </a>
+      </div>
       <div class="footer-links">
         <a href={site.issues} target="_blank" rel="noopener noreferrer">
           Report a bug <ExternalArrow />
@@ -59,6 +75,22 @@ import ExternalArrow from './ExternalArrow.astro';
   }
   .footer-name {
     line-height: 44px;
+  }
+  .footer-brand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 16px;
+    min-width: 0;
+  }
+  .osa-badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .osa-badge img {
+    height: auto;
   }
   .footer-links {
     display: flex;
@@ -120,6 +152,7 @@ import ExternalArrow from './ExternalArrow.astro';
     }
     .footer-row {
       position: relative;
+      flex-wrap: wrap;
       gap: 12px;
       padding-top: 12px;
     }
