@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
@@ -60,12 +60,16 @@ impl AppFilter {
 
     pub(crate) fn validate(&self) -> Result<(), ValidationError> {
         check_count(self.apps.len())?;
-        let mut seen = BTreeSet::new();
         for app in &self.apps {
             validate_executable(app)?;
-            if !seen.insert(folded(app).collect::<String>()) {
-                return Err(ValidationError::new("app_filter.apps", "duplicate app"));
-            }
+        }
+        let mut names: Vec<_> = self.apps.iter().collect();
+        names.sort_unstable_by(|a, b| compare_executables(a, b));
+        if names
+            .windows(2)
+            .any(|pair| compare_executables(pair[0], pair[1]).is_eq())
+        {
+            return Err(ValidationError::new("app_filter.apps", "duplicate app"));
         }
         Ok(())
     }
@@ -78,18 +82,34 @@ fn check_count(count: usize) -> Result<(), ValidationError> {
     Ok(())
 }
 
-// Keep one character per filename character. For example, Straße.exe and Strasse.exe
-// can be two different Windows executables.
-fn folded(name: &str) -> impl Iterator<Item = char> + '_ {
-    name.chars().map(|ch| {
-        let mut upper = ch.to_uppercase();
-        let first = upper.next().unwrap();
-        if upper.next().is_none() { first } else { ch }
-    })
+pub fn compare_executables(left: &str, right: &str) -> Ordering {
+    #[cfg(windows)]
+    if !left.is_ascii() || !right.is_ascii() {
+        return compare_unicode_names(left, right);
+    }
+    // Portable readers preserve non-ASCII bytes so validation accepts distinct Windows names.
+    left.bytes()
+        .map(|b| b.to_ascii_uppercase())
+        .cmp(right.bytes().map(|b| b.to_ascii_uppercase()))
 }
 
-pub fn compare_executables(left: &str, right: &str) -> Ordering {
-    folded(left).cmp(folded(right))
+#[cfg(windows)]
+fn compare_unicode_names(left: &str, right: &str) -> Ordering {
+    use windows::Win32::Globalization::{
+        CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN, CompareStringOrdinal,
+    };
+
+    let left: Vec<_> = left.encode_utf16().collect();
+    let right: Vec<_> = right.encode_utf16().collect();
+    // Both slices stay alive for the call and supply their own UTF-16 lengths.
+    #[expect(unsafe_code)]
+    let order = unsafe { CompareStringOrdinal(&left, &right, true) };
+    match order {
+        CSTR_LESS_THAN => Ordering::Less,
+        CSTR_EQUAL => Ordering::Equal,
+        CSTR_GREATER_THAN => Ordering::Greater,
+        _ => left.cmp(&right),
+    }
 }
 
 pub fn validate_executable(name: &str) -> Result<(), ValidationError> {
@@ -147,19 +167,15 @@ mod tests {
                 ..Default::default()
             };
             if listed {
-                assert!(rule.add("Übung.exe").unwrap());
-                assert!(!rule.add("übung.EXE").unwrap());
+                assert!(rule.add("Game.exe").unwrap());
+                assert!(!rule.add("GAME.EXE").unwrap());
             }
             assert_eq!(rule.constant_visibility(), constant);
             assert_eq!(
-                [Some("ÜBUNG.EXE"), Some("übung2.exe"), None].map(|exe| rule.allows(exe)),
+                [Some("GAME.EXE"), Some("game2.exe"), None].map(|exe| rule.allows(exe)),
                 expected
             );
         }
-        assert_ne!(
-            compare_executables("Straße.exe", "Strasse.exe"),
-            Ordering::Equal
-        );
     }
 
     #[test]
@@ -194,5 +210,27 @@ mod tests {
         assert!(state.settings.app_filter.add("extra.exe").is_err());
         state.settings.app_filter.apps.push("extra.exe".into());
         assert!(validate_state(&state).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ordinal_names_match_the_same_way_when_added_or_imported() {
+        for (first, second, equal) in [
+            ("ᾀ.exe", "ᾈ.exe", true),
+            ("µ.exe", "Μ.exe", false),
+            ("Straße.exe", "Strasse.exe", false),
+        ] {
+            let mut rule = AppFilter {
+                mode: Only,
+                ..Default::default()
+            };
+            rule.add(first).unwrap();
+            assert_eq!(rule.allows(Some(second)), equal);
+            assert_eq!(rule.add(second).unwrap(), !equal);
+            rule.apps = vec![first.into(), second.into()];
+            assert_eq!(rule.validate().is_err(), equal);
+        }
+        assert!(compare_executables("a.exe", "[.exe").is_lt());
+        assert!(compare_executables("", "Ü.exe").is_lt());
     }
 }
