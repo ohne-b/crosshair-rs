@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.7.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.1) 2026-12-03
+
+- feat: Choose which apps show the crosshair in **Settings > Display**. Pick a running app or browse for its executable. **Everywhere** turns filtering off and keeps your list. ([#69](https://github.com/ohne-b/crosshair-rs/pull/69))
+
 ## [v0.6.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.6.0) 2026-12-02
 
 - feat: New desktop installs default to `%LOCALAPPDATA%\Programs\crosshair-rs` for the current Windows account. Choose the Game Bar widget, desktop shortcut and launch at sign-in during setup. ([#65](https://github.com/ohne-b/crosshair-rs/pull/65))
