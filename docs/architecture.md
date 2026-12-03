@@ -33,7 +33,7 @@ import/export, updates, recovery, accessibility and packaging. The milestones
 sequence this work; they do not make required features optional.
 
 Exclude animation stages/timelines, autoplay, game detection, automatic
-profile switching, foreground-process monitoring, cursor replacement, randomizer,
+profile switching, cursor replacement, randomizer,
 community feeds, workshop, shop, accounts, cloud sync, telemetry and streaming
 servers. These are exclusions, not empty navigation
 entries or a future-feature backlog.
@@ -429,7 +429,7 @@ Use one quiet surface, headings and separators rather than card stacks.
 
 | Group | Controls |
 | --- | --- |
-| Display | Desktop/Game Bar output, monitor, scale, X/Y, center crosshair (zero X/Y), named saved positions; help behind i. |
+| Display | Desktop/Game Bar output, foreground app filter, monitor, scale, X/Y, center crosshair (zero X/Y), named saved positions; help behind i. |
 | Game Bar | Installed/connected/pinned state, Open Game Bar, setup help and repin recovery. Only show relevant controls in that mode. |
 | Startup | Launch at sign-in; Show crosshair on launch. Startup runs only the engine. |
 | Interface | Windows text scaling/reduced motion respected; reset editor layout. Fixed dark design, no exposed rendering backend toggle. |
@@ -743,7 +743,7 @@ held button is known before selecting one; also include Browse and live drafts.
 A static library with unused default action keys leaves mouse input dormant.
 Discard motion immediately. Wheel is a pulse, never held state. No
 `RIDEV_NOLEGACY`, gameplay `RegisterHotKey`, suppression, injection, foreground
-filtering or `GetAsyncKeyState` polling.
+filtering of input or `GetAsyncKeyState` polling.
 
 The engine owns SDL gamepad handles on its message-loop thread. Open the
 gamepad subsystem for controller capture or an assigned controller shortcut in
@@ -773,7 +773,13 @@ keyboards. Track pressed state by device so one device cannot release another.
   Only Global toggle or Aim Toggle crosshair can turn the master on; Fire, Reload,
   selection and animation cannot. Animation opacity never changes the switch.
 - Hold to hide masks the output regardless of the Aim visibility action.
-  Releasing it restores the current output according to master and Aim state.
+  Releasing it restores the current output according to master, Aim and app filter state.
+- The engine subscribes to `EVENT_SYSTEM_FOREGROUND` only while a committed or
+  pending app filter needs a match. Everywhere and empty lists have constant
+  results. Focus and settings changes update the cached visibility decision used
+  by Desktop and Game Bar. An unidentified foreground hides either filtered
+  output when its list is nonempty. The engine keeps the current executable name
+  in memory and exposes only the visibility reason or hook failure to the editor.
 - Aim action and Aim animation share one resolved event. Other roles, saved
   shortcuts, movement keys and Global toggle cannot also win that input. Required-modifier
   release ends a hold; another device holding the trigger prevents early release.
@@ -808,9 +814,10 @@ peer identity. Names include user/session but are not the security boundary.
 The first listener reserves its name. Desktop peers verify their executable names,
 shared install directory, user and logon session. Source builds, installed releases
 and installed previews have separate instance names.
-Handshake verifies build/protocol before accepting commands. Control protocol v12
-includes an on-demand startup-state read, both input assignments in atomic
-SetBindings commands, source-specific capture tokens and independently ordered engine status.
+Handshake verifies build/protocol before accepting commands. Control protocol v13
+includes app-filter settings and status, an on-demand startup-state read, both input
+assignments in atomic SetBindings commands, source-specific capture tokens and
+independently ordered engine status.
 Connection epochs are checked when queued events reach the editor, so a retired connection cannot change
 the current UI. Both executables must be rebuilt together.
 
