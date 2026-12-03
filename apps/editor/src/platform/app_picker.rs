@@ -18,14 +18,14 @@ use windows::{
             CoUninitialize,
         },
         UI::{
-            Shell::ExtractIconExW,
+            Shell::SHDefExtractIconW,
             WindowsAndMessaging::{DestroyIcon, HICON},
         },
     },
     core::HSTRING,
 };
 
-pub fn options(apps: Vec<VisibleApp>) -> ModelRc<AppPickerRow> {
+pub fn options(apps: Vec<VisibleApp>, icon_size: i32) -> ModelRc<AppPickerRow> {
     let rows = Rc::new(VecModel::default());
     rows.push(AppPickerRow {
         name: "Browse for executable…".into(),
@@ -50,7 +50,7 @@ pub fn options(apps: Vec<VisibleApp>) -> ModelRc<AppPickerRow> {
         .spawn(move || {
             with_icon_factory(|factory| {
                 for (path, reply) in requests {
-                    let _ = reply.send(executable_icon(factory, &path));
+                    let _ = reply.send(executable_icon(factory, &path, icon_size));
                 }
             });
         });
@@ -102,17 +102,19 @@ pub(crate) fn with_icon_factory(read: impl FnOnce(&IWICImagingFactory)) {
 pub(crate) fn executable_icon(
     factory: &IWICImagingFactory,
     path: &Path,
+    size: i32,
 ) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     unsafe {
         let mut icon = HICON::default();
-        ExtractIconExW(
+        let result = SHDefExtractIconW(
             &HSTRING::from(path.as_os_str()),
             0,
-            None,
+            0,
             Some(&mut icon),
-            1,
+            None,
+            size.clamp(1, 256) as u32,
         );
-        if icon.is_invalid() {
+        if result.is_err() || icon.is_invalid() {
             return None;
         }
         let bitmap = factory.CreateBitmapFromHICON(icon);

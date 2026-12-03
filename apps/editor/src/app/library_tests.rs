@@ -167,24 +167,23 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
         name: path.file_name().unwrap().to_str().unwrap().into(),
         ..Default::default()
     }));
-    crate::platform::app_picker::with_icon_factory(|factory| {
-        for (row, path) in options[1..].iter_mut().zip(&paths) {
-            if let Some(pixels) = crate::platform::app_picker::executable_icon(factory, path) {
-                row.icon = slint::Image::from_rgba8_premultiplied(pixels);
-            }
-        }
-    });
-    assert!(
-        options[1].icon.size().width > 0,
-        "Explorer has a native icon"
-    );
     let opens = Rc::new(Cell::new(0));
     let observed = opens.clone();
     let picker_model = Rc::new(RefCell::new(Weak::new()));
     let last_opened = picker_model.clone();
-    store.on_app_picker_options(move || {
+    store.on_app_picker_options(move |icon_size| {
         observed.set(observed.get() + 1);
-        let rows = Rc::new(slint::VecModel::from(options.clone()));
+        let mut options = options.clone();
+        crate::platform::app_picker::with_icon_factory(|factory| {
+            for (row, path) in options[1..].iter_mut().zip(&paths) {
+                if let Some(pixels) =
+                    crate::platform::app_picker::executable_icon(factory, path, icon_size)
+                {
+                    row.icon = slint::Image::from_rgba8_premultiplied(pixels);
+                }
+            }
+        });
+        let rows = Rc::new(slint::VecModel::from(options));
         *last_opened.borrow_mut() = Rc::downgrade(&rows);
         rows.into()
     });
@@ -200,6 +199,11 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     click(&ui, 805.0, 422.0); // Add app.
     slint::platform::update_timers_and_animations();
     assert_eq!(opens.get(), 1);
+    let explorer_icon_size = || {
+        let rows = picker_model.borrow().upgrade().unwrap();
+        rows.row_data(1).unwrap().icon.size().to_array()
+    };
+    assert_eq!(explorer_icon_size(), [18, 18]);
     snapshot(&window, "app-filter-picker.png")?;
     key(&ui, Key::Escape);
     slint::platform::update_timers_and_animations();
@@ -210,10 +214,15 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
         "dismissal releases the icon model"
     );
     assert!(actions.borrow().is_empty());
+    ui.window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.25 });
     key(&ui, Key::Return); // Reopen the picker from its button.
     assert_eq!(opens.get(), 2);
+    assert_eq!(explorer_icon_size(), [23, 23]);
     key(&ui, Key::DownArrow);
     key(&ui, Key::Return);
+    ui.window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
     assert_eq!(
         actions.borrow_mut().pop(),
         Some(("app-filter-add".into(), "explorer.exe".into()))

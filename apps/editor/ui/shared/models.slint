@@ -126,7 +126,7 @@ export global Store {
     in-out property <int> app-filter-mode;
     in-out property <[string]> selected-apps;
     in-out property <bool> app-filter-unavailable;
-    callback app-picker-options() -> [AppPickerRow];
+    callback app-picker-options(int) -> [AppPickerRow];
     in-out property <float> output-scale: 1;
     in-out property <float> output-x: 0;
     in-out property <float> output-y: 0;
