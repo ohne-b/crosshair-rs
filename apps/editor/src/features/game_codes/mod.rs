@@ -1,5 +1,8 @@
 mod cs2;
+mod export;
 mod valorant;
+
+pub use export::{cs2_code, valorant_code};
 
 use anyhow::{Result, bail, ensure};
 use crosshair_core::{Color, Content, Crosshair, Dot, DotShape, Id, Layer, Preset};
@@ -97,6 +100,59 @@ mod tests {
                 panic!("expected arms")
             };
             assert_eq!(c.gap, 3.0);
+        }
+    }
+
+    #[test]
+    fn game_exports_reproduce_the_static_draft() -> Result<()> {
+        let mut renderer = crosshair_renderer::Renderer::new()?;
+        let mut custom = Preset::new("Custom");
+        let Content::Crosshair(c) = &mut custom.layers[0].content else {
+            unreachable!()
+        };
+        c.length = 7.0;
+        c.color = Color::rgba(23, 45, 67, 173);
+        for p in [
+            custom,
+            preset("CSvbPubOq37zTGqtsPTP5QTrp5CB4xFXiKRLfzJsm49ZRe")?,
+            preset("0;P;c;5;o;1;d;1;z;3;f;0;0b;0;1b;0")?,
+        ] {
+            let render = |renderer: &mut crosshair_renderer::Renderer, p: &Preset| {
+                renderer.render(p, 1.0, &|_| bail!("unexpected asset"))
+            };
+            let before = render(&mut renderer, &p)?;
+            for code in [cs2_code(&p, 1440)?, valorant_code(&p)?] {
+                let after = render(&mut renderer, &preset(&code)?)?;
+                assert_eq!(
+                    (after.origin, after.width, after.height),
+                    (before.origin, before.width, before.height)
+                );
+                assert_eq!(after.pixels, before.pixels, "{code}");
+            }
+        }
+        let p = preset("0;P;0l;12;0g;1;0v;5;0o;3;0f;0;1l;8;1o;24;1f;0")?;
+        let c = crosshair_sharecodes::valorant::decode(&valorant_code(&p)?)?;
+        assert_eq!(
+            (c.inner.horizontal, c.inner.vertical, c.outer.offset),
+            (12, 5, 24)
+        );
+        assert!(cs2_code(&p, 1080).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn unsupported_drafts_explain_what_to_change() {
+        let mut p = Preset::new("Test");
+        p.layers[0].content = Content::Triangle(Default::default());
+        for result in [cs2_code(&p, 1080), valorant_code(&p)] {
+            assert!(result.unwrap_err().to_string().contains("triangle layer"));
+        }
+        p.layers[0].content = Content::Crosshair(Crosshair {
+            length: 10.5,
+            ..Default::default()
+        });
+        for result in [cs2_code(&p, 1080), valorant_code(&p)] {
+            assert!(result.is_err());
         }
     }
 }

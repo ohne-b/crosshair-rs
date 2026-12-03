@@ -529,6 +529,8 @@ fn share_menu_dispatches_each_draft_export_at_both_text_sizes() -> Result<()> {
             ("export-png", ""),
             ("export-svg", ""),
             ("export-draft", "draft"),
+            ("copy-cs2-code", ""),
+            ("copy-valorant-code", ""),
         ]
         .into_iter()
         .enumerate()

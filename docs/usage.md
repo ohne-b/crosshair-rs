@@ -41,6 +41,9 @@ outline and blur. Choose **Share → Editable preset (.json)** to export the cur
 draft, including unsaved layer and animation edits. Use **File → Import** to add
 it to your library as an editable preset. **Share** also exports transparent PNG
 and SVG images.
+Choose **Share → Copy CS2 code** or **Copy VALORANT code** to paste the current
+design into that game's crosshair settings. Game codes share the static crosshair.
+If a layer or setting cannot be represented, the editor explains what to change.
 SVG keeps shapes and text as vectors, embeds images at output resolution and
 outlines as pixels. Blur and image sampling can differ slightly. SVG files are limited
 to 16 MiB; use PNG for larger image-heavy designs.

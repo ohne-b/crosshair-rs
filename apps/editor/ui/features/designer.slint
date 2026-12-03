@@ -196,7 +196,8 @@ export component Designer inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 if !Store.document-active: ActionButton { text: "Use"; primary: true; clicked => { Store.action("use-document", ""); } }
                 ActionButton { text: "Save"; primary: Store.dirty; enabled: Store.interactive; clicked => { Store.action("save", ""); } }
-                ActionButton { text: "Share"; icon: @image-url("../../../../assets/icons/file-export.svg"); quiet: true; clicked => { share-menu.show(); }
+                ActionButton { text: Store.game-code-copied ? "Copied" : "Share"; icon: @image-url("../../../../assets/icons/file-export.svg"); quiet: true; clicked => { Store.game-code-copied = false; share-menu.show(); }
+                    Timer { running: Store.game-code-copied; interval: 1500ms; triggered => { Store.game-code-copied = false; } }
                     share-menu := PopupWindow { x: min(0px, root.width + root.absolute-position.x - self.width - parent.absolute-position.x - 8px); y: parent.height + 4px; width: max(168px, share-items.preferred-width); height: share-items.preferred-height; close-policy: close-on-click-outside; forward-focus: share-keys;
                         share-keys := FocusScope { key-pressed(event) => { if event.text == Key.Escape { share-menu.close(); return accept; } return reject; }
                         Rectangle { background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
@@ -204,6 +205,8 @@ export component Designer inherits Rectangle {
                                 ActionButton { text: "Export PNG"; align-left: true; quiet: true; clicked => { share-menu.close(); Store.action("export-png", ""); } }
                                 ActionButton { text: "Export SVG"; align-left: true; quiet: true; clicked => { share-menu.close(); Store.action("export-svg", ""); } }
                                 ActionButton { text: "Editable preset (.json)"; align-left: true; quiet: true; clicked => { share-menu.close(); Store.action("export-draft", Store.document-id); } }
+                                ActionButton { text: "Copy CS2 code"; align-left: true; quiet: true; clicked => { share-menu.close(); Store.action("copy-cs2-code", ""); } }
+                                ActionButton { text: "Copy VALORANT code"; align-left: true; quiet: true; clicked => { share-menu.close(); Store.action("copy-valorant-code", ""); } }
                             }
                         }
                         }

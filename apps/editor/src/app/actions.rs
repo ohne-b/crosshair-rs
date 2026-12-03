@@ -350,6 +350,30 @@ impl App {
             "export-png" => self.export_draft(DraftFormat::Png)?,
             "export-svg" => self.export_draft(DraftFormat::Svg)?,
             "export-draft" => self.export_draft(DraftFormat::Preset)?,
+            "copy-cs2-code" | "copy-valorant-code" => {
+                let draft = self
+                    .document
+                    .draft
+                    .as_ref()
+                    .context("Open a crosshair first")?;
+                let code = if action == "copy-cs2-code" {
+                    let monitors = &self.status.monitors;
+                    let monitor = monitors
+                        .iter()
+                        .find(|m| Some(&m.id) == self.state.settings.monitor.as_ref())
+                        .or_else(|| monitors.iter().find(|m| m.primary));
+                    let height = monitor
+                        .and_then(|m| u16::try_from(m.bounds[3].checked_sub(m.bounds[1])?).ok())
+                        .filter(|&h| h >= 240)
+                        .unwrap_or(1080);
+                    crate::features::game_codes::cs2_code(draft, height)?
+                } else {
+                    crate::features::game_codes::valorant_code(draft)?
+                };
+                dialogs::copy(self.hwnd()?, &code)?;
+                store.set_game_code_copied(true);
+                store.set_error(SharedString::default());
+            }
             "export-all" => self.export(ExportKind::All)?,
             "paste-game-code" => {
                 let code = dialogs::paste_limited(self.hwnd()?, 2 * (4096 + 1))?;

@@ -13,6 +13,7 @@ export struct CanvasHandle { sx: float, sy: float, rotate: bool, cursor: MouseCu
 export enum StartupRead { unavailable, checking, ready }
 
 export global Store {
+    in-out property <bool> game-code-copied;
     in-out property <bool> keyboard-navigation: false;
     in-out property <float> work-width: 1280;
     in-out property <float> work-height: 800;
