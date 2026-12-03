@@ -340,6 +340,8 @@ fn all_data_round_trip_remaps_every_reference_and_backup_is_self_contained() -> 
     let mut target = Store::open(target_dir.path())?;
     let mut renderer = Renderer::new()?;
     let mut state = AppState::default();
+    state.settings.app_filter.mode = crosshair_core::AppFilterMode::Only;
+    state.settings.app_filter.add("Game.exe")?;
     let image = add_image(&mut source, &mut state, &mut renderer, "red")?;
     state.presets[0].layers[0].content = Content::Image(Image::new(image, 8.0, 6.0));
     let old_preset = state.presets[0].id;
@@ -361,6 +363,7 @@ fn all_data_round_trip_remaps_every_reference_and_backup_is_self_contained() -> 
     source.export(&state, ExportKind::All, &path, &mut renderer)?;
     let current = AppState::default();
     let restored = import_file(&mut target, &current, &mut renderer, &path, true)?;
+    assert_eq!(restored.settings.app_filter, state.settings.app_filter);
     assert_eq!(restored.presets.len(), state.presets.len());
     assert_ne!(restored.presets[0].id, old_preset);
     assert_ne!(restored.profiles[0].id, old_profile);
@@ -396,7 +399,8 @@ fn preset_and_profile_exports_include_only_their_dependencies() -> Result<()> {
     let exports = tempfile::tempdir()?;
     let mut store = Store::open(directory.path())?;
     let mut renderer = Renderer::new()?;
-    let state = AppState::default();
+    let mut state = AppState::default();
+    state.settings.app_filter.add("PrivateApp.exe")?;
     let preset = exports.path().join("preset.json");
     store.export(
         &state,
@@ -420,6 +424,10 @@ fn preset_and_profile_exports_include_only_their_dependencies() -> Result<()> {
         &mut renderer,
     )?;
     let merged = import_file(&mut store, &state, &mut renderer, &profile, false)?;
+    for path in [&preset, &profile] {
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+        assert!(value["state"]["settings"].get("app_filter").is_none());
+    }
     assert_eq!(merged.presets.len(), state.presets.len() + 1);
     assert_eq!(merged.profiles.len(), state.profiles.len() + 1);
     let png = exports.path().join("crosshair.png");
