@@ -379,6 +379,19 @@ pub fn run() -> Result<()> {
         .on_commit_focused_input(slint::platform::update_timers_and_animations);
     ui.global::<Store>()
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
+    ui.global::<Store>().on_app_picker_options(|| {
+        let mut options = vec![SharedString::from("Browse for executable…")];
+        dispatch(|app| {
+            options.extend(
+                crosshair_platform::foreground::visible_apps()
+                    .into_iter()
+                    .filter(|name| !app.state.settings.app_filter.contains(name))
+                    .map(SharedString::from),
+            );
+            Ok(())
+        });
+        options.as_slice().into()
+    });
     ui.global::<Store>()
         .on_format_number(|value| crate::features::designer::format_number(value).into());
     ui.global::<Store>()

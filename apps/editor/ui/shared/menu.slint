@@ -4,6 +4,13 @@ import { ActionButton } from "controls.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export component MenuPanel inherits Rectangle {
+    in property <[string]> options: Store.modal-options;
+    pure callback action-at(int) -> string;
+    action-at(index) => { return Store.modal-actions[index]; }
+    callback dismissed;
+    dismissed => { Store.action("modal-cancel", ""); }
+    callback chosen(int);
+    chosen(index) => { Store.action("modal-option", index); }
     property <int> highlighted: 0;
     property <length> item-height: max(32px, 12px * Theme.text-scale + 16px);
     changed highlighted => {
@@ -18,19 +25,19 @@ export component MenuPanel inherits Rectangle {
     keys := FocusScope {
         focus-on-click: false;
         key-pressed(event) => {
-            if event.text == Key.Escape { Store.action("modal-cancel", ""); return accept; }
-            if event.text == Key.Return || event.text == Key.Space { Store.action("modal-option", root.highlighted); return accept; }
-            if event.text == Key.UpArrow || event.text == Key.DownArrow { root.highlighted = clamp(root.highlighted + (event.text == Key.DownArrow ? 1 : -1), 0, Store.modal-options.length - 1); keys.focus(); return accept; }
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            if event.text == Key.Return || event.text == Key.Space { root.chosen(root.highlighted); return accept; }
+            if event.text == Key.UpArrow || event.text == Key.DownArrow { root.highlighted = clamp(root.highlighted + (event.text == Key.DownArrow ? 1 : -1), 0, root.options.length - 1); keys.focus(); return accept; }
             if event.text == Key.Home { root.highlighted = 0; keys.focus(); return accept; }
-            if event.text == Key.End { root.highlighted = Store.modal-options.length - 1; keys.focus(); return accept; }
+            if event.text == Key.End { root.highlighted = root.options.length - 1; keys.focus(); return accept; }
             return reject;
         }
         items := ScrollView {
             x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
             horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout { spacing: 0px; alignment: start;
-                for option[index] in Store.modal-options: ActionButton {
-                    property <string> action: Store.modal-actions[index];
+                for option[index] in root.options: ActionButton {
+                    property <string> action: root.action-at(index);
                     enabled: true; text: option; align-left: true; quiet: true;
                     height: root.item-height; horizontal-stretch: 1;
                     selected: index == root.highlighted;
@@ -56,7 +63,7 @@ export component MenuPanel inherits Rectangle {
                         : option == "Bring to front" ? @image-url("../../../../assets/icons/arrow-bar-to-up.svg")
                         : option == "Send to back" ? @image-url("../../../../assets/icons/arrow-bar-to-down.svg")
                         : @image-url("../../../../assets/icons/pencil.svg");
-                    clicked => { Store.action("modal-option", index); }
+                    clicked => { root.chosen(index); }
                 }
             }
         }
