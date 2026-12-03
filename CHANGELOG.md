@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.0-rc.2](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.2) 2026-12-03
+
+- feat: Open **Manage apps** in Display settings to change where the crosshair appears. Longer app lists now scroll inside the dialog. ([#71](https://github.com/ohne-b/crosshair-rs/pull/71))
+- feat: **Add app** shows running apps with their Windows icons when available. ([#71](https://github.com/ohne-b/crosshair-rs/pull/71))
+- fix: Buttons show an outline for keyboard focus or selection in Windows high-contrast mode. ([#71](https://github.com/ohne-b/crosshair-rs/pull/71))
+
 ## [v0.7.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.1) 2026-12-03
 
 - feat: Choose which apps show the crosshair in **Settings > Display**. Pick a running app or browse for its executable. **Everywhere** turns filtering off and keeps your list. ([#69](https://github.com/ohne-b/crosshair-rs/pull/69))
