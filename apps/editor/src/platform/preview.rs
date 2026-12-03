@@ -14,6 +14,7 @@ use crosshair_renderer::{AssetData, CanvasBounds, CanvasFrame, CanvasView, Raste
 use super::client::Client;
 
 pub struct Request {
+    pub code_preview: Option<Preset>,
     pub document: Option<Preset>,
     pub view: CanvasView,
     pub presets: Vec<Preset>,
@@ -23,6 +24,10 @@ pub struct Request {
 }
 
 pub enum Event {
+    CodePreview {
+        id: Id,
+        result: Result<Raster, String>,
+    },
     Bitmap {
         generation: u64,
         id: Id,
@@ -313,6 +318,18 @@ fn worker(
             cache.insert(id, asset.clone());
             Ok(asset)
         };
+        if let Some(preset) = &request.code_preview {
+            let result = renderer
+                .render_cancellable(preset, 1.0, &source, cancelled)
+                .and_then(|raster| raster.thumbnail(96, 1.0))
+                .map_err(|error| error.to_string());
+            if !cancelled() {
+                events(Event::CodePreview {
+                    id: preset.id,
+                    result,
+                });
+            }
+        }
         let mut adjusted = None;
         if let (Some(base), Some(document)) = (&request.pivot_base, &mut request.document)
             && let Some(layer) = document.layers.iter_mut().find(|layer| layer.id == base.id)

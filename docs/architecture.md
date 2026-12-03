@@ -445,7 +445,7 @@ ambiguous minimize-on-close option. Use Windows minimize to minimize.
 
 ## Ownership and folders
 
-One Cargo workspace, two product Rust binaries, three shared crates and a small
+One Cargo workspace, two product Rust binaries, shared crates and a small
 SDK host. Create directories with working code, never empty future scaffolding.
 Separate domain, platform and presentation like TDM without its web/Python stack.
 
@@ -481,6 +481,7 @@ apps/
     CrosshairWidget/            # SDK activation, pixels, lifecycle
 crates/
   core/src/                     # IDs/documents/bindings/validation/protocol
+  crosshair-codes/src/          # independent CS2 and VALORANT appearance decoders
   renderer/src/                 # geometry/text/assets/effects/raster/cache
   platform/src/                 # shared Windows identity and authenticated pipes
 assets/
@@ -581,6 +582,10 @@ slightly from the raster renderer. SVG output is capped at 16 MiB.
 All Share exports use the current draft without saving it. Imports validate the whole
 graph, create/remap IDs and merge once; all-data Replace requires explicit backup
 and confirmation. No partially applied imports or executable content.
+
+The editor reads game crosshair codes only on paste. Each decoder returns its
+own game's static appearance. The editor maps it to native layers and previews
+it on the rendering worker. Saving uses the engine's existing AddPreset command.
 
 Accept PNG/JPEG/static SVG and GIF's first frame, labeled static in the dialog.
 Normalize orientation/color handling to documented sRGB premultiplied pixels.

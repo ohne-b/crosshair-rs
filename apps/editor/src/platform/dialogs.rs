@@ -149,15 +149,20 @@ pub fn copy(owner: HWND, text: &str) -> Result<()> {
 }
 
 pub fn paste(owner: HWND) -> Result<String> {
+    paste_limited(owner, crosshair_core::MAX_CONFIG_BYTES * 2)
+}
+
+pub fn paste_limited(owner: HWND, max_bytes: usize) -> Result<String> {
     unsafe {
         OpenClipboard(Some(owner)).context("The clipboard is in use. Retry.")?;
         let _clipboard = Clipboard;
-        let memory = HGLOBAL(GetClipboardData(13)?.0);
-        let size = GlobalSize(memory);
-        ensure!(
-            size <= crosshair_core::MAX_CONFIG_BYTES * 2,
-            "Clipboard exceeds the document limit"
+        let memory = HGLOBAL(
+            GetClipboardData(13)
+                .context("The clipboard does not contain text to paste.")?
+                .0,
         );
+        let size = GlobalSize(memory);
+        ensure!(size <= max_bytes, "Clipboard text exceeds the import limit");
         let pointer = GlobalLock(memory);
         ensure!(!pointer.is_null(), "Could not read clipboard");
         let data = std::slice::from_raw_parts(pointer.cast::<u16>(), size / 2);

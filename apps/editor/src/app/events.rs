@@ -645,6 +645,20 @@ impl App {
                     self.refresh_canvas_view()?;
                 }
             }
+            Event::Preview(preview::Event::CodePreview { id, result }) => {
+                if matches!(&self.modal, Modal::ImportCode(preset) if preset.id == id) {
+                    match result {
+                        Ok(raster) => self
+                            .window()?
+                            .global::<Store>()
+                            .set_code_preview(preview::image(&raster)),
+                        Err(message) => {
+                            self.hide_modal();
+                            self.error(message);
+                        }
+                    }
+                }
+            }
             Event::Preview(preview::Event::Thumbnail {
                 id,
                 revision,

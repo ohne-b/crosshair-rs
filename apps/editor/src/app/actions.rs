@@ -351,6 +351,10 @@ impl App {
             "export-svg" => self.export_draft(DraftFormat::Svg)?,
             "export-draft" => self.export_draft(DraftFormat::Preset)?,
             "export-all" => self.export(ExportKind::All)?,
+            "paste-game-code" => {
+                let code = dialogs::paste_limited(self.hwnd()?, 2 * (4096 + 1))?;
+                self.preview_game_code(&code)?;
+            }
             "import" => {
                 let path = if value.is_empty() {
                     dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Document, "")?

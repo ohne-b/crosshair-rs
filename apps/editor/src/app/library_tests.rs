@@ -977,6 +977,46 @@ fn designer_image_popover_highlights_supported_drops_and_keeps_the_prompt() -> R
 }
 
 #[test]
+fn pasted_code_previews_before_saving_and_discards_cancelled_results() -> Result<()> {
+    let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
+    let mut app = super::gesture_tests::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    ui.global::<Store>().set_connected(true);
+    assert!(app.preview_game_code("unrelated clipboard text").is_err());
+    app.preview_game_code("0;P;0b;0;1b;0;d;1;z;3;c;5")?;
+    let Modal::ImportCode(first) = &app.modal else {
+        panic!("expected preview")
+    };
+    let first_id = first.id;
+    app.action("modal-confirm", "")?;
+    assert!(commands().is_empty());
+    app.action("modal-cancel", "")?;
+    app.preview_game_code("CSGO-Cn37R-YE7vo-pLCAL-aURmZ-z6zkG")?;
+    let Modal::ImportCode(second) = &app.modal else {
+        panic!("expected preview")
+    };
+    let second_id = second.id;
+    let raster = crosshair_renderer::Renderer::new()?
+        .render(second, 1.0, &|_| anyhow::bail!("unexpected asset"))?;
+    for id in [first_id, second_id] {
+        app.event(Event::Preview(preview::Event::CodePreview {
+            id,
+            result: Ok(raster.thumbnail(96, 1.0)?),
+        }))?;
+        assert_eq!(
+            ui.global::<Store>().get_code_preview().size().width > 0,
+            id == second_id
+        );
+    }
+    app.action("modal-confirm", "")?;
+    assert!(
+        matches!(&commands()[..], [Command::AddPreset { preset }] if preset.name == "CS2 crosshair" && preset.layers.len() == 2)
+    );
+    Ok(())
+}
+
+#[test]
 fn dropped_files_follow_the_active_import_target() -> Result<()> {
     let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
@@ -1490,6 +1530,11 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     key(&ui, Key::Return);
     key(&ui, Key::Return);
     assert_eq!(*events.borrow(), [("import".into(), "".into())]);
+    events.borrow_mut().clear();
+    click(&ui, 1135.0, 72.0);
+    key(&ui, Key::Tab);
+    key(&ui, Key::Return);
+    assert_eq!(*events.borrow(), [("paste-game-code".into(), "".into())]);
     events.borrow_mut().clear();
     file_pointer.set((1100.0, 145.0));
     ui.invoke_file_dropped("closed.json".into(), true);

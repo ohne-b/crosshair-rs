@@ -161,6 +161,8 @@ export global Store {
     in-out property <string> modal-title;
     in-out property <string> modal-message;
     in-out property <string> modal-text;
+    in-out property <image> code-preview;
+    out property <bool> can-save-code: root.connected && !root.read-only && root.code-preview.width > 0;
     in-out property <string> modal-confirm: "Confirm";
     in-out property <string> modal-alternate;
     in-out property <[string]> modal-options;
