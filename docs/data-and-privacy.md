@@ -46,10 +46,12 @@ Sharing settings. It includes the app logo and the Free Download and Join Discor
 Crosshair names, designs, profiles and input are never sent. There are no image
 uploads, accounts, tokens or additional network services in this integration.
 
-**Show crosshair** defaults to **Everywhere**. In this mode the engine does not
+The app filter defaults to **Show everywhere**. In this mode the engine does not
 watch foreground apps. A nonempty app filter reads the focused executable name
 when Windows reports a focus change. The engine keeps only the current name in
 memory. It does not record window titles, executable paths or focus history.
+Opening **Add app** reads icons from the running apps’ executables. Only the
+filenames you select are saved.
 Full backups include the list of filenames you selected. Shared crosshairs,
 shared profiles and Discord activity omit the list.
 
