@@ -5,6 +5,14 @@ import { ScrollView } from "std-widgets.slint";
 
 export component MenuPanel inherits Rectangle {
     property <int> highlighted: 0;
+    property <length> item-height: max(32px, 12px * Theme.text-scale + 16px);
+    changed highlighted => {
+        let top = root.highlighted * root.item-height;
+        if top < -items.content-y { items.content-y = -top; }
+        else if top + root.item-height > items.visible-height - items.content-y {
+            items.content-y = min(0px, items.visible-height - top - root.item-height);
+        }
+    }
     background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
     forward-focus: keys;
     keys := FocusScope {
@@ -17,14 +25,14 @@ export component MenuPanel inherits Rectangle {
             if event.text == Key.End { root.highlighted = Store.modal-options.length - 1; keys.focus(); return accept; }
             return reject;
         }
-        ScrollView {
+        items := ScrollView {
             x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
             horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout { spacing: 0px; alignment: start;
                 for option[index] in Store.modal-options: ActionButton {
                     property <string> action: Store.modal-actions[index];
                     enabled: true; text: option; align-left: true; quiet: true;
-                    height: max(32px, 12px * Theme.text-scale + 16px); horizontal-stretch: 1;
+                    height: root.item-height; horizontal-stretch: 1;
                     selected: index == root.highlighted;
                     changed has-focus => { if self.has-focus { root.highlighted = index; } }
                     icon: option == "Crosshair" ? @image-url("../../../../assets/icons/crosshair.svg")
@@ -32,6 +40,8 @@ export component MenuPanel inherits Rectangle {
                         : option == "Ellipse" ? @image-url("../../../../assets/icons/circle.svg")
                         : option == "Triangle" ? @image-url("../../../../assets/icons/triangle.svg")
                         : self.action == "add-image" ? @image-url("../../../../assets/icons/photo.svg")
+                        : self.action == "app-filter-add" ? @image-url("../../../../assets/icons/device-desktop.svg")
+                        : self.action == "app-filter-browse" ? @image-url("../../../../assets/icons/folder.svg")
                         : self.action == "new-preset" || self.action == "new-profile" ? @image-url("../../../../assets/icons/plus.svg")
                         : self.action == "import" ? @image-url("../../../../assets/icons/download.svg")
                         : self.action == "export-preset" || self.action == "export-draft" || self.action == "export-png" || self.action == "export-profile" ? @image-url("../../../../assets/icons/file-export.svg")

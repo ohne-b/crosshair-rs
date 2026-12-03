@@ -99,6 +99,17 @@ impl App {
         } else {
             0
         });
+        let filter = &self.state.settings.app_filter;
+        store.set_app_filter_mode(match filter.mode {
+            AppFilterMode::Everywhere => 0,
+            AppFilterMode::Only => 1,
+            AppFilterMode::Except => 2,
+        });
+        if filter.mode != AppFilterMode::Everywhere {
+            store.set_selected_apps(strings(filter.apps.iter().cloned()));
+        } else if store.get_selected_apps().row_count() != 0 {
+            store.set_selected_apps(ModelRc::default());
+        }
         store.set_startup(self.status.startup_enabled.unwrap_or(false));
         store.set_startup_known(self.status.startup_enabled.is_some());
         store.set_show_on_launch(self.state.settings.show_on_launch);
@@ -253,7 +264,10 @@ impl App {
         store.set_visible(self.status.enabled);
         store.set_startup(self.status.startup_enabled.unwrap_or(false));
         store.set_startup_known(self.status.startup_enabled.is_some());
-        store.set_visibility_reason(if self.status.enabled && !self.status.visible {
+        store.set_app_filter_unavailable(self.status.app_filter_unavailable);
+        store.set_visibility_reason(if self.status.enabled && self.status.app_filter_hidden {
+            "Hidden by app filter".into()
+        } else if self.status.enabled && !self.status.visible {
             match self
                 .state
                 .active_profile()
@@ -849,7 +863,13 @@ impl App {
     pub(super) fn hide_modal(&mut self) {
         self.modal = Modal::None;
         if let Some(ui) = self.ui.upgrade() {
-            ui.global::<Store>().set_modal_kind(0);
+            let store = ui.global::<Store>();
+            let was_menu = store.get_modal_kind() == 3;
+            store.set_modal_kind(0);
+            if was_menu {
+                store.set_modal_options(ModelRc::default());
+                store.set_modal_actions(ModelRc::default());
+            }
         }
     }
     pub(super) fn menu(&mut self, title: &str, choices: Vec<(&str, String, String)>) {

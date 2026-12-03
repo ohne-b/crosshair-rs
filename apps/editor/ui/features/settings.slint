@@ -21,6 +21,23 @@ component Group inherits Rectangle {
     rows := VerticalLayout { padding-left: 16px; padding-right: 16px; spacing: 0px; @children }
 }
 
+component SelectedApp inherits TouchArea {
+    in property <string> name;
+    height: max(36px, 12px * Theme.text-scale + 16px); vertical-stretch: 0;
+    HorizontalLayout { spacing: 10px;
+        Rectangle { width: 16px;
+            Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../../../../assets/icons/device-desktop.svg"); colorize: Theme.muted; }
+        }
+        Text { text: root.name; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        ActionButton {
+            icon: @image-url("../../../../assets/icons/trash.svg"); label: "Remove " + root.name;
+            quiet: true; opacity: root.has-hover || self.focus-visible ? 1 : 0;
+            enabled: Store.interactive && Store.connected && !Store.switching-output;
+            clicked => { Store.action("app-filter-remove", root.name); }
+        }
+    }
+}
+
 component ReleaseNotesLink inherits Rectangle {
     height: 32px; width: label.preferred-width; horizontal-stretch: 0;
     accessible-role: button; accessible-label: "Release notes"; accessible-enabled: Store.interactive;
@@ -62,8 +79,33 @@ export component Settings inherits Rectangle {
                                 DropDown { width: 180px; model: ["Desktop", "Game Bar"]; enabled: Store.interactive && !Store.switching-output; current-index: Store.output-mode; accessible-label: "Output mode"; selected(index) => { Store.action("output-mode", index); } }
                                 ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Display compatibility"; quiet: true; clicked => { Store.action("gamebar-help", ""); } }
                             }
-                            Setting { label: "Monitor"; last: true;
+                            Setting { label: "Monitor";
                                 DropDown { width: 220px; model: Store.monitors; current-index: Store.monitor-index; accessible-label: "Monitor"; selected(index) => { Store.action("monitor", index); } }
+                            }
+                            Setting { label: "Show crosshair"; last: Store.app-filter-mode == 0;
+                                DropDown {
+                                    width: min(220px * Theme.text-scale, parent.width * 0.65);
+                                    model: ["Everywhere", "Only in selected apps", "Everywhere except selected apps"];
+                                    current-index: Store.app-filter-mode; accessible-label: "Show crosshair";
+                                    enabled: Store.interactive && Store.connected && !Store.switching-output;
+                                    selected(index) => { Store.action("app-filter-mode", index); }
+                                }
+                            }
+                            if Store.app-filter-mode != 0: VerticalLayout { spacing: 0px; padding-top: 6px; padding-bottom: 6px;
+                                for filename in Store.selected-apps: SelectedApp { name: filename; }
+                                HorizontalLayout { height: max(42px, 12px * Theme.text-scale + 20px); spacing: 8px;
+                                    Text { text: Store.app-filter-mode == 1 && Store.selected-apps.length == 0 ? "Add an app to show your crosshair." : ""; color: Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                                    ActionButton {
+                                        text: "Add app"; icon: @image-url("../../../../assets/icons/plus.svg"); quiet: true;
+                                        enabled: Store.interactive && Store.connected && !Store.switching-output;
+                                        clicked => { Store.action("app-filter-picker", ""); }
+                                    }
+                                }
+                            }
+                            if Store.app-filter-unavailable: Text {
+                                text: "Windows could not watch the foreground app. Switch to Everywhere and select the filter again to retry.";
+                                color: #FCA5A5; font-size: 12px * Theme.text-scale;
+                                wrap: word-wrap; height: self.preferred-height + 12px;
                             }
                         }
                         SectionTitle { text: "POSITION & SIZE"; }

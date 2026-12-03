@@ -26,6 +26,7 @@ pub enum FileKind {
     Image,
     Png,
     Svg,
+    Executable,
 }
 
 impl FileKind {
@@ -35,6 +36,7 @@ impl FileKind {
             Self::Image => ("Images", &["png", "jpg", "jpeg", "gif", "svg"]),
             Self::Png => ("PNG image", &["png"]),
             Self::Svg => ("SVG image", &["svg"]),
+            Self::Executable => ("Applications", &["exe"]),
         }
     }
 
