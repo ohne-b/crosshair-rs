@@ -26,12 +26,18 @@ export component AppWindow inherits Window {
     public function finish-input() { keys.focus(); }
     property <int> import-page: Store.modal-kind == 0 && !Store.read-only && (Store.page != 0 || !Store.browsing) ? Store.page : -1;
     changed import-page => { import-popup.close(); }
+    property <bool> image-import;
+    out property <bool> image-drop-target: root.import-page == 1 && (!import-popup.is-open || root.image-import);
+    function show-import(image-layer: bool) {
+        root.image-import = image-layer;
+        import-popup.show();
+    }
     in property <bool> dragging-import-file;
     callback file-pointer() -> { x: float, y: float };
     property <length> import-width: min(280px * Theme.text-scale, root.width - 16px);
-    property <length> import-height: max(176px, 104px + 56px * Theme.text-scale) + (root.import-page == 0 ? max(32px, 12px * Theme.text-scale + 16px) + 12px : 0px);
-    property <length> import-left: clamp(Store.menu-x * 1px - (root.import-page == 1 ? root.import-width / 2 : root.import-width), 8px, root.width - root.import-width - 8px);
-    property <length> import-top: clamp(Store.menu-y * 1px - (root.import-page == 1 ? root.import-height : 0px), 8px, root.height - root.import-height - 8px);
+    property <length> import-height: max(176px, 104px + 56px * Theme.text-scale) + (root.image-import ? 0px : max(32px, 12px * Theme.text-scale + 16px) + 4px);
+    property <length> import-left: clamp(Store.menu-x * 1px - (root.image-import ? root.import-width / 2 : root.import-page == 0 ? root.import-width : 0px), 8px, root.width - root.import-width - 8px);
+    property <length> import-top: clamp(Store.menu-y * 1px - (root.image-import ? root.import-height : 0px), 8px, root.height - root.import-height - 8px);
     function over-import() -> bool {
         if !import-popup.is-open { return false; }
         let p = root.file-pointer();
@@ -48,7 +54,7 @@ export component AppWindow inherits Window {
         if import-popup.is-open {
             if supported && root.over-import() {
                 import-popup.close();
-                Store.action(root.import-page == 1 ? "drop-image" : "import", path);
+                Store.action(root.image-import ? "drop-image" : "import", path);
             }
         } else if root.import-page == 1 {
             Store.action("drop-image", path);
@@ -79,13 +85,13 @@ export component AppWindow inherits Window {
         x: root.import-left; y: root.import-top; width: root.import-width; height: root.import-height;
         close-policy: close-on-click-outside; forward-focus: import-panel;
         import-panel := ImportPanel {
-            icon: root.import-page == 1 ? @image-url("../../../assets/icons/photo.svg") : @image-url("../../../assets/icons/folder.svg");
+            icon: root.image-import ? @image-url("../../../assets/icons/photo.svg") : @image-url("../../../assets/icons/folder.svg");
             highlighted: root.drop-hover;
-            instruction: root.import-page == 1 ? "Drop an image here" : "Drop a crosshair file here";
-            formats: root.import-page == 1 ? "PNG, JPEG, SVG or the first GIF frame" : ".json or .crosshair";
-            show-paste: root.import-page == 0;
+            instruction: root.image-import ? "Drop an image here" : "Drop a crosshair file here";
+            formats: root.image-import ? "PNG, JPEG, SVG or the first GIF frame" : ".json or .crosshair";
+            show-paste: !root.image-import;
             paste => { import-popup.close(); Store.action("paste-game-code", ""); }
-            browse => { import-popup.close(); Store.action(root.import-page == 1 ? "add-image" : "import", ""); }
+            browse => { import-popup.close(); Store.action(root.image-import ? "add-image" : "import", ""); }
         }
     }
     menu := PopupWindow {
@@ -142,8 +148,8 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle { background: Store.error != "" ? #382821 : transparent;
-                if Store.page == 0: Library { import-requested => { import-popup.show(); } }
-                if Store.page == 1: Designer { import-requested => { import-popup.show(); } }
+                if Store.page == 0: Library { import-requested => { root.show-import(false); } }
+                if Store.page == 1: Designer { import-requested(image-layer) => { root.show-import(image-layer); } }
                 if Store.page == 2: Keybinds {}
                 if Store.page == 3: Settings {}
                 }

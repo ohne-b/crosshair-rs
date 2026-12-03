@@ -192,6 +192,22 @@ mod tests {
     }
 
     #[test]
+    fn export_messages_identify_the_incompatible_part_of_browse_presets() {
+        let presets = crosshair_core::browse::presets();
+        let find = |name| presets.iter().find(|p| p.name == name).unwrap();
+        let outlined = find("Red outline");
+        let cs2 = cs2_code(outlined, 1080).unwrap_err().to_string();
+        assert!(cs2.contains("2 crosshair line layers"));
+        let valorant = valorant_code(outlined).unwrap_err().to_string();
+        assert!(valorant.contains("same color for all crosshair lines"));
+        assert!(!valorant.contains("dot"));
+
+        let shotgun = cs2_code(find("Shotgun"), 1080).unwrap_err().to_string();
+        assert!(shotgun.contains("square or turn the dot off"));
+        assert!(!shotgun.contains("blur"));
+    }
+
+    #[test]
     fn copy_checks_layer_compositing_and_cs2_pixel_styles() -> Result<()> {
         let mut renderer = crosshair_renderer::Renderer::new()?;
         let mut p = Preset::new("Joined outline");

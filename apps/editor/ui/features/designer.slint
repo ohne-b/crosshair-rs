@@ -159,8 +159,18 @@ component LayerList inherits Rectangle {
 }
 
 export component Designer inherits Rectangle {
-    callback import-requested;
+    callback import-requested(bool);
     property <bool> show-layers: Store.wide;
+    function choose-file-action(action: string, argument: string) {
+        file-menu.close();
+        if action == "open" { open-picker.show(); }
+        else if action == "import" {
+            Store.menu-x = file-button.absolute-position.x / 1px;
+            Store.menu-y = (file-button.absolute-position.y + file-button.height + 4px) / 1px;
+            root.import-requested(false);
+        }
+        else { Store.action(action, argument); }
+    }
     background: Theme.canvas; border-top-left-radius: 12px;
     VerticalLayout {
         spacing: 0px;
@@ -168,7 +178,7 @@ export component Designer inherits Rectangle {
             HorizontalLayout {
                 padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 6px; spacing: 8px;
                 RenameField { background: Theme.preview; value: Store.document-name; label: "Crosshair name"; width: 208px; enabled: Store.interactive; committed(value) => { Store.action("rename-document", value); } finished => { canvas-keys.focus(); } }
-                ActionButton { text: "File"; width: 64px; align-left: true; quiet: true; clicked => { file-menu.show(); }
+                file-button := ActionButton { text: "File"; width: 64px; align-left: true; quiet: true; clicked => { file-menu.show(); }
                     Image { x: 43px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; source: @image-url("../../../../assets/icons/chevron-down.svg"); colorize: Theme.muted; }
                     file-menu := PopupWindow { y: parent.height + 4px; width: max(200px, file-items.preferred-width); height: file-items.preferred-height; close-policy: close-on-click-outside; forward-focus: file-keys;
                         file-keys := FocusScope { key-pressed(event) => { if event.text == Key.Escape { file-menu.close(); return accept; } return reject; }
@@ -182,11 +192,7 @@ export component Designer inherits Rectangle {
                                     { title: "Export crosshair", icon: @image-url("../../../../assets/icons/file-export.svg"), action: "export-draft", argument: Store.document-id },
                                 ]: ActionButton {
                                     text: item.title; icon: item.icon; align-left: true; quiet: true;
-                                    clicked => {
-                                        file-menu.close();
-                                        if item.action == "open" { open-picker.show(); }
-                                        else { Store.action(item.action, item.argument); }
-                                    }
+                                    clicked => { root.choose-file-action(item.action, item.argument); }
                                 }
                             }
                         }
@@ -424,7 +430,7 @@ export component Designer inherits Rectangle {
                         ActionButton { icon: @image-url("../../../../assets/icons/photo.svg"); label: "Image layer"; quiet: true; clicked => {
                             Store.menu-x = (tools.absolute-position.x + tools.width / 2) / 1px;
                             Store.menu-y = (tools.absolute-position.y - 8px) / 1px;
-                            root.import-requested();
+                            root.import-requested(true);
                         } }
                         ActionButton { icon: @image-url("../../../../assets/icons/pencil.svg"); label: "Draw / erase"; selected: Store.drawing; quiet: true; clicked => { Store.action("draw", ""); } }
                     }
