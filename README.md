@@ -50,3 +50,6 @@ Colors and symbol modified.
 </a>
 
 <a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives"></a>
+
+> [!NOTE]
+> I created crosshair-rs with help from AI.
