@@ -24,6 +24,11 @@ pub struct Request {
 }
 
 pub enum Event {
+    Sharecode {
+        original: Preset,
+        clipboard_sequence: u32,
+        result: Result<String, String>,
+    },
     CodePreview {
         id: Id,
         result: Result<Raster, String>,
@@ -78,6 +83,11 @@ pub enum RecoveryAction {
     },
 }
 
+enum DraftJob {
+    Recover(RecoveryAction),
+    CheckSharecode(String, u32),
+}
+
 #[derive(Default)]
 struct Pending {
     request: Mutex<Option<(u64, Request)>>,
@@ -85,8 +95,8 @@ struct Pending {
     generation: AtomicU64,
     stopped: AtomicBool,
     anchor: Mutex<Option<(Preset, Vec<Id>, Anchor)>>,
-    recovery: Mutex<Option<(Preset, RecoveryAction)>>,
-    recovering: AtomicBool,
+    draft_job: Mutex<Option<(Preset, DraftJob)>>,
+    draft_busy: AtomicBool,
     bitmap: Mutex<Option<(u64, Preset, CanvasView, bool)>>,
     bitmap_generation: AtomicU64,
 }
@@ -159,6 +169,14 @@ impl Preview {
         self.pending.ready.notify_one();
     }
     pub fn recover(&self, document: Preset, action: RecoveryAction) -> Result<()> {
+        self.queue_draft(document, DraftJob::Recover(action))
+    }
+
+    pub fn check_sharecode(&self, document: Preset, code: String, sequence: u32) -> Result<()> {
+        self.queue_draft(document, DraftJob::CheckSharecode(code, sequence))
+    }
+
+    fn queue_draft(&self, document: Preset, action: DraftJob) -> Result<()> {
         let _request = self
             .pending
             .request
@@ -166,11 +184,11 @@ impl Preview {
             .map_err(|_| anyhow::anyhow!("Preview queue stopped"))?;
         let mut job = self
             .pending
-            .recovery
+            .draft_job
             .lock()
             .map_err(|_| anyhow::anyhow!("Preview queue stopped"))?;
         anyhow::ensure!(
-            !self.pending.recovering.swap(true, Ordering::AcqRel),
+            !self.pending.draft_busy.swap(true, Ordering::AcqRel),
             "A draft operation is already preparing. Wait for it to finish before retrying."
         );
         *job = Some((document, action));
@@ -217,7 +235,7 @@ fn worker(
                 .map(|job| job.is_none())
                 .unwrap_or(true)
             && pending
-                .recovery
+                .draft_job
                 .lock()
                 .map(|job| job.is_none())
                 .unwrap_or(true)
@@ -233,20 +251,32 @@ fn worker(
         }
         let render_job = queued.take();
         drop(queued);
-        if let Some((original, action)) =
-            pending.recovery.lock().ok().and_then(|mut job| job.take())
-        {
-            let result = recover(&client, &original);
-            pending.recovering.store(false, Ordering::Release);
-            match result {
-                Ok((changed, state)) => events(Event::Recovered {
-                    original,
-                    changed,
-                    state,
-                    action,
-                }),
-                Err(error) => events(Event::Error(error.to_string())),
-            }
+        let job = pending.draft_job.lock().ok().and_then(|mut job| job.take());
+        if let Some((original, job)) = job {
+            let event = match job {
+                DraftJob::CheckSharecode(code, clipboard_sequence) => {
+                    let result =
+                        crate::features::game_codes::verify_export(&mut renderer, &original, &code)
+                            .map(|()| code)
+                            .map_err(|error| error.to_string());
+                    Event::Sharecode {
+                        original,
+                        clipboard_sequence,
+                        result,
+                    }
+                }
+                DraftJob::Recover(action) => match recover(&client, &original) {
+                    Ok((changed, state)) => Event::Recovered {
+                        original,
+                        changed,
+                        state,
+                        action,
+                    },
+                    Err(error) => Event::Error(error.to_string()),
+                },
+            };
+            pending.draft_busy.store(false, Ordering::Release);
+            events(event);
         }
         let anchor = pending.anchor.lock().ok().and_then(|mut job| job.take());
         if let Some((original, selected, anchor)) = anchor {
@@ -609,13 +639,13 @@ mod tests {
             .unwrap();
         assert!(
             preview
-                .recover(Preset::new("Another draft"), RecoveryAction::Reapply)
+                .check_sharecode(Preset::new("Another draft"), "0".into(), 1)
                 .is_err()
         );
         assert_eq!(
             preview
                 .pending
-                .recovery
+                .draft_job
                 .lock()
                 .unwrap()
                 .as_ref()
@@ -624,13 +654,13 @@ mod tests {
                 .id,
             original.id
         );
-        preview.pending.recovery.lock().unwrap().take();
+        preview.pending.draft_job.lock().unwrap().take();
         assert!(
             preview
                 .recover(Preset::new("While running"), RecoveryAction::Reapply)
                 .is_err()
         );
-        preview.pending.recovering.store(false, Ordering::Release);
+        preview.pending.draft_busy.store(false, Ordering::Release);
         assert!(preview.recover(original, RecoveryAction::Reapply).is_ok());
     }
 }

@@ -586,8 +586,8 @@ and confirmation. No partially applied imports or executable content.
 The editor converts between native layers and each game's static crosshair settings.
 The independent sharecode crate handles the game formats offline. Paste previews
 the converted layers on the rendering worker. Saving uses the engine's AddPreset
-command. Copying a game code uses the open draft and checks compatibility before
-writing to the clipboard. CS2 exports use the selected monitor's height, with a
+command. Before a code reaches the clipboard, the preview worker compares its
+re-imported static raster with the open draft at design scale. CS2 exports use the selected monitor's height, with a
 1080p reference when monitor information is unavailable.
 
 Accept PNG/JPEG/static SVG and GIF's first frame, labeled static in the dialog.

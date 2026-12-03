@@ -6,6 +6,41 @@ pub use export::{cs2_code, valorant_code};
 
 use anyhow::{Result, bail, ensure};
 use crosshair_core::{Color, Content, Crosshair, Dot, DotShape, Id, Layer, Preset};
+use crosshair_renderer::{Raster, Renderer};
+
+pub fn verify_export(renderer: &mut Renderer, draft: &Preset, code: &str) -> Result<()> {
+    let imported = preset(code)?;
+    let no_images = |_| bail!("Game codes cannot include images.");
+    let original = renderer.render(draft, 1.0, &no_images)?;
+    let exported = renderer.render(&imported, 1.0, &no_images)?;
+    ensure!(
+        same_pixels(&original, &exported),
+        "This game draws these layers differently. Try separating overlapping arms, dots, or outlines."
+    );
+    Ok(())
+}
+
+fn same_pixels(a: &Raster, b: &Raster) -> bool {
+    if a.origin == b.origin && a.width == b.width && a.height == b.height {
+        return a.pixels == b.pixels;
+    }
+    // Effects can leave transparent padding even when the visible pixels match.
+    fn contains_visible(a: &Raster, b: &Raster) -> bool {
+        a.pixels.chunks_exact(4).enumerate().all(|(i, pixel)| {
+            if pixel[3] == 0 {
+                return true;
+            }
+            let x = a.origin[0] - b.origin[0] + (i % a.width as usize) as i32;
+            let y = a.origin[1] - b.origin[1] + (i / a.width as usize) as i32;
+            if !(0..b.width as i32).contains(&x) || !(0..b.height as i32).contains(&y) {
+                return false;
+            }
+            let offset = (y as usize * b.width as usize + x as usize) * 4;
+            pixel == &b.pixels[offset..offset + 4]
+        })
+    }
+    contains_visible(a, b) && contains_visible(b, a)
+}
 
 pub fn preset(text: &str) -> Result<Preset> {
     let code = text.trim();
@@ -154,5 +189,39 @@ mod tests {
         for result in [cs2_code(&p, 1080), valorant_code(&p)] {
             assert!(result.is_err());
         }
+    }
+
+    #[test]
+    fn copy_checks_layer_compositing_and_cs2_pixel_styles() -> Result<()> {
+        let mut renderer = crosshair_renderer::Renderer::new()?;
+        let mut p = Preset::new("Joined outline");
+        let layer = &mut p.layers[0];
+        let Content::Crosshair(c) = &mut layer.content else {
+            unreachable!()
+        };
+        c.gap = 0.0;
+        c.dot.enabled = true;
+        c.dot.shape = DotShape::Square;
+        layer.effects.outline.enabled = true;
+        for code in [cs2_code(&p, 1080)?, valorant_code(&p)?] {
+            assert!(verify_export(&mut renderer, &p, &code).is_err());
+        }
+        for code in [
+            "CSFNGanRTXeXUTjf8MLRK8PL44FyxH8cqG77uQZXFfQbqE",
+            "CSy6t3a2JoDKBd59fDUV5VPKpTCzon9CFQ4tdy5qURxEhF",
+            "CS6HsXie3HzMSBVkhPtbkVtiVPZKLtREtj4aXmWaaUW2BY",
+            "CSUuxjo4vQFcVs9dokRKqARbwqWfvKBG7kGRGFbOPJfvDR",
+        ] {
+            let p = preset(code)?;
+            verify_export(&mut renderer, &p, &cs2_code(&p, 1080)?)?;
+        }
+        for code in [
+            "0;P;o;0;0t;1;0l;2;0o;0;0a;1;0f;0;1b;0",
+            "0;s;1;P;c;5;h;0;0l;3;0o;0;0a;0.802;0f;0;1b;0",
+        ] {
+            let p = preset(code)?;
+            verify_export(&mut renderer, &p, &valorant_code(&p)?)?;
+        }
+        Ok(())
     }
 }

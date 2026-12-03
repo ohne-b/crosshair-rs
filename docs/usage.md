@@ -42,7 +42,8 @@ draft, including unsaved layer and animation edits. Use **File → Import** to a
 it to your library as an editable preset. **Share** also exports transparent PNG
 and SVG images.
 Choose **Share → Copy CS2 code** or **Copy VALORANT code** to paste the current
-design into that game's crosshair settings. Game codes share the static crosshair.
+design into that game's crosshair settings. Export uses the static design at rest.
+Animations and separate scope settings stay outside the exported code.
 If a layer or setting cannot be represented, the editor explains what to change.
 SVG keeps shapes and text as vectors, embeds images at output resolution and
 outlines as pixels. Blur and image sampling can differ slightly. SVG files are limited

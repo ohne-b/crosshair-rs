@@ -8,7 +8,8 @@ use windows::{
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
             DataExchange::{
-                CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+                CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+                OpenClipboard, SetClipboardData,
             },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         },
@@ -126,9 +127,21 @@ impl Drop for Clipboard {
 }
 
 pub fn copy(owner: HWND, text: &str) -> Result<()> {
+    copy_if_current(owner, text, None)
+}
+
+pub fn clipboard_sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+pub fn copy_if_current(owner: HWND, text: &str, sequence: Option<u32>) -> Result<()> {
     unsafe {
         OpenClipboard(Some(owner)).context("The clipboard is in use. Retry.")?;
         let _clipboard = Clipboard;
+        ensure!(
+            sequence.is_none_or(|s| s == clipboard_sequence()),
+            "The clipboard changed. Copy the game code again."
+        );
         let data = wide(text);
         let memory = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2)?;
         let pointer = GlobalLock(memory);

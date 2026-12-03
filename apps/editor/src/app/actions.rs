@@ -370,9 +370,8 @@ impl App {
                 } else {
                     crate::features::game_codes::valorant_code(draft)?
                 };
-                dialogs::copy(self.hwnd()?, &code)?;
-                store.set_game_code_copied(true);
-                store.set_error(SharedString::default());
+                self.preview
+                    .check_sharecode(draft.clone(), code, dialogs::clipboard_sequence())?;
             }
             "export-all" => self.export(ExportKind::All)?,
             "paste-game-code" => {

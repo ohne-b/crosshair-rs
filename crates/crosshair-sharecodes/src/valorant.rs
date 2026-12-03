@@ -76,8 +76,20 @@ impl Default for Crosshair {
     }
 }
 
-/// Write a primary crosshair profile, omitting settings equal to the game's defaults.
+/// Write a primary profile. Shared game profiles express opacity in up to three decimals.
 pub fn encode(c: &Crosshair) -> Result<String, EncodeError> {
+    for opacity in [
+        c.dot_opacity,
+        c.outline_opacity,
+        c.inner.opacity,
+        c.outer.opacity,
+    ] {
+        if !(0.0..=1.0).contains(&opacity) || (opacity * 1000.0).round() / 1000.0 != opacity {
+            return Err(EncodeError(
+                "Use an opacity from 0 to 1 with up to three decimal places.",
+            ));
+        }
+    }
     let defaults = Crosshair::default();
     let mut code = String::from("0;P");
     let [r, g, b, a] = c.color;
