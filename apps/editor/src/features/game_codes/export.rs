@@ -109,8 +109,14 @@ impl Design {
                     }
                     if c.dot.enabled && c.dot.diameter > 0.0 {
                         ensure!(
-                            c.dot.shape == DotShape::Square && c.dot.blur == 0.0,
-                            "Game codes need a square center dot without blur."
+                            c.dot.shape == DotShape::Square,
+                            "Change the center dot in “{}” to square or turn the dot off.",
+                            layer.name
+                        );
+                        ensure!(
+                            c.dot.blur == 0.0,
+                            "Remove the blur from the center dot in “{}” or turn the dot off.",
+                            layer.name
                         );
                         Some((c.dot.diameter * t.scale, tint(c.dot.color)))
                     } else {
@@ -163,7 +169,11 @@ impl Design {
 
 pub fn cs2_code(preset: &Preset, screen_height: u16) -> Result<String> {
     let d = Design::from_preset(preset)?;
-    ensure!(d.arms.len() <= 1, "CS2 supports one set of arms.");
+    ensure!(
+        d.arms.len() <= 1,
+        "This design has {} crosshair line layers. CS2 can export one.",
+        d.arms.len()
+    );
     let color = d.color();
     let arm = d.arms.first();
     if let Some(a) = arm {
@@ -252,13 +262,7 @@ pub fn valorant_code(preset: &Preset) -> Result<String> {
     let d = Design::from_preset(preset)?;
     ensure!(d.arcs.is_empty(), "VALORANT codes cannot include arcs.");
     let base = d.color();
-    let opacity = |color: Color| -> Result<f32> {
-        ensure!(
-            [color.r, color.g, color.b] == [base.r, base.g, base.b],
-            "VALORANT uses one color for the arms and dot."
-        );
-        Ok(valorant_opacity(color.a))
-    };
+    let matches_base = |color: Color| [color.r, color.g, color.b] == [base.r, base.g, base.b];
     let mut c = valorant::Crosshair {
         color: [base.r, base.g, base.b, 255],
         outline: d.outline.is_some(),
@@ -275,7 +279,11 @@ pub fn valorant_code(preset: &Preset) -> Result<String> {
     if let Some((size, color)) = d.dot {
         c.dot = true;
         c.dot_size = pixels(size, 6, "dot size")?;
-        c.dot_opacity = opacity(color)?;
+        ensure!(
+            matches_base(color),
+            "Use the same color for the center dot and lines to export to VALORANT."
+        );
+        c.dot_opacity = valorant_opacity(color.a);
     }
     let mut groups: Vec<valorant::Lines> = Vec::new();
     for arm in d.arms {
@@ -287,7 +295,11 @@ pub fn valorant_code(preset: &Preset) -> Result<String> {
         let length = pixels(arm.length, 20, "arm length")?;
         let thickness = pixels(arm.thickness, 10, "arm thickness")?;
         let offset = pixels(arm.gap, 40, "line offset")?;
-        let alpha = opacity(arm.color)?;
+        ensure!(
+            matches_base(arm.color),
+            "Use the same color for all crosshair lines to export to VALORANT."
+        );
+        let alpha = valorant_opacity(arm.color.a);
         // The importer splits an unlinked line group into adjacent horizontal and vertical layers.
         if let Some(previous) = groups.last_mut()
             && previous.thickness == thickness
