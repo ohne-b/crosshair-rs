@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.0-rc.3](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.3) 2026-12-03
+
+- feat: Paste a CS2 or VALORANT crosshair code to preview the stationary crosshair and save an editable copy. ([#73](https://github.com/ohne-b/crosshair-rs/pull/73))
+- feat: Copy a compatible design as a CS2 or VALORANT code from the editor’s **Share** menu. ([#73](https://github.com/ohne-b/crosshair-rs/pull/73))
+- fix: The **Add app** picker loads Windows icons at their display size so they stay sharp. ([#74](https://github.com/ohne-b/crosshair-rs/pull/74))
+
 ## [v0.7.0-rc.2](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.2) 2026-12-03
 
 - feat: Open **Manage apps** in Display settings to change where the crosshair appears. Longer app lists now scroll inside the dialog. ([#71](https://github.com/ohne-b/crosshair-rs/pull/71))
