@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Id, SCHEMA_VERSION};
+use crate::{AppFilter, Id, SCHEMA_VERSION};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -508,6 +508,8 @@ pub enum DiscordStyle {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub output_mode: OutputMode,
+    #[serde(default, skip_serializing_if = "AppFilter::is_default")]
+    pub app_filter: AppFilter,
     pub monitor: Option<String>,
     pub launch_at_login: bool,
     pub show_on_launch: bool,
@@ -531,6 +533,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             output_mode: OutputMode::Desktop,
+            app_filter: AppFilter::default(),
             monitor: None,
             launch_at_login: false,
             show_on_launch: true,

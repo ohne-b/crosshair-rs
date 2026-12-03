@@ -106,6 +106,71 @@ fn timed_test_window(clock: Rc<Cell<Duration>>) -> Result<(AppWindow, Rc<Minimal
 }
 
 #[test]
+fn display_app_filter_edits_and_visibility() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let mut app = super::gesture_tests::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.status.enabled = true;
+    app.status.visible = true;
+    store.set_page(3);
+    store.set_connected(true);
+    app.refresh();
+    ui.show()?;
+    snapshot(&window, "display-everywhere.png")?;
+
+    app.state.settings.app_filter.apps.push("Game.exe".into());
+    app.action("app-filter-mode", "1")?;
+    let Some(Command::SetSettings {
+        settings,
+        expected_revision,
+    }) = commands().pop()
+    else {
+        anyhow::bail!("Changing the filter must use the settings transaction")
+    };
+    assert_eq!(expected_revision, app.state.revision);
+    assert_eq!(settings.app_filter.mode, AppFilterMode::Only);
+    assert_eq!(settings.app_filter.apps, ["Game.exe"]);
+    app.state.settings = settings;
+    app.action("app-filter-add", "GAME.EXE")?;
+    assert!(commands().is_empty());
+    app.action("app-filter-add", "Another Game.exe")?;
+    let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
+        anyhow::bail!("Adding a game must save its filename")
+    };
+    app.state.settings = settings;
+    app.state.profiles[0].actions.aim_action = AimAction::ShowWhileHeld;
+    app.status.visible = false;
+    app.status.app_filter_hidden = true;
+    app.refresh();
+    assert_eq!(store.get_visibility_reason(), "Hidden by app filter");
+    snapshot(&window, "display-selected-apps.png")?;
+
+    let opens = Rc::new(Cell::new(0));
+    let observed = opens.clone();
+    store.on_action(move |action, _| {
+        if action == "app-filter-picker" {
+            observed.set(observed.get() + 1);
+        }
+    });
+    click(&ui, 955.0, 425.0); // Add app, below the two selected games.
+    let anchor = (store.get_menu_x(), store.get_menu_y());
+    assert!(anchor.0 <= 955.0 && anchor.0 > 870.0 && anchor.1 > 425.0 && anchor.1 < 465.0);
+    store.set_menu_x(0.0);
+    store.set_menu_y(0.0);
+    key(&ui, Key::Return);
+    assert_eq!(opens.get(), 2);
+    assert_eq!((store.get_menu_x(), store.get_menu_y()), anchor);
+
+    app.action("app-filter-remove", "Game.exe")?;
+    assert!(
+        matches!(&commands()[..], [Command::SetSettings { settings, .. }] if settings.app_filter.apps == ["Another Game.exe"])
+    );
+    Ok(())
+}
+
+#[test]
 fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     let clock = Rc::new(Cell::default());
     let (ui, window) = timed_test_window(clock.clone())?;

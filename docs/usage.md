@@ -67,10 +67,20 @@ in the **Global toggle** row in **Keybinds**.
 The **Global toggle** shortcut, header button and tray toggle all control the
 same master switch. Clearing its shortcut does not turn the overlay off.
 
+To show the crosshair only in your games, open **Settings > Display > Show crosshair**
+and choose **Only in selected apps**. Choose **Add app** to pick a running game or
+browse for its `.exe`. Select the game executable if it has a separate launcher.
+**Everywhere except selected apps** hides the crosshair in the apps you list.
+**Everywhere** turns filtering off and keeps your list.
+
+The rule follows the focused app on both Desktop and Game Bar, across all profiles.
+With a nonempty filter, the crosshair also hides when Windows cannot identify the
+focused app. Your master switch and shortcuts still work as usual.
+
 In **Keybinds**, click **Unbound** in the **Hold to hide** row above **Movement**
 and press the key you use to open your map, such as **G** in Rust. The crosshair
 hides while you hold that shortcut. Releasing it restores visibility according
-to the master switch and Aim settings. The shortcut belongs to the active profile.
+to the master switch, Aim settings and app filter. The shortcut belongs to the active profile.
 
 **Aim**, **Fire** and **Reload** belong to the active profile. Their initial inputs
 are Right mouse, Left mouse and R; an existing conflicting shortcut is kept and

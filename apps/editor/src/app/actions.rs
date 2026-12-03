@@ -663,7 +663,35 @@ impl App {
                     store.set_switching_output(true);
                 }
             }
+            "app-filter-picker" => {
+                let apps = crosshair_platform::foreground::visible_apps();
+                let mut choices = vec![(
+                    "Browse for .exe…",
+                    "app-filter-browse".into(),
+                    String::new(),
+                )];
+                choices.extend(
+                    apps.iter()
+                        .filter(|name| !self.state.settings.app_filter.contains(name))
+                        .map(|name| (name.as_str(), "app-filter-add".into(), name.clone())),
+                );
+                self.menu("Add app", choices);
+            }
+            "app-filter-browse" => {
+                if let Some(path) =
+                    dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Executable, "")?
+                {
+                    let name = path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .context("Choose an executable filename")?;
+                    self.action("app-filter-add", name)?;
+                }
+            }
             "monitor"
+            | "app-filter-mode"
+            | "app-filter-add"
+            | "app-filter-remove"
             | "show-on-launch"
             | "check-updates-setting"
             | "allow-prereleases"
@@ -671,6 +699,20 @@ impl App {
             | "discord-style" => {
                 let mut settings = self.state.settings.clone();
                 match action {
+                    "app-filter-mode" => {
+                        settings.app_filter.mode = match value {
+                            "0" => AppFilterMode::Everywhere,
+                            "1" => AppFilterMode::Only,
+                            "2" => AppFilterMode::Except,
+                            _ => bail!("Choose a crosshair visibility mode"),
+                        };
+                    }
+                    "app-filter-add" => {
+                        if !settings.app_filter.add(value)? {
+                            return Ok(());
+                        }
+                    }
+                    "app-filter-remove" => settings.app_filter.apps.retain(|name| name != value),
                     "monitor" => {
                         settings.monitor = value
                             .parse::<usize>()?
@@ -690,7 +732,9 @@ impl App {
                     }
                     _ => settings.check_updates = value.parse()?,
                 }
-                self.settings_edit(settings)?;
+                if settings != self.state.settings {
+                    self.settings_edit(settings)?;
+                }
             }
             "output-scale" | "output-x" | "output-y" | "reset-position" => {
                 let mut profile = self.active_profile()?;
@@ -981,6 +1025,9 @@ fn requires_finished_edit(action: &str) -> bool {
             | "modal-confirm"
             | "modal-alternate"
             | "output-mode"
+            | "app-filter-mode"
+            | "app-filter-add"
+            | "app-filter-remove"
             | "monitor"
             | "output-scale"
             | "output-x"

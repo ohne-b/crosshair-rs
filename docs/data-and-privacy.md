@@ -46,6 +46,13 @@ Sharing settings. It includes the app logo and the Free Download and Join Discor
 Crosshair names, designs, profiles and input are never sent. There are no image
 uploads, accounts, tokens or additional network services in this integration.
 
+**Show crosshair** defaults to **Everywhere**. In this mode the engine does not
+watch foreground apps. A nonempty app filter reads the focused executable name
+when Windows reports a focus change. The engine keeps only the current name in
+memory. It does not record window titles, executable paths or focus history.
+Full backups include the list of filenames you selected. Shared crosshairs,
+shared profiles and Discord activity omit the list.
+
 The engine observes keyboard, mouse and configured controller shortcuts globally.
 Controller bindings store the control (such as the left trigger) and apply to
 any mapped gamepad. The engine does not keep input history. Xbox Game Bar is a

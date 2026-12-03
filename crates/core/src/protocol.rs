@@ -303,6 +303,10 @@ pub struct EngineStatus {
     #[serde(default)]
     pub enabled: bool,
     pub visible: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub app_filter_hidden: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub app_filter_unavailable: bool,
     pub startup_enabled: Option<bool>,
     pub monitors: Vec<DisplayInfo>,
     pub widget: WidgetStatus,

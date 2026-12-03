@@ -79,7 +79,7 @@ export component AppWindow inherits Window {
         x: clamp(Store.menu-x * 1px, 8px, root.width - self.width - 8px);
         y: clamp(Store.menu-y * 1px, 48px, root.height - self.height - 8px);
         width: min(240px * Theme.text-scale, root.width - 16px);
-        height: min(root.height - 64px, Store.modal-options.length * max(32px, 12px * Theme.text-scale + 16px) + 8px);
+        height: min(root.height - 64px, min(Store.modal-options.length, 10) * max(32px, 12px * Theme.text-scale + 16px) + 8px);
         close-policy: close-on-click-outside;
         forward-focus: menu-panel;
         menu-panel := MenuPanel {}

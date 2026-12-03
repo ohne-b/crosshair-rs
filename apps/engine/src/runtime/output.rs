@@ -30,6 +30,7 @@ struct PreparedFrame {
 pub(super) struct Change {
     before: AppState,
     candidate: AppState,
+    app_filter_hidden: bool,
     history: Option<History>,
     kind: ChangeKind,
     context: Pending,
@@ -37,6 +38,18 @@ pub(super) struct Change {
     frame: Option<PreparedFrame>,
     old_hidden: bool,
     deadline: Instant,
+}
+
+impl Change {
+    fn preparing_widget(&self) -> bool {
+        self.before.settings.output_mode == OutputMode::Desktop
+            && self.candidate.settings.output_mode == OutputMode::GameBar
+    }
+
+    pub(super) fn update_app_filter(&mut self, executable: Option<&str>) -> bool {
+        let hidden = !self.candidate.settings.app_filter.allows(executable);
+        std::mem::replace(&mut self.app_filter_hidden, hidden) != hidden
+    }
 }
 
 impl Runtime {
@@ -102,11 +115,18 @@ impl Runtime {
                 anyhow::bail!(hint);
             }
         }
+        let app_filter_hidden =
+            !foreground::visibility(&candidate.settings.app_filter, &mut self.foreground)?;
+        if self.app.status.app_filter_unavailable && self.foreground.is_some() {
+            foreground::restore(&mut self.app, &mut self.foreground);
+            self.app.changed(None, false);
+        }
         self.app.reset_input();
         self.sync_animation();
         self.change = Some(Change {
             before: self.app.state.clone(),
             candidate,
+            app_filter_hidden,
             history,
             kind,
             context,
@@ -122,10 +142,8 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn changing_output(&self) -> bool {
-        self.change.as_ref().is_some_and(|change| {
-            change.before.settings.output_mode != change.candidate.settings.output_mode
-        })
+    pub(super) fn preparing_widget(&self) -> bool {
+        self.change.as_ref().is_some_and(Change::preparing_widget)
     }
 
     pub(super) fn previous_output_hidden(&self) -> bool {
@@ -135,7 +153,7 @@ impl Runtime {
     pub(super) fn change_needs(&self, key: render::Key) -> bool {
         self.change.as_ref().is_some_and(|change| {
             self.app
-                .presentation_of(&change.candidate, true)
+                .frame_of(&change.candidate)
                 .is_some_and(|(wanted, _)| wanted == key)
         })
     }
@@ -184,13 +202,18 @@ impl Runtime {
         );
         let (key, center) = self
             .app
-            .presentation_of(&change.candidate, true)
+            .frame_of(&change.candidate)
             .ok_or_else(|| anyhow::anyhow!("No display is available for the selected output"))?;
         let visible = self
             .app
-            .resolved_presentation(&change.candidate)
-            .is_some_and(|p| p.visible);
+            .visible_in(&change.candidate, change.app_filter_hidden);
         let Some(raster) = self.cache.get(key) else {
+            // A new preset can still be rendering when focus invalidates an activation.
+            if !visible && matches!(change.phase, Phase::Activate(_)) {
+                self.widget.as_ref().unwrap().present(None, [0, 0], false);
+                change.frame = None;
+                change.phase = Phase::Prepare;
+            }
             ensure!(
                 !self.failed_render.contains(&key),
                 "The destination crosshair could not be rendered"
@@ -324,11 +347,15 @@ impl Runtime {
         if !change.old_hidden {
             return Ok(());
         }
-        if self.suspended {
+        if self.suspended
+            || !self
+                .app
+                .visible_in(&change.candidate, change.app_filter_hidden)
+        {
             self.hide();
             return Ok(());
         }
-        let Some((key, center)) = self.app.presentation_of(&change.candidate, false) else {
+        let Some((key, center)) = self.app.frame_of(&change.candidate) else {
             self.hide();
             return Ok(());
         };
@@ -381,6 +408,7 @@ impl Runtime {
                 .ok_or(HistoryError::RevisionExhausted)?,
         );
         self.app.replace_state(state);
+        foreground::restore(&mut self.app, &mut self.foreground);
         if change.before.settings.allow_prereleases != self.app.state.settings.allow_prereleases {
             self.updates.reset_offer();
         }
@@ -452,6 +480,7 @@ impl Runtime {
     }
 
     fn finish_cancel(&mut self, change: Change, error: &str, respond: bool) {
+        foreground::restore(&mut self.app, &mut self.foreground);
         unsafe {
             let _ = KillTimer(Some(self.window.0), OUTPUT_TIMER);
         }
@@ -607,6 +636,47 @@ fn merge_input(before: &mut AppState, live: &AppState, candidate: &mut AppState)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handoff_tracks_candidate_focus_and_blanks_only_the_source_widget() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut app = App::open(&Store::open(directory.path())?, true)?;
+        let mut candidate = app.state.clone();
+        candidate.settings.output_mode = OutputMode::GameBar;
+        candidate.settings.app_filter = AppFilter {
+            mode: AppFilterMode::Only,
+            apps: vec!["game.exe".into()],
+        };
+        let mut change = Change {
+            before: app.state.clone(),
+            candidate,
+            app_filter_hidden: true,
+            history: None,
+            kind: ChangeKind::Settings,
+            context: Pending::internal(After::Ignore, 0),
+            phase: Phase::Prepare,
+            frame: None,
+            old_hidden: false,
+            deadline: Instant::now(),
+        };
+        assert!(change.preparing_widget());
+        assert!(!app.update_app_filter(Some("game.exe")));
+        assert!(change.update_app_filter(Some("game.exe")));
+        assert!(app.visible_in(&change.candidate, change.app_filter_hidden));
+        assert!(change.update_app_filter(None));
+        assert!(!app.visible_in(&change.candidate, change.app_filter_hidden));
+        assert!(app.status().visible);
+
+        // In the other direction a still-visible Game Bar source may be blanked
+        // before the Desktop raster is ready. Cancelling leaves the live gate intact.
+        std::mem::swap(&mut change.before, &mut change.candidate);
+        assert!(!change.preparing_widget());
+        app.replace_state(change.before.clone());
+        app.update_app_filter(None);
+        drop(change);
+        assert!(!app.status().visible);
+        Ok(())
+    }
     #[test]
     fn queued_timers_cannot_cancel_a_durable_commit_or_a_newer_preparation() {
         let now = Instant::now();

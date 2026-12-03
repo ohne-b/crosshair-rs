@@ -47,6 +47,7 @@ impl App {
         }
         let status = EngineStatus {
             enabled: state.base_visible,
+            app_filter_hidden: !state.settings.app_filter.allows(None),
             recovery_required: error.is_some(),
             save_error: error,
             ..Default::default()
@@ -75,12 +76,12 @@ impl App {
     }
 
     pub fn status(&self) -> EngineStatus {
-        let presentation = self.resolved_presentation(&self.state);
         EngineStatus {
             enabled: self.state.base_visible,
             active_profile: Some(self.state.active_profile),
             selected_preset: self.selected_preset_of(&self.state).map(|p| p.id),
-            visible: !self.status.recovery_required && presentation.is_some_and(|p| p.visible),
+            visible: !self.status.recovery_required
+                && self.visible_in(&self.state, self.status.app_filter_hidden),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             ..self.status.clone()
@@ -222,17 +223,33 @@ impl App {
     }
 
     pub fn presentation(&self) -> Option<(Key, [i32; 2])> {
-        if self.status.recovery_required {
+        if self.status.recovery_required
+            || !self.visible_in(&self.state, self.status.app_filter_hidden)
+        {
             return None;
         }
-        self.presentation_of(&self.state, false)
+        self.frame_of(&self.state)
+    }
+
+    pub fn visible_in(&self, state: &AppState, app_filter_hidden: bool) -> bool {
+        !app_filter_hidden && self.resolved_presentation(state).is_some_and(|p| p.visible)
+    }
+
+    pub fn update_app_filter(&mut self, executable: Option<&str>) -> bool {
+        let hidden = !self.state.settings.app_filter.allows(executable);
+        if self.status.app_filter_hidden == hidden {
+            return false;
+        }
+        self.status.app_filter_hidden = hidden;
+        self.changed(None, false);
+        true
     }
 
     pub fn selected_preset_of<'a>(&'a self, state: &'a AppState) -> Option<&'a Preset> {
         self.render_preset(state, self.resolved_presentation(state)?.preset)
     }
 
-    pub fn resolved_presentation(&self, state: &AppState) -> Option<Presentation> {
+    fn resolved_presentation(&self, state: &AppState) -> Option<Presentation> {
         let base = self
             .browse_preset
             .as_ref()
@@ -262,13 +279,7 @@ impl App {
         self.state = next;
     }
 
-    pub fn presentation_of(
-        &self,
-        state: &AppState,
-        include_hidden: bool,
-    ) -> Option<(Key, [i32; 2])> {
-        self.resolved_presentation(state)
-            .filter(|p| include_hidden || p.visible)?;
+    pub fn frame_of(&self, state: &AppState) -> Option<(Key, [i32; 2])> {
         let profile = state.active_profile()?;
         let preset = self.selected_preset_of(state)?;
         let monitor = self

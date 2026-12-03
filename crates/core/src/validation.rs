@@ -357,6 +357,7 @@ pub fn validate_state(state: &AppState) -> Result {
         "schema_version",
         "unsupported configuration version",
     )?;
+    state.settings.app_filter.validate()?;
     require(
         (1..=MAX_PRESETS).contains(&state.presets.len()),
         "presets",

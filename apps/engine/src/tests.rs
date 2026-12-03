@@ -13,6 +13,41 @@ fn application() -> Result<(tempfile::TempDir, Store, App)> {
 }
 
 #[test]
+fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    let hold = InputChord::key(0x24);
+    app.state.profiles[0].actions.hold_to_hide = Some(hold.clone());
+    app.state.settings.app_filter = AppFilter {
+        mode: AppFilterMode::Only,
+        apps: vec!["game.exe".into()],
+    };
+    let saved = app.state.clone();
+    let down = InputEvent {
+        device: 1,
+        key: hold.trigger,
+        down: true,
+    };
+    app.input(down);
+    assert!(app.update_app_filter(Some("chat.exe")));
+    assert!(!app.update_app_filter(None));
+    assert!(app.update_app_filter(Some("game.exe")));
+    assert!(!app.status().visible);
+    app.input(InputEvent {
+        down: false,
+        ..down
+    });
+    assert!(app.status().visible);
+    assert_eq!(app.state, saved);
+    assert!(app.save_at.is_none());
+    app.state.base_visible = false;
+    app.update_app_filter(None);
+    app.update_app_filter(Some("game.exe"));
+    assert!(!app.status().enabled);
+    assert!(!app.status().visible);
+    Ok(())
+}
+
+#[test]
 fn keyboard_removal_preserves_a_controller_hold_with_the_same_device_id() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let control = GamepadControl::South;
@@ -271,7 +306,7 @@ fn browse_selection_is_renderable_and_session_only() -> Result<()> {
         assert_eq!(app.state, before);
         assert_eq!(app.status().selected_preset, Some(preset.id));
         assert!(app.status().revision > revision);
-        let (key, center) = app.presentation_of(&app.state, true).unwrap();
+        let (key, center) = app.frame_of(&app.state).unwrap();
         assert_eq!(key.preset, preset.id);
         assert_eq!(center, [960, 540]);
         let rendered = app.render_preset(&app.state, key.preset).unwrap();
