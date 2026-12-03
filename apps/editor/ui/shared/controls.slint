@@ -55,6 +55,8 @@ export component ActionButton inherits Rectangle {
         x: (root.content-width - self.width) / 2; width: root.background-width;
         y: (root.height - self.height) / 2; height: root.background-height;
         border-radius: root.border-radius;
+        border-width: Theme.high-contrast && root.enabled && (root.focus-visible || root.selected) ? 1px : 0px;
+        border-color: Theme.text;
         background: !root.enabled ? transparent
             : root.danger && root.hover-feedback && touch.has-hover ? #B4232A
             : (root.hover-feedback && touch.has-hover) || root.focus-visible ? root.hover-color
