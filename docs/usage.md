@@ -67,11 +67,11 @@ in the **Global toggle** row in **Keybinds**.
 The **Global toggle** shortcut, header button and tray toggle all control the
 same master switch. Clearing its shortcut does not turn the overlay off.
 
-To show the crosshair only in your games, open **Settings > Display > Show crosshair**
-and choose **Only in selected apps**. Choose **Add app** to pick a running game or
+To show the crosshair only in your games, open **Settings > Display > Manage apps**
+and choose **Show only in selected apps**. Choose **Add app** to pick a running game or
 browse for its `.exe`. Select the game executable if it has a separate launcher.
-**Everywhere except selected apps** hides the crosshair in the apps you list.
-**Everywhere** turns filtering off and keeps your list.
+**Hide in selected apps** hides the crosshair in the apps you list.
+**Show everywhere** turns filtering off and keeps your list.
 
 The rule follows the focused app on both Desktop and Game Bar, across all profiles.
 With a nonempty filter, the crosshair also hides when Windows cannot identify the

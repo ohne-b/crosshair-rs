@@ -663,20 +663,6 @@ impl App {
                     store.set_switching_output(true);
                 }
             }
-            "app-filter-picker" => {
-                let apps = crosshair_platform::foreground::visible_apps();
-                let mut choices = vec![(
-                    "Browse for .exe…",
-                    "app-filter-browse".into(),
-                    String::new(),
-                )];
-                choices.extend(
-                    apps.iter()
-                        .filter(|name| !self.state.settings.app_filter.contains(name))
-                        .map(|name| (name.as_str(), "app-filter-add".into(), name.clone())),
-                );
-                self.menu("Add app", choices);
-            }
             "app-filter-browse" => {
                 if let Some(path) =
                     dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Executable, "")?

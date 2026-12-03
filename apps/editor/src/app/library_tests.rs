@@ -1,5 +1,6 @@
 use super::*;
 use crate::{PresetGroup, PresetRow};
+use slint::Model;
 use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
 use std::{cell::Cell, time::Duration};
 
@@ -120,7 +121,7 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     ui.show()?;
     snapshot(&window, "display-everywhere.png")?;
 
-    app.state.settings.app_filter.apps.push("Game.exe".into());
+    app.state.settings.app_filter.apps.push("Hades.exe".into());
     app.action("app-filter-mode", "1")?;
     let Some(Command::SetSettings {
         settings,
@@ -131,11 +132,11 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     };
     assert_eq!(expected_revision, app.state.revision);
     assert_eq!(settings.app_filter.mode, AppFilterMode::Only);
-    assert_eq!(settings.app_filter.apps, ["Game.exe"]);
+    assert_eq!(settings.app_filter.apps, ["Hades.exe"]);
     app.state.settings = settings;
-    app.action("app-filter-add", "GAME.EXE")?;
+    app.action("app-filter-add", "HADES.EXE")?;
     assert!(commands().is_empty());
-    app.action("app-filter-add", "Another Game.exe")?;
+    app.action("app-filter-add", "portal2.exe")?;
     let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
         anyhow::bail!("Adding a game must save its filename")
     };
@@ -147,26 +148,136 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     assert_eq!(store.get_visibility_reason(), "Hidden by app filter");
     snapshot(&window, "display-selected-apps.png")?;
 
-    let opens = Rc::new(Cell::new(0));
-    let observed = opens.clone();
-    store.on_action(move |action, _| {
-        if action == "app-filter-picker" {
-            observed.set(observed.get() + 1);
+    let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let paths = [
+        "explorer.exe",
+        "System32/magnify.exe",
+        "System32/mmc.exe",
+        "System32/notepad.exe",
+        "System32/WindowsPowerShell/v1.0/powershell.exe",
+        "System32/taskmgr.exe",
+        "System32/winver.exe",
+    ]
+    .map(|relative| windows.join(relative));
+    let mut options = vec![crate::AppPickerRow {
+        name: "Browse for executable…".into(),
+        ..Default::default()
+    }];
+    options.extend(paths.iter().map(|path| crate::AppPickerRow {
+        name: path.file_name().unwrap().to_str().unwrap().into(),
+        ..Default::default()
+    }));
+    crate::platform::app_picker::with_icon_factory(|factory| {
+        for (row, path) in options[1..].iter_mut().zip(&paths) {
+            if let Some(pixels) = crate::platform::app_picker::executable_icon(factory, path) {
+                row.icon = slint::Image::from_rgba8_premultiplied(pixels);
+            }
         }
     });
-    click(&ui, 955.0, 425.0); // Add app, below the two selected games.
-    let anchor = (store.get_menu_x(), store.get_menu_y());
-    assert!(anchor.0 <= 955.0 && anchor.0 > 870.0 && anchor.1 > 425.0 && anchor.1 < 465.0);
-    store.set_menu_x(0.0);
-    store.set_menu_y(0.0);
-    key(&ui, Key::Return);
-    assert_eq!(opens.get(), 2);
-    assert_eq!((store.get_menu_x(), store.get_menu_y()), anchor);
-
-    app.action("app-filter-remove", "Game.exe")?;
     assert!(
-        matches!(&commands()[..], [Command::SetSettings { settings, .. }] if settings.app_filter.apps == ["Another Game.exe"])
+        options[1].icon.size().width > 0,
+        "Explorer has a native icon"
     );
+    let opens = Rc::new(Cell::new(0));
+    let observed = opens.clone();
+    let picker_model = Rc::new(RefCell::new(Weak::new()));
+    let last_opened = picker_model.clone();
+    store.on_app_picker_options(move || {
+        observed.set(observed.get() + 1);
+        let rows = Rc::new(slint::VecModel::from(options.clone()));
+        *last_opened.borrow_mut() = Rc::downgrade(&rows);
+        rows.into()
+    });
+    click(&ui, 950.0, 300.0); // Manage apps.
+    slint::platform::update_timers_and_animations();
+    assert_eq!(store.get_modal_kind(), 6);
+    assert_eq!(opens.get(), 0);
+    snapshot(&window, "app-filter-dialog.png")?;
+
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let recorded = actions.clone();
+    store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
+    click(&ui, 805.0, 422.0); // Add app.
+    slint::platform::update_timers_and_animations();
+    assert_eq!(opens.get(), 1);
+    snapshot(&window, "app-filter-picker.png")?;
+    key(&ui, Key::Escape);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(store.get_modal_kind(), 6);
+    assert_eq!(
+        picker_model.borrow().strong_count(),
+        0,
+        "dismissal releases the icon model"
+    );
+    assert!(actions.borrow().is_empty());
+    key(&ui, Key::Return); // Reopen the picker from its button.
+    assert_eq!(opens.get(), 2);
+    key(&ui, Key::DownArrow);
+    key(&ui, Key::Return);
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("app-filter-add".into(), "explorer.exe".into()))
+    );
+    click(&ui, 805.0, 422.0);
+    click(&ui, 707.0, 526.0); // Third visible row in the menu.
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("app-filter-add".into(), "magnify.exe".into()))
+    );
+    click(&ui, 455.0, 287.0); // Show everywhere.
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("app-filter-mode".into(), "0".into()))
+    );
+    app.state.settings.app_filter.mode = AppFilterMode::Everywhere;
+    app.refresh();
+    slint::platform::update_timers_and_animations();
+    assert_eq!(store.get_selected_apps().row_count(), 0);
+    assert_eq!(opens.get(), 3);
+    key(&ui, Key::UpArrow); // Wrap from Everywhere to Hide in selected apps.
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("app-filter-mode".into(), "2".into()))
+    );
+    app.state.settings.app_filter.mode = AppFilterMode::Except;
+    app.refresh();
+    slint::platform::update_timers_and_animations();
+    assert_eq!(store.get_selected_apps().row_count(), 2);
+    assert!(actions.borrow().is_empty());
+    key(&ui, Key::Escape);
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("modal-cancel".into(), "".into()))
+    );
+
+    app.action("app-filter-remove", "Hades.exe")?;
+    assert!(
+        matches!(&commands()[..], [Command::SetSettings { settings, .. }] if settings.app_filter.apps == ["portal2.exe"])
+    );
+    if std::env::var_os("CROSSHAIR_UI_SNAPSHOT").is_some() {
+        app.state.settings.app_filter.mode = AppFilterMode::Only;
+        app.state.settings.app_filter.apps = [
+            "Celeste.exe",
+            "DeadCells.exe",
+            "Hades.exe",
+            "HollowKnight.exe",
+            "portal2.exe",
+            "Risk of Rain 2.exe",
+            "SlayTheSpire.exe",
+            "Terraria.exe",
+        ]
+        .map(String::from)
+        .to_vec();
+        app.refresh();
+        store.set_keyboard_navigation(false);
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(32.0, 48.0),
+        });
+        snapshot(&window, "app-filter-eight-apps.png")?;
+        click(&ui, 805.0, 354.0);
+        assert_eq!(opens.get(), 4);
+        snapshot(&window, "app-filter-eight-apps-picker.png")?;
+    }
     Ok(())
 }
 

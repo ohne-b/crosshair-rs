@@ -379,6 +379,15 @@ pub fn run() -> Result<()> {
         .on_commit_focused_input(slint::platform::update_timers_and_animations);
     ui.global::<Store>()
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
+    ui.global::<Store>().on_app_picker_options(|| {
+        let mut apps = Vec::new();
+        dispatch(|app| {
+            apps = crosshair_platform::foreground::visible_apps();
+            apps.retain(|candidate| !app.state.settings.app_filter.contains(&candidate.name));
+            Ok(())
+        });
+        crate::platform::app_picker::options(apps)
+    });
     ui.global::<Store>()
         .on_format_number(|value| crate::features::designer::format_number(value).into());
     ui.global::<Store>()

@@ -933,6 +933,7 @@ dependencies = [
  "crosshair-core",
  "crosshair-platform",
  "crosshair-renderer",
+ "futures-channel",
  "raw-window-handle",
  "serde",
  "serde_json",
