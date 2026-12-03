@@ -1,6 +1,7 @@
 mod animation;
 mod commands;
 mod completion;
+mod foreground;
 mod output;
 
 use std::{
@@ -116,6 +117,7 @@ struct Runtime {
     app: App,
     root: PathBuf,
     window: Window,
+    foreground: Option<foreground::Foreground>,
     overlay: DesktopOverlay,
     input: Option<input::Registration>,
     gamepads: Option<input::gamepad::Gamepads>,
@@ -287,6 +289,7 @@ pub fn run(options: Options) -> Result<()> {
         app,
         root,
         window,
+        foreground: None,
         overlay,
         input,
         gamepads: None,
@@ -326,6 +329,7 @@ pub fn run(options: Options) -> Result<()> {
         preview_generation: 0,
         animation: animation::AnimationOutput::default(),
     };
+    foreground::restore(&mut runtime.app, &mut runtime.foreground);
     if recovery.as_ref().is_some_and(|r| r.restart.reopen_editor) {
         runtime.open_editor()?;
     }
@@ -425,6 +429,9 @@ pub fn run(options: Options) -> Result<()> {
                     } else {
                         message.wParam.0 == PBT_APMSUSPEND as usize
                     };
+                    if !runtime.suspended {
+                        runtime.sample_foreground();
+                    }
                     runtime.displays();
                     runtime.refresh();
                 }
@@ -436,6 +443,10 @@ pub fn run(options: Options) -> Result<()> {
                     let _ = TranslateMessage(&message);
                     DispatchMessageW(&message);
                 },
+            }
+        } else if message.message == foreground::CHANGED && message.hwnd.is_invalid() {
+            if !runtime.suspended && runtime.sample_foreground() {
+                runtime.refresh();
             }
         } else {
             unsafe {
@@ -789,7 +800,7 @@ impl Runtime {
                 self.cancel_animation_frame();
                 self.overlay.hide();
                 self.last_image = None;
-                if !self.changing_output()
+                if !self.preparing_widget()
                     && let Some(widget) = &self.widget
                 {
                     widget.present(None, [0, 0], false);

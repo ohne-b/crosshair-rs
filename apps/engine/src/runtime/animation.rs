@@ -149,10 +149,7 @@ impl Runtime {
     }
 
     pub(super) fn sync_animation(&mut self) {
-        let key = self
-            .app
-            .presentation_of(&self.app.state, true)
-            .map(|(key, _)| key);
+        let key = self.app.frame_of(&self.app.state).map(|(key, _)| key);
         let definition = self.app.selected_preset_of(&self.app.state).map(|preset| {
             self.preview
                 .as_ref()
@@ -302,7 +299,7 @@ impl Runtime {
                 self.app.status.render_error = Some(self.widget_unavailable().into());
             }
         } else {
-            if !self.changing_output()
+            if !self.preparing_widget()
                 && let Some(widget) = &self.widget
             {
                 widget.present(None, [0, 0], false);
