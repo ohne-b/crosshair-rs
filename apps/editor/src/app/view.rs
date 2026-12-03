@@ -865,6 +865,9 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             let store = ui.global::<Store>();
             let was_menu = store.get_modal_kind() == 3;
+            if store.get_modal_kind() == 7 {
+                store.set_code_preview(slint::Image::default());
+            }
             store.set_modal_kind(0);
             if was_menu {
                 store.set_modal_options(ModelRc::default());

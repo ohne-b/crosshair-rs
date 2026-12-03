@@ -51,6 +51,34 @@ The engine uses SDL 3 through the Rust `sdl3` crate for gamepad input. The
 bundled notices include SDL's zlib license and the license files for its
 embedded HIDAPI and yuv2rgb code. [SDL source](https://github.com/libsdl-org/SDL).
 
+## Game crosshair codes
+
+The Rust importers use format references and test vectors from the following
+MIT-licensed projects.
+
+- [csgo-sharecode](https://github.com/akiver/csgo-sharecode), Copyright (c) 2017-present AkiVer.
+- [cs2-crosshair](https://github.com/setposgg/cs2-crosshair), Copyright (c) 2026 setpos.gg.
+- [node-valapi](https://github.com/valapi/node-valapi), Copyright (c) 2024 Ing Project.
+- [crosshair-codes](https://github.com/genesy/crosshair-codes), Copyright (c) 2023 Gene Sy.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Microsoft components
 
 The Game Bar host uses **Microsoft.Gaming.XboxGameBar 7.3.2607010**. The package

@@ -182,7 +182,7 @@ Toolbar: editable document name, File, undo/redo, Save and Share. Save or
 `Ctrl+S` commits the draft; ordinary edits never save automatically. The editor
 updates its canvas and sends a validated transient preview to the engine without
 changing the stored preset. File offers New, Open, Import, Duplicate and Export
-crosshair. Share offers that same editable preset export alongside PNG and SVG.
+crosshair. Share exports the editable preset, PNG and SVG, and copies game sharecodes.
 
 The layer list has a collapse chevron, ordered names, visibility and per-row trash.
 Rename from the row; reorder by dragging, with neighboring rows moving aside. No footer menus
@@ -445,7 +445,7 @@ ambiguous minimize-on-close option. Use Windows minimize to minimize.
 
 ## Ownership and folders
 
-One Cargo workspace, two product Rust binaries, three shared crates and a small
+One Cargo workspace, two product Rust binaries, shared crates and a small
 SDK host. Create directories with working code, never empty future scaffolding.
 Separate domain, platform and presentation like TDM without its web/Python stack.
 
@@ -481,6 +481,7 @@ apps/
     CrosshairWidget/            # SDK activation, pixels, lifecycle
 crates/
   core/src/                     # IDs/documents/bindings/validation/protocol
+  crosshair-sharecodes/src/     # offline CS2 and VALORANT sharecode formats
   renderer/src/                 # geometry/text/assets/effects/raster/cache
   platform/src/                 # shared Windows identity and authenticated pipes
 assets/
@@ -581,6 +582,13 @@ slightly from the raster renderer. SVG output is capped at 16 MiB.
 All Share exports use the current draft without saving it. Imports validate the whole
 graph, create/remap IDs and merge once; all-data Replace requires explicit backup
 and confirmation. No partially applied imports or executable content.
+
+The editor converts between native layers and each game's static crosshair settings.
+The independent sharecode crate handles the game formats offline. Paste previews
+the converted layers on the rendering worker. Saving uses the engine's AddPreset
+command. Before a code reaches the clipboard, the preview worker compares its
+re-imported static raster with the open draft at design scale. CS2 exports use the selected monitor's height, with a
+1080p reference when monitor information is unavailable.
 
 Accept PNG/JPEG/static SVG and GIF's first frame, labeled static in the dialog.
 Normalize orientation/color handling to documented sRGB premultiplied pixels.

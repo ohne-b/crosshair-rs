@@ -1,10 +1,30 @@
 use super::*;
 
 impl App {
+    pub(super) fn preview_game_code(&mut self, code: &str) -> Result<()> {
+        let preset = crate::features::game_codes::preset(code)?;
+        let ui = self.window()?;
+        ui.global::<Store>()
+            .set_code_preview(slint::Image::default());
+        self.show_modal(7, &preset.name, "", "Save to library", "", "");
+        self.modal = Modal::ImportCode(Box::new(preset));
+        self.render();
+        Ok(())
+    }
+
     pub(super) fn confirm_modal(&mut self, value: &str, alternate: bool) -> Result<()> {
+        if matches!(self.modal, Modal::ImportCode(_)) {
+            let ui = self.window()?;
+            if !ui.global::<Store>().get_can_save_code() {
+                return Ok(());
+            }
+        }
         let modal = std::mem::replace(&mut self.modal, Modal::None);
         self.hide_modal();
         match modal {
+            Modal::ImportCode(preset) => {
+                self.send("import-code", Command::AddPreset { preset: *preset })?;
+            }
             Modal::RenamePreset(id) => {
                 self.action("commit-preset-name", &format!("{id}:{value}"))?;
             }

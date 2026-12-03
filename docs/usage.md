@@ -9,6 +9,13 @@ inline and star favorites to find them again.
 In **Saved**, choose **Import** and drop a `.json` or `.crosshair` file onto
 the popover, or choose **Browse files**.
 
+To reuse a CS2 or VALORANT crosshair, copy its code and choose **Import → Paste
+crosshair code**. Check the preview and choose **Save to library**. The saved
+layers are editable. This imports the crosshair at rest and uses VALORANT's
+primary profile. CS2 pixel codes keep the dimensions at which they were authored.
+Older CS:GO codes omit the resolution, so their sizes use a 1080p reference.
+CS2's top-left outline is approximated with a thin outline on all sides.
+
 Designer changes preview immediately. Choose **Save** or press **Ctrl+S** to save
 the design. Closing or opening another document with changes offers
 **Save**, **Discard** or **Cancel**. A lost connection keeps your unsaved draft;
@@ -34,6 +41,10 @@ outline and blur. Choose **Share → Editable preset (.json)** to export the cur
 draft, including unsaved layer and animation edits. Use **File → Import** to add
 it to your library as an editable preset. **Share** also exports transparent PNG
 and SVG images.
+Choose **Share → Copy CS2 code** or **Copy VALORANT code** to paste the current
+design into that game's crosshair settings. Export uses the static design at rest.
+Animations and separate scope settings stay outside the exported code.
+If a layer or setting cannot be represented, the editor explains what to change.
 SVG keeps shapes and text as vectors, embeds images at output resolution and
 outlines as pixels. Blur and image sampling can differ slightly. SVG files are limited
 to 16 MiB; use PNG for larger image-heavy designs.

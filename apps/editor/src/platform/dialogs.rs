@@ -8,7 +8,8 @@ use windows::{
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
             DataExchange::{
-                CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+                CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+                OpenClipboard, SetClipboardData,
             },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         },
@@ -126,9 +127,21 @@ impl Drop for Clipboard {
 }
 
 pub fn copy(owner: HWND, text: &str) -> Result<()> {
+    copy_if_current(owner, text, None)
+}
+
+pub fn clipboard_sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+pub fn copy_if_current(owner: HWND, text: &str, sequence: Option<u32>) -> Result<()> {
     unsafe {
         OpenClipboard(Some(owner)).context("The clipboard is in use. Retry.")?;
         let _clipboard = Clipboard;
+        ensure!(
+            sequence.is_none_or(|s| s == clipboard_sequence()),
+            "The clipboard changed. Copy the game code again."
+        );
         let data = wide(text);
         let memory = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2)?;
         let pointer = GlobalLock(memory);
@@ -149,15 +162,20 @@ pub fn copy(owner: HWND, text: &str) -> Result<()> {
 }
 
 pub fn paste(owner: HWND) -> Result<String> {
+    paste_limited(owner, crosshair_core::MAX_CONFIG_BYTES * 2)
+}
+
+pub fn paste_limited(owner: HWND, max_bytes: usize) -> Result<String> {
     unsafe {
         OpenClipboard(Some(owner)).context("The clipboard is in use. Retry.")?;
         let _clipboard = Clipboard;
-        let memory = HGLOBAL(GetClipboardData(13)?.0);
-        let size = GlobalSize(memory);
-        ensure!(
-            size <= crosshair_core::MAX_CONFIG_BYTES * 2,
-            "Clipboard exceeds the document limit"
+        let memory = HGLOBAL(
+            GetClipboardData(13)
+                .context("The clipboard does not contain text to paste.")?
+                .0,
         );
+        let size = GlobalSize(memory);
+        ensure!(size <= max_bytes, "Clipboard text exceeds the import limit");
         let pointer = GlobalLock(memory);
         ensure!(!pointer.is_null(), "Could not read clipboard");
         let data = std::slice::from_raw_parts(pointer.cast::<u16>(), size / 2);

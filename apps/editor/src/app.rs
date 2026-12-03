@@ -127,6 +127,7 @@ enum Capture {
 
 enum Modal {
     None,
+    ImportCode(Box<Preset>),
     Menu(Vec<(String, String)>),
     RenamePreset(Id),
     RenameLayer(Id),
@@ -590,6 +591,16 @@ impl App {
             .cloned()
             .collect();
         self.preview_generation = self.preview.request(preview::Request {
+            code_preview: match &self.modal {
+                Modal::ImportCode(preset)
+                    if self.ui.upgrade().is_some_and(|ui| {
+                        ui.global::<Store>().get_code_preview().size().width == 0
+                    }) =>
+                {
+                    Some((**preset).clone())
+                }
+                _ => None,
+            },
             view: self.canvas_view(),
             document: self.document.draft.clone(),
             presets,

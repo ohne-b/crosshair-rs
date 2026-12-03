@@ -645,6 +645,20 @@ impl App {
                     self.refresh_canvas_view()?;
                 }
             }
+            Event::Preview(preview::Event::CodePreview { id, result }) => {
+                if matches!(&self.modal, Modal::ImportCode(preset) if preset.id == id) {
+                    match result {
+                        Ok(raster) => self
+                            .window()?
+                            .global::<Store>()
+                            .set_code_preview(preview::image(&raster)),
+                        Err(message) => {
+                            self.hide_modal();
+                            self.error(message);
+                        }
+                    }
+                }
+            }
             Event::Preview(preview::Event::Thumbnail {
                 id,
                 revision,
@@ -712,6 +726,27 @@ impl App {
                 }
                 self.preview_error = Some(message.clone());
                 self.error(message);
+            }
+            Event::Preview(preview::Event::Sharecode {
+                original,
+                clipboard_sequence,
+                result,
+            }) => {
+                let ui = self.window()?;
+                let store = ui.global::<Store>();
+                if store.get_page() == 1
+                    && !store.get_read_only()
+                    && self
+                        .document
+                        .draft
+                        .as_ref()
+                        .is_some_and(|p| crate::features::designer::same_design(p, &original))
+                {
+                    let code = result.map_err(anyhow::Error::msg)?;
+                    dialogs::copy_if_current(self.hwnd()?, &code, Some(clipboard_sequence))?;
+                    store.set_game_code_copied(true);
+                    store.set_error(SharedString::default());
+                }
             }
             Event::Preview(preview::Event::Error(message)) => {
                 if self.closing {
