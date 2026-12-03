@@ -29,7 +29,7 @@ export component AppWindow inherits Window {
     in property <bool> dragging-import-file;
     callback file-pointer() -> { x: float, y: float };
     property <length> import-width: min(280px * Theme.text-scale, root.width - 16px);
-    property <length> import-height: max(176px, 104px + 56px * Theme.text-scale) + (root.import-page == 0 ? max(32px, 12px * Theme.text-scale + 16px) + 12px : 0px);
+    property <length> import-height: max(176px, 104px + 56px * Theme.text-scale) + (root.import-page == 0 ? max(32px, 12px * Theme.text-scale + 16px) + 4px : 0px);
     property <length> import-left: clamp(Store.menu-x * 1px - (root.import-page == 1 ? root.import-width / 2 : root.import-width), 8px, root.width - root.import-width - 8px);
     property <length> import-top: clamp(Store.menu-y * 1px - (root.import-page == 1 ? root.import-height : 0px), 8px, root.height - root.import-height - 8px);
     function over-import() -> bool {

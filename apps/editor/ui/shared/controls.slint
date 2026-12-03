@@ -132,8 +132,10 @@ export component ImportPanel inherits Rectangle {
         }
         Text { text: root.instruction; color: Theme.text; font-size: 12px * Theme.text-scale; horizontal-alignment: center; wrap: word-wrap; }
         Text { text: root.formats; color: Theme.muted; font-size: 11px * Theme.text-scale; horizontal-alignment: center; wrap: word-wrap; }
-        browse-button := ActionButton { text: "Browse files"; icon: root.icon; clicked => { root.browse(); } }
-        if root.show-paste: ActionButton { text: "Paste crosshair code"; icon: @image-url("../../../../assets/icons/clipboard.svg"); clicked => { root.paste(); } }
+        VerticalLayout { spacing: 4px;
+            browse-button := ActionButton { text: "Browse files"; icon: root.icon; clicked => { root.browse(); } }
+            if root.show-paste: ActionButton { text: "Paste crosshair code"; icon: @image-url("../../../../assets/icons/clipboard.svg"); clicked => { root.paste(); } }
+        }
     }
 }
 
