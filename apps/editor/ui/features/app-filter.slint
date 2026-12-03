@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Store } from "../shared/models.slint";
+import { AppPickerRow, Store } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
 import { ActionButton, Divider } from "../shared/controls.slint";
 import { MenuPanel } from "../shared/menu.slint";
@@ -76,7 +76,7 @@ export component AppFilterDialog inherits Rectangle {
                 HorizontalLayout { spacing: 8px;
                     Text { text: Store.app-filter-mode == 1 ? "Included apps" : "Excluded apps"; color: Theme.text; font-size: 12px * Theme.text-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                     add := ActionButton {
-                        property <[string]> options;
+                        property <[AppPickerRow]> options;
                         property <bool> picker-open: picker.is-open;
                         changed picker-open => { if !self.picker-open { self.options = []; } }
                         text: "Add app"; icon: @image-url("../../../../assets/icons/plus.svg"); enabled: root.editable;
@@ -87,11 +87,13 @@ export component AppFilterDialog inherits Rectangle {
                             height: min(root.available-height / 2, min(add.options.length, 8) * max(32px, 12px * Theme.text-scale + 16px) + 8px);
                             close-policy: close-on-click-outside; forward-focus: choices;
                             choices := MenuPanel {
-                                options: add.options;
+                                count: add.options.length;
+                                text-at(index) => { return add.options[index].name; }
+                                native-icon-at(index) => { return add.options[index].icon; }
                                 action-at(index) => { return index == 0 ? "app-filter-browse" : "app-filter-add"; }
                                 dismissed => { picker.close(); add.focus(); }
                                 chosen(index) => {
-                                    let name = add.options[index];
+                                    let name = add.options[index].name;
                                     picker.close(); add.focus();
                                     if root.editable { Store.action(index == 0 ? "app-filter-browse" : "app-filter-add", name); }
                                 }

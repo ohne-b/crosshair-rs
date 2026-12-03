@@ -5,6 +5,10 @@ import { ScrollView } from "std-widgets.slint";
 
 export component MenuPanel inherits Rectangle {
     in property <[string]> options: Store.modal-options;
+    in property <int> count: root.options.length;
+    pure callback text-at(int) -> string;
+    text-at(index) => { return root.options[index]; }
+    pure callback native-icon-at(int) -> image;
     pure callback action-at(int) -> string;
     action-at(index) => { return Store.modal-actions[index]; }
     callback dismissed;
@@ -27,22 +31,26 @@ export component MenuPanel inherits Rectangle {
         key-pressed(event) => {
             if event.text == Key.Escape { root.dismissed(); return accept; }
             if event.text == Key.Return || event.text == Key.Space { root.chosen(root.highlighted); return accept; }
-            if event.text == Key.UpArrow || event.text == Key.DownArrow { root.highlighted = clamp(root.highlighted + (event.text == Key.DownArrow ? 1 : -1), 0, root.options.length - 1); keys.focus(); return accept; }
+            if event.text == Key.UpArrow || event.text == Key.DownArrow { root.highlighted = clamp(root.highlighted + (event.text == Key.DownArrow ? 1 : -1), 0, root.count - 1); keys.focus(); return accept; }
             if event.text == Key.Home { root.highlighted = 0; keys.focus(); return accept; }
-            if event.text == Key.End { root.highlighted = root.options.length - 1; keys.focus(); return accept; }
+            if event.text == Key.End { root.highlighted = root.count - 1; keys.focus(); return accept; }
             return reject;
         }
         items := ScrollView {
             x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
             horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout { spacing: 0px; alignment: start;
-                for option[index] in root.options: ActionButton {
+                for index in root.count: ActionButton {
+                    property <string> option: root.text-at(index);
+                    property <image> native-icon: root.native-icon-at(index);
                     property <string> action: root.action-at(index);
                     enabled: true; text: option; align-left: true; quiet: true;
                     height: root.item-height; horizontal-stretch: 1;
                     selected: index == root.highlighted;
                     changed has-focus => { if self.has-focus { root.highlighted = index; } }
-                    icon: option == "Crosshair" ? @image-url("../../../../assets/icons/crosshair.svg")
+                    tint-icon: self.native-icon.width == 0;
+                    icon: self.native-icon.width > 0 ? self.native-icon
+                        : option == "Crosshair" ? @image-url("../../../../assets/icons/crosshair.svg")
                         : option == "Rectangle" ? @image-url("../../../../assets/icons/square.svg")
                         : option == "Ellipse" ? @image-url("../../../../assets/icons/circle.svg")
                         : option == "Triangle" ? @image-url("../../../../assets/icons/triangle.svg")

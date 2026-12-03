@@ -148,9 +148,36 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     assert_eq!(store.get_visibility_reason(), "Hidden by app filter");
     snapshot(&window, "display-selected-apps.png")?;
 
-    let options = ["Browse for executable…", "explorer.exe", "magnify.exe"]
-        .map(SharedString::from)
-        .to_vec();
+    let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let paths = [
+        "explorer.exe",
+        "System32/magnify.exe",
+        "System32/mmc.exe",
+        "System32/notepad.exe",
+        "System32/WindowsPowerShell/v1.0/powershell.exe",
+        "System32/taskmgr.exe",
+        "System32/winver.exe",
+    ]
+    .map(|relative| windows.join(relative));
+    let mut options = vec![crate::AppPickerRow {
+        name: "Browse for executable…".into(),
+        ..Default::default()
+    }];
+    options.extend(paths.iter().map(|path| crate::AppPickerRow {
+        name: path.file_name().unwrap().to_str().unwrap().into(),
+        ..Default::default()
+    }));
+    crate::platform::app_picker::with_icon_factory(|factory| {
+        for (row, path) in options[1..].iter_mut().zip(&paths) {
+            if let Some(pixels) = crate::platform::app_picker::executable_icon(factory, path) {
+                row.icon = slint::Image::from_rgba8_premultiplied(pixels);
+            }
+        }
+    });
+    assert!(
+        options[1].icon.size().width > 0,
+        "Explorer has a native icon"
+    );
     let opens = Rc::new(Cell::new(0));
     let observed = opens.clone();
     let picker_model = Rc::new(RefCell::new(Weak::new()));
@@ -180,7 +207,7 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     assert_eq!(
         picker_model.borrow().strong_count(),
         0,
-        "dismissal releases the picker model"
+        "dismissal releases the icon model"
     );
     assert!(actions.borrow().is_empty());
     key(&ui, Key::Return); // Reopen the picker from its button.

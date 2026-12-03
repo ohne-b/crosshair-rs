@@ -1,4 +1,5 @@
 use crosshair_core::{compare_executables, validate_executable};
+use std::path::PathBuf;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM},
@@ -15,10 +16,18 @@ use windows::{
 use crate::identity::{owned, process_image_path, raw};
 
 pub fn current_executable() -> Option<String> {
-    window_executable(unsafe { GetForegroundWindow() })
+    window_executable(unsafe { GetForegroundWindow() })?
+        .file_name()?
+        .to_str()
+        .map(str::to_owned)
 }
 
-pub fn visible_apps() -> Vec<String> {
+pub struct VisibleApp {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+pub fn visible_apps() -> Vec<VisibleApp> {
     unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
         unsafe {
             if !IsWindowVisible(window).as_bool()
@@ -34,21 +43,25 @@ pub fn visible_apps() -> Vec<String> {
                 size_of::<u32>() as u32,
             );
             if cloaked == 0
-                && let Some(name) = window_executable(window)
-                && validate_executable(&name).is_ok()
+                && let Some(path) = window_executable(window)
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && validate_executable(name).is_ok()
             {
-                (*(data.0 as *mut Vec<String>)).push(name);
+                (*(data.0 as *mut Vec<VisibleApp>)).push(VisibleApp {
+                    name: name.to_owned(),
+                    path,
+                });
             }
         }
         true.into()
     }
 
-    let mut apps = Vec::<String>::new();
+    let mut apps = Vec::<VisibleApp>::new();
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM((&raw mut apps) as isize));
     }
-    apps.sort_by(|a, b| compare_executables(a, b));
-    apps.dedup_by(|a, b| compare_executables(a, b).is_eq());
+    apps.sort_by(|a, b| compare_executables(&a.name, &b.name));
+    apps.dedup_by(|a, b| compare_executables(&a.name, &b.name).is_eq());
     apps
 }
 
@@ -58,21 +71,23 @@ fn process_id(window: HWND) -> u32 {
     pid
 }
 
-fn executable(pid: u32) -> Option<String> {
+fn executable(pid: u32) -> Option<PathBuf> {
     if pid == 0 {
         return None;
     }
     let process =
         unsafe { owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?) };
-    let path = process_image_path(raw(&process)).ok()?;
-    Some(path.file_name()?.to_str()?.to_owned())
+    process_image_path(raw(&process)).ok()
 }
 
-fn window_executable(window: HWND) -> Option<String> {
+fn window_executable(window: HWND) -> Option<PathBuf> {
     let owner = process_id(window);
-    let name = executable(owner)?;
-    if !name.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
-        return Some(name);
+    let path = executable(owner)?;
+    if !path
+        .file_name()?
+        .eq_ignore_ascii_case("ApplicationFrameHost.exe")
+    {
+        return Some(path);
     }
 
     // A hosted app puts its content in child windows owned by the app process.
@@ -123,7 +138,7 @@ mod tests {
     };
 
     #[test]
-    fn window_lookup_returns_only_the_owning_executable_name() -> anyhow::Result<()> {
+    fn window_lookup_resolves_the_owning_executable() -> anyhow::Result<()> {
         let window = unsafe {
             CreateWindowExW(
                 Default::default(),
@@ -140,14 +155,9 @@ mod tests {
                 None,
             )?
         };
-        let name = window_executable(window);
+        let path = window_executable(window);
         unsafe { DestroyWindow(window)? };
-        assert_eq!(
-            name.as_deref(),
-            std::env::current_exe()?
-                .file_name()
-                .and_then(|n| n.to_str())
-        );
+        assert_eq!(path, Some(std::env::current_exe()?));
         assert_eq!(window_executable(HWND::default()), None);
         Ok(())
     }

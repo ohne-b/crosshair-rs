@@ -380,17 +380,13 @@ pub fn run() -> Result<()> {
     ui.global::<Store>()
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
     ui.global::<Store>().on_app_picker_options(|| {
-        let mut options = vec![SharedString::from("Browse for executable…")];
+        let mut apps = Vec::new();
         dispatch(|app| {
-            options.extend(
-                crosshair_platform::foreground::visible_apps()
-                    .into_iter()
-                    .filter(|name| !app.state.settings.app_filter.contains(name))
-                    .map(SharedString::from),
-            );
+            apps = crosshair_platform::foreground::visible_apps();
+            apps.retain(|candidate| !app.state.settings.app_filter.contains(&candidate.name));
             Ok(())
         });
-        options.as_slice().into()
+        crate::platform::app_picker::options(apps)
     });
     ui.global::<Store>()
         .on_format_number(|value| crate::features::designer::format_number(value).into());

@@ -1,3 +1,4 @@
+export struct AppPickerRow { name: string, icon: image }
 export struct PresetRow { id: string, name: string, thumbnail: image, selected: bool, favorite: bool }
 export struct PresetGroup { items: [PresetRow] }
 export struct LayerRow { id: string, name: string, kind: string, selected: bool, shown: bool, locked: bool }
@@ -125,7 +126,7 @@ export global Store {
     in-out property <int> app-filter-mode;
     in-out property <[string]> selected-apps;
     in-out property <bool> app-filter-unavailable;
-    callback app-picker-options() -> [string];
+    callback app-picker-options() -> [AppPickerRow];
     in-out property <float> output-scale: 1;
     in-out property <float> output-x: 0;
     in-out property <float> output-y: 0;
