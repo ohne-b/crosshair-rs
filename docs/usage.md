@@ -6,8 +6,8 @@ Create a crosshair in **Crosshairs**, then open it in **Designer**. Add crosshai
 shape, image or drawing layers from the bottom palette. Open the **Image** tool
 to drop an image into its popover or choose **Browse files**. Rename crosshairs
 inline and star favorites to find them again.
-In **Saved**, choose **Import** and drop a `.json` or `.crosshair` file onto
-the popover, or choose **Browse files**.
+Choose **Import** in **Saved** or **File → Import** in **Designer**. Drop a
+`.json` or `.crosshair` file onto the popover, or choose **Browse files**.
 
 To reuse a CS2 or VALORANT crosshair, copy its code and choose **Import → Paste
 crosshair code**. Check the preview and choose **Save to library**. The saved

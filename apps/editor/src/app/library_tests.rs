@@ -521,6 +521,53 @@ fn file_menu_fits_its_five_icon_rows_at_both_text_sizes() -> Result<()> {
 }
 
 #[test]
+fn designer_file_import_accepts_presets_and_pasted_codes() -> Result<()> {
+    let (ui, _window) = pixel_test_window()?;
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    let store = ui.global::<Store>();
+    store.set_page(1);
+    store.set_connected(true);
+    store.set_document_open(true);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    store.on_action(move |name, value| recorded.borrow_mut().push((name, value)));
+    let pointer = Rc::new(Cell::new((0.0, 0.0)));
+    let pos = pointer.clone();
+    ui.on_file_pointer(move || pos.get());
+    ui.show()?;
+    ui.window().take_snapshot()?;
+
+    let open = || {
+        slint::platform::update_timers_and_animations();
+        click(&ui, 315.0, 70.0);
+        let anchor = (store.get_menu_x(), store.get_menu_y());
+        click(&ui, anchor.0 + 55.0, anchor.1 + 92.0);
+        assert_eq!((store.get_menu_x(), store.get_menu_y()), anchor);
+        assert!(!ui.get_image_drop_target());
+    };
+    open();
+    key(&ui, Key::Return);
+    open();
+    key(&ui, Key::Tab);
+    key(&ui, Key::Return);
+    open();
+    pointer.set((store.get_menu_x() + 25.0, store.get_menu_y() + 25.0));
+    ui.invoke_file_dropped("layer.png".into(), false);
+    ui.invoke_file_dropped("crosshair.json".into(), true);
+    assert_eq!(
+        *events.borrow(),
+        [
+            ("import".into(), "".into()),
+            ("paste-game-code".into(), "".into()),
+            ("import".into(), "crosshair.json".into())
+        ]
+    );
+    assert!(ui.get_image_drop_target());
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn share_menu_dispatches_each_draft_export_at_both_text_sizes() -> Result<()> {
     let (ui, _window) = pixel_test_window()?;
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));

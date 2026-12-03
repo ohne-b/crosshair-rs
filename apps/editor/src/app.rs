@@ -482,7 +482,7 @@ pub fn run() -> Result<()> {
         if let Some(ui) = drop_ui.upgrade() {
             use slint::winit_030::winit::event::WindowEvent;
             let accepts = |path: &std::path::Path| {
-                let kind = if ui.global::<Store>().get_page() == 1 {
+                let kind = if ui.get_image_drop_target() {
                     dialogs::FileKind::Image
                 } else {
                     dialogs::FileKind::Document
