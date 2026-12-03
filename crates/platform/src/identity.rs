@@ -68,16 +68,7 @@ impl Identity {
             let logon_sid = sid_string(groups.Groups[0].Sid)?;
             let mut session = 0;
             ProcessIdToSessionId(pid, &mut session)?;
-            let mut path = vec![0; 32_768];
-            let mut length = path.len() as u32;
-            QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                PWSTR(path.as_mut_ptr()),
-                &mut length,
-            )?;
-            let image =
-                PathBuf::from(String::from_utf16(&path[..length as usize])?).canonicalize()?;
+            let image = process_image_path(process)?.canonicalize()?;
             let package = package_name(process)?;
             Ok(Self {
                 user_sid,
@@ -171,6 +162,35 @@ pub fn wide(value: &str) -> Vec<u16> {
 }
 pub fn raw(handle: &OwnedHandle) -> HANDLE {
     HANDLE(handle.as_raw_handle())
+}
+
+pub(crate) fn process_image_path(process: HANDLE) -> Result<PathBuf> {
+    let mut buffer = vec![0; 260];
+    loop {
+        let mut length = buffer.len() as u32;
+        let result = unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut length,
+            )
+        };
+        match result {
+            Ok(()) => {
+                return Ok(PathBuf::from(String::from_utf16(
+                    &buffer[..length as usize],
+                )?));
+            }
+            Err(error)
+                if error.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult()
+                    && buffer.len() < 32_768 =>
+            {
+                buffer.resize(32_768, 0);
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 /// # Safety
