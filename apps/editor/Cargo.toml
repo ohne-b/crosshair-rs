@@ -11,7 +11,7 @@ build = "build.rs"
 [dependencies]
 anyhow.workspace = true
 crosshair-core.workspace = true
-crosshair-codes = { path = "../../crates/crosshair-codes" }
+crosshair-sharecodes = { path = "../../crates/crosshair-sharecodes" }
 crosshair-renderer.workspace = true
 crosshair-platform.workspace = true
 futures-channel = "0.3"

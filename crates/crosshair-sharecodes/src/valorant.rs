@@ -3,6 +3,19 @@
 //! Field reference: <https://github.com/valapi/node-valapi/tree/9b9788db5c4dc7c8f4d59680e7459c9c22b69561/packages/@valapi/crosshair>
 
 use crate::DecodeError::{self, InvalidCode, UnsupportedVersion};
+use crate::EncodeError;
+use std::fmt::Write as _;
+
+const PALETTE: [[u8; 3]; 8] = [
+    [255, 255, 255],
+    [0, 255, 0],
+    [127, 255, 0],
+    [223, 255, 0],
+    [255, 255, 0],
+    [0, 255, 255],
+    [255, 0, 255],
+    [255, 0, 0],
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lines {
@@ -63,6 +76,64 @@ impl Default for Crosshair {
     }
 }
 
+/// Write a primary crosshair profile, omitting settings equal to the game's defaults.
+pub fn encode(c: &Crosshair) -> Result<String, EncodeError> {
+    let defaults = Crosshair::default();
+    let mut code = String::from("0;P");
+    let [r, g, b, a] = c.color;
+    if let Some(index) = PALETTE.iter().position(|rgb| *rgb == [r, g, b] && a == 255) {
+        field(&mut code, "c", index, 0);
+    } else {
+        write!(code, ";c;8;u;{r:02X}{g:02X}{b:02X}{a:02X};b;1").unwrap();
+    }
+    field(&mut code, "h", u8::from(c.outline), 1);
+    field(&mut code, "t", c.outline_width, defaults.outline_width);
+    field(&mut code, "o", c.outline_opacity, defaults.outline_opacity);
+    field(&mut code, "d", u8::from(c.dot), 0);
+    field(&mut code, "z", c.dot_size, defaults.dot_size);
+    field(&mut code, "a", c.dot_opacity, defaults.dot_opacity);
+    field(&mut code, "m", u8::from(c.override_firing_offset), 0);
+    code.push_str(";f;0");
+    for (prefix, lines, base) in [
+        ('0', &c.inner, defaults.inner),
+        ('1', &c.outer, defaults.outer),
+    ] {
+        for (key, value, default) in [
+            ('b', u8::from(lines.enabled), 1),
+            ('t', lines.thickness, base.thickness),
+            ('l', lines.horizontal, base.horizontal),
+            ('v', lines.vertical, base.vertical),
+            ('g', u8::from(lines.unlinked), 0),
+            ('o', lines.offset, base.offset),
+            ('f', u8::from(lines.firing_error), 1),
+        ] {
+            field(&mut code, format_args!("{prefix}{key}"), value, default);
+        }
+        field(
+            &mut code,
+            format_args!("{prefix}a"),
+            lines.opacity,
+            base.opacity,
+        );
+        write!(code, ";{prefix}m;0").unwrap();
+    }
+    // Apply the same range and finite-number checks to incoming and outgoing codes.
+    decode(&code)
+        .map_err(|_| EncodeError("A VALORANT crosshair setting is outside the game's range."))?;
+    Ok(code)
+}
+
+fn field<T: PartialEq + std::fmt::Display>(
+    code: &mut String,
+    key: impl std::fmt::Display,
+    value: T,
+    default: T,
+) {
+    if value != default {
+        write!(code, ";{key};{value}").unwrap();
+    }
+}
+
 pub fn decode(code: &str) -> Result<Crosshair, DecodeError> {
     if code.len() > 4096 {
         return Err(InvalidCode);
@@ -114,16 +185,6 @@ pub fn decode(code: &str) -> Result<Crosshair, DecodeError> {
             },
         }
     }
-    const PALETTE: [[u8; 3]; 8] = [
-        [255, 255, 255],
-        [0, 255, 0],
-        [127, 255, 0],
-        [223, 255, 0],
-        [255, 255, 0],
-        [0, 255, 255],
-        [255, 0, 255],
-        [255, 0, 0],
-    ];
     if let Some(&[r, g, b]) = PALETTE.get(usize::from(primary.palette)) {
         primary.crosshair.color = [r, g, b, 255];
     }
@@ -241,6 +302,16 @@ mod tests {
         assert_eq!(custom.color, [255, 153, 255, 255]);
         assert!(custom.inner.unlinked);
         assert_eq!(custom.inner.vertical, 3);
+        let code = encode(&custom).unwrap();
+        assert!(code.contains(";c;8;u;FF99FFFF;b;1"));
+        assert_eq!(decode(&code).unwrap(), custom);
+        assert!(
+            encode(&Crosshair {
+                dot_opacity: f32::NAN,
+                ..custom
+            })
+            .is_err()
+        );
     }
 
     #[test]

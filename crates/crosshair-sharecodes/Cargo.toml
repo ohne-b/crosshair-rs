@@ -1,5 +1,5 @@
 [package]
-name = "crosshair-codes"
+name = "crosshair-sharecodes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

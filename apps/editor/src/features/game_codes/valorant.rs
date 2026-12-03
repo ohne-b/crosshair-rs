@@ -1,7 +1,7 @@
 use super::{color, cross, dot};
 use crosshair_core::{Color, Crosshair, Layer, Outline};
 
-pub(super) fn layers(c: crosshair_codes::valorant::Crosshair) -> Vec<Layer> {
+pub(super) fn layers(c: crosshair_sharecodes::valorant::Crosshair) -> Vec<Layer> {
     let mut layers = Vec::new();
     let color_at = |opacity: f32| {
         let mut color = color(c.color);

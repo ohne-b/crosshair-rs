@@ -2,7 +2,7 @@ use super::{color, cross, dot};
 use anyhow::{Result, bail};
 use crosshair_core::{ArmShape, Color, Crosshair, Layer, Outline};
 
-pub(super) fn layers(c: crosshair_codes::cs2::Crosshair) -> Result<Vec<Layer>> {
+pub(super) fn layers(c: crosshair_sharecodes::cs2::Crosshair) -> Result<Vec<Layer>> {
     let color = color(c.color);
     let (length, thickness, gap) = if c.screen_height.is_none() {
         // Classic codes omit resolution. Use a 1080p reference for their 480-line units.
@@ -19,10 +19,10 @@ pub(super) fn layers(c: crosshair_codes::cs2::Crosshair) -> Result<Vec<Layer>> {
     let pixel_style = c.screen_height.is_some();
     let at_rest = if c.dot { thickness } else { 0.0 };
     let width = match c.outline {
-        crosshair_codes::cs2::Outline::None => 0.0,
-        crosshair_codes::cs2::Outline::Full(width) => width,
+        crosshair_sharecodes::cs2::Outline::None => 0.0,
+        crosshair_sharecodes::cs2::Outline::Full(width) => width,
         // Native layer outlines are symmetric. Approximate CS2's top-left outline.
-        crosshair_codes::cs2::Outline::TopLeft => 0.5,
+        crosshair_sharecodes::cs2::Outline::TopLeft => 0.5,
     };
     let outlined = |mut layer: Layer| {
         layer.effects.outline = Outline {
@@ -159,9 +159,9 @@ mod tests {
 
     #[test]
     fn translucent_square_edges_meet_without_painting_the_corners_twice() -> Result<()> {
-        let mut code = crosshair_codes::cs2::decode("CSGO-G8oAC-RyvWc-Hi3CZ-voSwn-QJbfE")?;
+        let mut code = crosshair_sharecodes::cs2::decode("CSGO-G8oAC-RyvWc-Hi3CZ-voSwn-QJbfE")?;
         code.color[3] = 128;
-        code.outline = crosshair_codes::cs2::Outline::None;
+        code.outline = crosshair_sharecodes::cs2::Outline::None;
         code.dot = false;
         code.gap = 3.0;
         code.thickness = 2.0;
@@ -171,7 +171,7 @@ mod tests {
         let alpha: Vec<_> = raster.pixels.chunks_exact(4).map(|p| p[3]).collect();
         assert_eq!(alpha.iter().filter(|&&a| a == 128).count(), 64);
         assert!(alpha.iter().all(|&a| a == 0 || a == 128));
-        code.outline = crosshair_codes::cs2::Outline::Full(1.0);
+        code.outline = crosshair_sharecodes::cs2::Outline::Full(1.0);
         p.layers = layers(code)?;
         let outlined = Renderer::new()?.render(&p, 1.0, &|_| bail!("unexpected asset"))?;
         assert_eq!(

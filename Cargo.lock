@@ -915,7 +915,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
-name = "crosshair-codes"
+name = "crosshair-sharecodes"
 version = "0.7.0-rc.2"
 
 [[package]]
@@ -934,7 +934,7 @@ name = "crosshair-editor"
 version = "0.7.0-rc.2"
 dependencies = [
  "anyhow",
- "crosshair-codes",
+ "crosshair-sharecodes",
  "crosshair-core",
  "crosshair-platform",
  "crosshair-renderer",

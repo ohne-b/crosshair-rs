@@ -9,12 +9,12 @@ pub fn preset(text: &str) -> Result<Preset> {
     let (name, layers) = if code.starts_with("CS") {
         (
             "CS2 crosshair",
-            cs2::layers(crosshair_codes::cs2::decode(code)?)?,
+            cs2::layers(crosshair_sharecodes::cs2::decode(code)?)?,
         )
     } else if code == "0" || code.contains(';') {
         (
             "VALORANT crosshair",
-            valorant::layers(crosshair_codes::valorant::decode(code)?),
+            valorant::layers(crosshair_sharecodes::valorant::decode(code)?),
         )
     } else {
         bail!("Copy a CS2 or VALORANT crosshair code first.");

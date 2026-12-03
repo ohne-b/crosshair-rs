@@ -2,6 +2,9 @@
 //! <https://github.com/akiver/csgo-sharecode/blob/139b9e284756110b44a894331f285b0ddabdf6ef/doc/code_layout.md>
 
 use crate::DecodeError::{self, InvalidCode, UnsupportedVersion};
+use crate::EncodeError;
+
+const ALPHABET: &[u8] = b"ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23456789";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outline {
@@ -66,8 +69,79 @@ pub fn decode(code: &str) -> Result<Crosshair, DecodeError> {
     })
 }
 
+/// Write a current CS2 code. Dimensions are pixels at the supplied screen height.
+pub fn encode(c: &Crosshair) -> Result<String, EncodeError> {
+    let height = c.screen_height.filter(|h| *h >= 240).ok_or(EncodeError(
+        "CS2 needs a reference screen height of at least 240 pixels.",
+    ))?;
+    if c.style > 9 || !(0.0..=1.0).contains(&c.split_ratio) {
+        return Err(EncodeError("Invalid CS2 style or split ratio."));
+    }
+    let mode = match c.outline {
+        Outline::None => 0,
+        Outline::Full(1.0) => 1,
+        Outline::TopLeft => 2,
+        Outline::Full(_) => return Err(EncodeError("CS2 supports a one-pixel full outline.")),
+    };
+    let integer = |n: f32, min: f32, max: f32, message| {
+        if n.fract() == 0.0 && (min..=max).contains(&n) {
+            Ok(n as i16)
+        } else {
+            Err(EncodeError(message))
+        }
+    };
+    let thickness = integer(
+        c.thickness,
+        0.0,
+        32.0,
+        "CS2 thickness must be 0–32 whole pixels.",
+    )?;
+    let gap = integer(
+        c.gap,
+        -3840.0,
+        3840.0,
+        "CS2 gap must be -3840–3840 whole pixels.",
+    )?;
+    let length = integer(
+        c.length,
+        0.0,
+        255.0,
+        "CS2 arm length must be 0–255 whole pixels.",
+    )?;
+    let mut bytes = [0u8; 32];
+    bytes[1] = 1;
+    bytes[2..4].copy_from_slice(&height.to_le_bytes());
+    bytes[4] = c.style | (u8::from(c.dot) << 6) | (u8::from(c.t_style) << 7);
+    bytes[5..9].copy_from_slice(&c.color);
+    bytes[9..13].copy_from_slice(&c.outline_color);
+    bytes[13] = mode << 6 | thickness as u8;
+    bytes[14..16].copy_from_slice(&gap.to_le_bytes());
+    bytes[16] = length as u8;
+    // Keep the reference profile's spread and scope defaults for new static codes.
+    bytes[17] = 181;
+    let split = 3 | (100 << 7) | (5 << 14) | (((c.split_ratio * 100.0).round() as u32) << 21);
+    bytes[18..22].copy_from_slice(&split.to_le_bytes());
+    bytes[22] = 90;
+    bytes[0] = checksum(&bytes);
+    let mut code = String::with_capacity(46);
+    code.push_str("CS");
+    for _ in 0..44 {
+        let mut remainder = 0u16;
+        for byte in &mut bytes {
+            let value = (remainder << 8) | u16::from(*byte);
+            *byte = (value / 57) as u8;
+            remainder = value % 57;
+        }
+        code.push(char::from(ALPHABET[usize::from(remainder)]));
+    }
+    Ok(code)
+}
+
+fn checksum(bytes: &[u8]) -> u8 {
+    bytes[1..].iter().copied().fold(0u8, u8::wrapping_add)
+}
+
 fn unpack<const N: usize>(digits: impl Iterator<Item = u8>) -> Result<[u8; N], DecodeError> {
-    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23456789";
     let mut bytes = [0u8; N];
     for digit in digits {
         let mut carry = ALPHABET
@@ -83,7 +157,7 @@ fn unpack<const N: usize>(digits: impl Iterator<Item = u8>) -> Result<[u8; N], D
             return Err(InvalidCode);
         }
     }
-    if bytes[1..].iter().copied().fold(0u8, u8::wrapping_add) != bytes[0] {
+    if checksum(&bytes) != bytes[0] {
         return Err(InvalidCode);
     }
     Ok(bytes)
@@ -171,6 +245,10 @@ mod tests {
         assert_eq!(dot.color, [252, 15, 192, 255]);
         let legacy = decode("CSGO-sP6xU-TSyN9-sZcO5-2D48M-UppkP").unwrap();
         let current = decode("CSvbPubOq37zTGqtsPTP5QTrp5CB4xFXiKRLfzJsm49ZRe").unwrap();
+        assert_eq!(
+            encode(&current).unwrap(),
+            "CSvbPubOq37zTGqtsPTP5QTrp5CB4xFXiKRLfzJsm49ZRe"
+        );
         assert_eq!(legacy, current);
         assert_eq!(
             (current.color, current.length, current.screen_height),
