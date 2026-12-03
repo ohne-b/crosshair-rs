@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.0-rc.4](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.4) 2026-12-03
+
+- feat: Choose **File → Import** in Designer to open a crosshair file or paste a CS2 or VALORANT code. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
+- fix: Reduce the gap between **Browse files** and **Paste crosshair code** in the import menu. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
+- fix: Game code export messages identify the dot shape, blur, line count or color that prevents export. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
+
 ## [v0.7.0-rc.3](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.3) 2026-12-03
 
 - feat: Paste a CS2 or VALORANT crosshair code to preview the stationary crosshair and save an editable copy. ([#73](https://github.com/ohne-b/crosshair-rs/pull/73))
