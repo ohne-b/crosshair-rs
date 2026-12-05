@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.7.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0) 2026-12-05
+
+- feat: Show the crosshair only in selected games and apps, or hide it in the apps you choose. The filter follows the focused app on Desktop and Game Bar. ([#69](https://github.com/ohne-b/crosshair-rs/pull/69))
+- feat: Choose running apps or browse for an executable in **Settings → Display → Manage apps**. ([#71](https://github.com/ohne-b/crosshair-rs/pull/71))
+- fix: Show keyboard focus and selection outlines on buttons in Windows high-contrast mode. ([#71](https://github.com/ohne-b/crosshair-rs/pull/71))
+- fix: Keep icons sharp in the running-app picker. ([#74](https://github.com/ohne-b/crosshair-rs/pull/74))
+- fix: Clear old controls when switching app filter modes. ([#79](https://github.com/ohne-b/crosshair-rs/pull/79))
+- feat: Paste a CS2 or VALORANT crosshair code to preview the crosshair at rest and save it as an editable preset. ([#73](https://github.com/ohne-b/crosshair-rs/pull/73))
+- feat: Copy a compatible design as a CS2 or VALORANT code from **Share**. ([#73](https://github.com/ohne-b/crosshair-rs/pull/73))
+- feat: Open **File → Import** in Designer to browse for a crosshair file or paste a game code. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
+- fix: Keep the file and game code options together in the import menu. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
+- fix: Game code export errors now identify which part of the design needs to change. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
+
 ## [v0.7.0-rc.4](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0-rc.4) 2026-12-03
 
 - feat: Choose **File → Import** in Designer to open a crosshair file or paste a CS2 or VALORANT code. ([#77](https://github.com/ohne-b/crosshair-rs/pull/77))
