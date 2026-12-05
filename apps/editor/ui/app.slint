@@ -72,11 +72,17 @@ export component AppWindow inherits Window {
         if root.modal-kind == 6 { app-filter.show(); } else { app-filter.close(); }
     }
     app-filter := PopupWindow {
-        width: min(440px * Theme.text-scale, root.width - 32px);
-        height: min(panel.preferred-height, root.height - 32px);
-        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        x: 0px; y: 0px; width: root.width; height: root.height;
         close-policy: no-auto-close; forward-focus: panel;
-        panel := AppFilterDialog { available-height: root.height - 32px; }
+        Rectangle {
+            background: #00000080;
+            panel := AppFilterDialog {
+                available-height: parent.height - 32px;
+                width: min(440px * Theme.text-scale, parent.width - 32px);
+                height: min(self.preferred-height, self.available-height);
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            }
+        }
     }
     changed menu-open => { if !root.menu-open && Store.modal-kind == 3 { Store.action("modal-cancel", ""); } }
     changed help-open => { if !root.help-open && Store.modal-kind == 5 { Store.action("modal-cancel", ""); } }
@@ -164,6 +170,5 @@ export component AppWindow inherits Window {
             return reject;
         }
     if Store.modal-kind == 1 || Store.modal-kind == 2 || Store.modal-kind == 4 || Store.modal-kind == 7: Modal {}
-    if Store.modal-kind == 6: Rectangle { background: #00000080; TouchArea {} }
     }
 }
