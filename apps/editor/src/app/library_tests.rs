@@ -107,6 +107,50 @@ fn timed_test_window(clock: Rc<Cell<Duration>>) -> Result<(AppWindow, Rc<Minimal
 }
 
 #[test]
+fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let mut app = super::gesture_tests::app(&ui);
+    app.state.settings.app_filter.apps = (1..=6).map(|i| format!("Game{i}.exe")).collect();
+    store.set_page(3);
+    ui.show()?;
+    store.set_modal_kind(6);
+
+    let size = ui.window().size();
+    let stride = size.width as usize;
+    let mut pixels = vec![slint::Rgb8Pixel::default(); stride * size.height as usize];
+    let draw = |pixels: &mut [slint::Rgb8Pixel]| {
+        slint::platform::update_timers_and_animations();
+        window.draw_if_needed(|renderer| {
+            renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+            renderer.render(pixels, stride);
+        });
+    };
+    for mode in [
+        AppFilterMode::Only,
+        AppFilterMode::Everywhere,
+        AppFilterMode::Except,
+    ] {
+        app.state.settings.app_filter.mode = mode;
+        app.refresh();
+        draw(&mut pixels);
+    }
+    let switched = pixels.clone();
+    store.set_modal_kind(0);
+    draw(&mut pixels);
+    store.set_modal_kind(6);
+    draw(&mut pixels);
+    if let Some(i) = switched.iter().zip(pixels).position(|(a, b)| *a != b) {
+        panic!(
+            "Switching filter modes left different pixels than reopening at ({}, {})",
+            i % stride,
+            i / stride
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn display_app_filter_edits_and_visibility() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
