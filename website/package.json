@@ -8,10 +8,11 @@
   },
   "packageManager": "npm@11.9.0",
   "scripts": {
-    "dev": "node scripts/astro.mjs dev --ignore-lock",
-    "build": "node scripts/astro.mjs build",
+    "demo": "node scripts/demo.mjs",
+    "dev": "npm run demo && node scripts/astro.mjs dev --ignore-lock",
+    "build": "npm run demo && node scripts/astro.mjs build",
     "preview": "node scripts/astro.mjs preview --ignore-lock",
-    "check": "node scripts/astro.mjs check"
+    "check": "npm run demo && node --test tests/editor.test.mjs && node scripts/astro.mjs check"
   },
   "dependencies": {
     "astro": "7.4.12"
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/node": "24.19.2",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wasm-pack": "0.15.1"
   }
 }

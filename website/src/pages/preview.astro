@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>crosshair-rs editor</title>
+  </head>
+  <body>
+    <div id="desktop">
+      <canvas id="canvas" aria-label="crosshair-rs editor"></canvas>
+    </div>
+    <script>
+      import '../scripts/editor';
+    </script>
+  </body>
+</html>
+
+<style>
+  body { margin: 0; overflow: hidden; background: #171717; }
+  #desktop { position: absolute; transform-origin: top left; }
+  canvas {
+    display: block;
+    width: calc(100% * var(--resolution, 1)) !important;
+    height: calc(100% * var(--resolution, 1)) !important;
+    transform: scale(calc(1 / var(--resolution, 1)));
+    transform-origin: top left;
+    outline: none;
+    touch-action: pan-y;
+  }
+</style>

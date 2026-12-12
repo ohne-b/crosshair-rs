@@ -1,33 +1,19 @@
----
-const screens = [
-  { id: 'browse', label: 'Browse', alt: 'Browse the built-in crosshair collection' },
-  { id: 'designer', label: 'Designer', alt: 'Edit a layered crosshair in the designer' },
-  { id: 'shortcuts', label: 'Shortcuts', alt: 'Set keyboard and mouse shortcuts for crosshairs' },
-];
----
-
 <section id="screenshots" class="screenshots wrap" aria-label="Inside crosshair-rs">
-  <div class="screenshots-content">
-    <fieldset aria-label="Screenshot view">
-      {screens.map((screen, index) => (
-        <label>
-          <input type="radio" name="screenshot" value={screen.id} checked={index === 0} />
-          <span>{screen.label}</span>
-        </label>
-      ))}
-    </fieldset>
-    {screens.map((screen) => (
-      <figure class={screen.id}>
-        <img
-          src={`${import.meta.env.BASE_URL}assets/screenshots/${screen.id}.webp`}
-          width="2424"
-          height="1544"
-          alt={screen.alt}
-          loading="lazy"
-          decoding="async"
-        />
-      </figure>
-    ))}
+  <div class="preview">
+    <img
+      src={import.meta.env.BASE_URL + 'assets/screenshots/browse.webp'}
+      width="2424"
+      height="1544"
+      alt="Browse the built-in crosshair collection"
+      decoding="async"
+    />
+    <iframe
+      src={import.meta.env.BASE_URL + 'preview.html'}
+      title="Interactive crosshair-rs editor"
+      loading="lazy"
+      allowfullscreen
+      inert
+    ></iframe>
   </div>
 </section>
 
@@ -35,35 +21,29 @@ const screens = [
   .screenshots {
     --preview-padding: clamp(24px, 4svh, 48px);
     display: grid;
-    align-content: center;
+    place-items: center;
     min-height: 100dvh;
     padding-block: calc(var(--header-clearance) + var(--preview-padding)) var(--preview-padding);
   }
-  fieldset { display: flex; justify-content: center; gap: 8px; border: 0; padding: 0; margin: 0 0 32px; }
-  label { position: relative; cursor: pointer; }
-  input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  span { display: block; padding: 10px 20px; border-radius: 10px; font-size: 14px; color: var(--p-muted); transition: background 0.2s, color 0.2s; }
-  label:hover span { background: #1b1c1e; color: var(--p-ink); }
-  input:checked + span { background: #262729; color: var(--p-ink); }
-  input:focus-visible + span { outline: 2px solid var(--p-accent); outline-offset: 3px; }
-  figure { display: none; margin: 0; }
-  .screenshots:has(input[value='browse']:checked) .browse,
-  .screenshots:has(input[value='designer']:checked) .designer,
-  .screenshots:has(input[value='shortcuts']:checked) .shortcuts { display: block; }
-  img {
-    width: 100%;
-    height: auto;
-    max-height: max(14rem, calc(var(--section-height) - 2 * var(--preview-padding) - 5rem));
-    object-fit: contain;
+  .preview {
+    position: relative;
+    width: min(100%, max(22rem, (var(--section-height) - 2 * var(--preview-padding)) * 1.6));
+    aspect-ratio: 8 / 5;
   }
+  img, iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: min(14px, 1.2vw);
+  }
+  iframe[inert] { opacity: 0; pointer-events: none; }
+  .preview:has(iframe:not([inert])) img { display: none; }
   @media (prefers-reduced-motion: no-preference) {
-    figure { animation: screenshot-switch 0.3s ease-out; }
     @supports ((animation-timeline: view()) and (animation-range: entry)) {
-      .screenshots {
-        view-timeline: --screenshots block;
-      }
-      .screenshots-content {
-        /* Longhands prevent the build from folding the timeline into unsupported shorthand. */
+      .screenshots { view-timeline: --screenshots block; }
+      .preview {
         animation-name: screenshots-enter;
         animation-timing-function: linear;
         animation-fill-mode: both;
@@ -72,16 +52,8 @@ const screens = [
       }
     }
   }
-  @keyframes screenshot-switch {
-    from { opacity: 0.6; }
-    to { opacity: 1; }
-  }
   @keyframes screenshots-enter {
     from { opacity: 0.4; transform: translateY(24px); }
     to { opacity: 1; transform: translateY(0); }
-  }
-  @media (max-width: 639px) {
-    fieldset { gap: 4px; margin-bottom: 20px; }
-    span { padding: 10px 14px; font-size: 13px; }
   }
 </style>
