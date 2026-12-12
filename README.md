@@ -34,6 +34,15 @@ Fullscreen compatibility depends on Xbox Game Bar and the game.
 See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for building, testing and pull requests.
 [Report a bug](https://github.com/ohne-b/crosshair-rs/issues) with your version and steps to reproduce it.
 
+<details>
+<summary>Support crosshair-rs with Monero (XMR)</summary>
+
+![Donate with XMR on Monero](website/public/assets/donate-xmr-monero.svg)
+
+`841qM7QZEutVqxLPwMf2iqPUoGxDVUWpKPQYETyqnRChTRfPFkkxL3vZCc38dvzZHZEkSUVV3hHfgAMtHcZcEKnPU4An1Eg`
+
+</details>
+
 ## License and credits
 
 [GPLv3 with a Game Bar SDK linking exception](LICENSE.md). Third-party licenses and credits are in [NOTICE.md](NOTICE.md).
