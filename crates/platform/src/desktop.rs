@@ -9,6 +9,7 @@ use windows::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND},
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
+        Storage::FileSystem::GetShortPathNameW,
         System::{Com::CoTaskMemFree, Registry::*},
         UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
     },
@@ -113,9 +114,37 @@ fn names_image_directory(directory: &str, image: &Path) -> bool {
     let Some(parent) = image.parent().and_then(Path::to_str) else {
         return false;
     };
-    let parent = HSTRING::from(parent.strip_prefix(r"\\?\").unwrap_or(parent));
-    let directory = HSTRING::from(directory.trim_end_matches(['\\', '/']).replace('/', "\\"));
-    unsafe { CompareStringOrdinal(&directory, &parent, true) == CSTR_EQUAL }
+    let registered = directory.trim_end_matches(['\\', '/']).replace('/', "\\");
+    let long = parent.strip_prefix(r"\\?\").unwrap_or(parent);
+    if equal_path(&registered, long) {
+        return true;
+    }
+
+    // Ask Windows for aliases of the trusted image, never an unrelated registry path.
+    let mut buffer = vec![0u16; 32768];
+    let len = unsafe { GetShortPathNameW(&HSTRING::from(parent), Some(&mut buffer)) } as usize;
+    if len == 0 || len >= buffer.len() {
+        return false;
+    }
+    let short = String::from_utf16_lossy(&buffer[..len]);
+    matches_spelling(
+        &registered,
+        long,
+        short.strip_prefix(r"\\?\").unwrap_or(&short),
+    )
+}
+
+fn equal_path(a: &str, b: &str) -> bool {
+    unsafe { CompareStringOrdinal(&HSTRING::from(a), &HSTRING::from(b), true) == CSTR_EQUAL }
+}
+
+fn matches_spelling(registered: &str, long: &str, short: &str) -> bool {
+    let mut names = long.split('\\').zip(short.split('\\'));
+    registered.split('\\').all(|part| {
+        names
+            .next()
+            .is_some_and(|(long, short)| equal_path(part, long) || equal_path(part, short))
+    }) && names.next().is_none()
 }
 
 impl Installation {
@@ -173,6 +202,25 @@ pub fn registry_string(hive: HKEY, key: &str, name: &str) -> Result<Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_names_only_match_the_corresponding_folder() {
+        let long = r"C:\Program Files\Crosshair Editor";
+        let short = r"C:\PROGRA~1\CROSSH~1";
+        assert!(matches_spelling(
+            r"c:\progra~1\Crosshair Editor",
+            long,
+            short
+        ));
+        assert!(matches_spelling(short, long, short));
+        assert!(!matches_spelling(r"C:\PROGRA~2\CROSSH~1", long, short));
+        assert!(!matches_spelling(r"C:\PROGRA~1", long, short));
+        assert!(!matches_spelling(
+            r"C:\PROGRA~1\CROSSH~1\Other",
+            long,
+            short
+        ));
+    }
 
     #[test]
     fn personal_lookup_matches_the_image_without_opening_the_registered_directory() {

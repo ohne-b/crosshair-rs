@@ -25,6 +25,12 @@ try {
     New-Item -ItemType Junction -Path (Join-Path $root 'link') -Target $external.FullName | Out-Null
     & ./desktop-tests.exe $root $env:ProgramFiles
     if ($LASTEXITCODE) { throw 'Native desktop data checks failed.' }
+    # Round-trip an x86 setup shortcut through the native Windows shell.
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $root 'editor.lnk'))
+    $shortcut.Description = 'Customized shortcut'
+    $shortcut.Save()
+    & ./desktop-tests.exe --check-shortcut (Join-Path $root 'editor.lnk') (Join-Path $env:ProgramFiles 'crosshair-rs QA\crosshair-editor.exe')
+    if ($LASTEXITCODE) { throw 'Setup lost the native Program Files target after shortcut customization.' }
     foreach ($relative in @('local/acl-test','local/acl-test/assets','local/acl-test/assets/image','local/acl-test/state.json')) {
         $acl = Get-Acl -LiteralPath (Join-Path $root $relative)
         $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])

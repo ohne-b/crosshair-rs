@@ -436,6 +436,21 @@ Shortcut find_shortcut(fs::path const& path, fs::path const& installed) {
     return legacy ? Shortcut::legacy : Shortcut::other;
 }
 
+void write_shortcut(fs::path const& path, fs::path const& installed) {
+    auto target = installed / L"crosshair-editor.exe";
+    auto link = create_instance<IShellLinkW>(CLSID_ShellLink);
+    check_hresult(link->SetPath(target.c_str()));
+    // A 64-bit shell can otherwise save Program Files as a known-folder ID
+    // that the 32-bit installer resolves to Program Files (x86) on removal.
+    auto data = link.as<IShellLinkDataList>();
+    DWORD flags{};
+    check_hresult(data->GetFlags(&flags));
+    check_hresult(data->SetFlags(flags | SLDF_DISABLE_KNOWNFOLDER_RELATIVE_TRACKING));
+    check_hresult(link->SetWorkingDirectory(installed.c_str()));
+    check_hresult(link->SetIconLocation(target.c_str(), 0));
+    check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
+}
+
 void set_shortcut(fs::path const& installed, bool enabled, bool existing_only, fs::path const& previous) {
     auto path = shortcut_path();
     auto shortcut = find_shortcut(path, previous.empty() ? installed : previous);
@@ -446,12 +461,7 @@ void set_shortcut(fs::path const& installed, bool enabled, bool existing_only, f
     if (shortcut == Shortcut::absent && (!enabled || existing_only)) return;
     if (shortcut == Shortcut::desktop && enabled && previous.empty()) return;
     if (!enabled) { check_bool(DeleteFileW(path.c_str())); return; }
-    auto target = installed / L"crosshair-editor.exe";
-    auto link = create_instance<IShellLinkW>(CLSID_ShellLink);
-    check_hresult(link->SetPath(target.c_str()));
-    check_hresult(link->SetWorkingDirectory(installed.c_str()));
-    check_hresult(link->SetIconLocation(target.c_str(), 0));
-    check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
+    write_shortcut(path, installed);
 }
 
 std::wstring startup_command(fs::path const& installed) {
