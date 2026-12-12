@@ -100,9 +100,12 @@ cargo test --locked --workspace
 ./scripts/test-installer.ps1 -ArtifactDirectory target/local-package
 ```
 
-The [Validation workflow](../.github/workflows/validation.yml) runs this baseline on
-Windows for PRs, main pushes and manual runs. Website-only and Markdown-only
-changes skip automatic application validation. The separate
+The [Validation workflow](../.github/workflows/validation.yml) runs Rust checks and
+Windows packaging in parallel with separate dependency caches. PRs limited to
+editor UI and features, renderer or share-code sources skip packaging.
+Other application PRs test a less optimized Preview build. Main pushes and
+manual runs always exercise the full release build and deployment tests.
+Website-only and Markdown-only changes skip automatic application validation. The separate
 [Website validation workflow](../.github/workflows/website-validation.yml) checks
 and builds website changes; Markdown-only changes skip it too. Mixed application
 and website changes run both workflows. Manual validation remains available.
@@ -216,6 +219,9 @@ The latter must belong to `ohne-b`, with repository contents write and Actions
 read permission. Provision and back up keys outside this repository. No Windows
 code-signing certificate is used. The publisher identity belongs to Microsoft's
 unsigned-package namespace and must remain stable between releases.
+
+If a release validation on main fails, rerun all jobs or start a fresh Validation
+run. The publisher requires a package from the same attempt as the passing checks.
 
 After release acceptance and explicit publication authorization, run **Publish
 release** from main with only the version. It selects the latest Validation run

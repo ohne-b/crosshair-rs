@@ -21,19 +21,22 @@ concurrency:
   group: validation-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  # Keep installers and extracted tools out of the Rust dependency cache.
+  CARGO_TARGET_DIR: target/cargo
+
 jobs:
-  windows:
-    name: Windows application and package
+  checks:
+    name: Rust and source checks
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
     env:
-      CARGO_TERM_COLOR: always
-      # Public build configuration only. PR code receives no signing secrets.
-      CROSSHAIR_UPDATE_PUBLIC_KEY: ${{ github.event_name != 'pull_request' && vars.CROSSHAIR_UPDATE_PUBLIC_KEY || '' }}
-      CROSSHAIR_PACKAGE_PUBLISHER: ${{ github.event_name != 'pull_request' && vars.CROSSHAIR_PACKAGE_PUBLISHER || '' }}
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -54,12 +57,10 @@ jobs:
           npm --prefix scripts run validate-workflows
           if ($LASTEXITCODE) { throw 'Workflow validation failed.' }
           ./scripts/validate-sources.ps1
-      - name: Install pinned Rust components
-        run: |
-          rustup show
-          if ($LASTEXITCODE) { throw 'Pinned Rust toolchain unavailable.' }
-          rustup component add rustfmt clippy
-          if ($LASTEXITCODE) { throw 'Rust component installation failed.' }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: . -> target/cargo
+          cache-bin: false
       - name: Check formatting, lints and behavior
         run: |
           cargo fmt --all -- --check
@@ -68,16 +69,63 @@ jobs:
           if ($LASTEXITCODE) { throw 'Rust lints failed.' }
           cargo test --locked --workspace
           if ($LASTEXITCODE) { throw 'Rust tests failed.' }
-      - name: Build and test offline Windows setup
+
+  package:
+    name: Windows setup and deployment
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # Public build configuration only. PR code receives no signing secrets.
+      CROSSHAIR_UPDATE_PUBLIC_KEY: ${{ github.event_name != 'pull_request' && vars.CROSSHAIR_UPDATE_PUBLIC_KEY || '' }}
+      CROSSHAIR_PACKAGE_PUBLISHER: ${{ github.event_name != 'pull_request' && vars.CROSSHAIR_PACKAGE_PUBLISHER || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check whether this PR needs setup tests
+        id: scope
+        if: github.event_name == 'pull_request'
         run: |
+          # Compare the PR merge commit with its base. Include both sides of renames.
+          $files = git diff --no-renames --name-only HEAD^1 HEAD
+          if ($LASTEXITCODE) { throw 'Cannot determine changed files.' }
+          $appOnly = '^(apps/editor/(ui|src/features)/|crates/(renderer|crosshair-sharecodes)/src/|website/)|\.md$'
+          if (!($files -cnotmatch $appOnly)) { 'skip=true' >> $env:GITHUB_OUTPUT }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.scope.outputs.skip != 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.scope.outputs.skip != 'true'
+        with:
+          workspaces: . -> target/cargo
+          cache-bin: false
+      - name: Build and test offline Windows setup
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          npm --prefix scripts ci --ignore-scripts
+          if ($LASTEXITCODE) { throw 'Maintenance dependency restore failed.' }
           $configured = !!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -and !!$env:CROSSHAIR_PACKAGE_PUBLISHER
           if (!!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -ne !!$env:CROSSHAIR_PACKAGE_PUBLISHER) { throw 'Configure both public release variables, or neither.' }
-          ./scripts/package-windows.ps1 -OutputDirectory target/validated -ReleaseCandidate:$configured
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            # Keep release-mode behavior but skip expensive optimization for Preview.
+            $env:CARGO_PROFILE_RELEASE_LTO = 'off'
+            $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
+            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '1'
+          }
+          ./scripts/package-windows.ps1 -BinaryDirectory target/cargo/release -OutputDirectory target/validated -ReleaseCandidate:$configured
           ./scripts/test-installer.ps1 -ArtifactDirectory target/validated
           # Exercise unmanaged per-user MSI installs on the disposable Windows Server runner.
           [Microsoft.Win32.Registry]::SetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Installer', 'DisableMSI', 0, 'DWord')
           ./scripts/test-deployment.ps1 -ArtifactDirectory target/validated
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.scope.outputs.skip != 'true'
         with:
           name: windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
