@@ -24,6 +24,7 @@ import ExternalArrow from './ExternalArrow.astro';
         </a>
       </div>
       <div class="footer-links">
+        <a href={import.meta.env.BASE_URL + "donate.html"}>Donate</a>
         <a href={site.issues} target="_blank" rel="noopener noreferrer">
           Report a bug <ExternalArrow />
         </a>
@@ -94,6 +95,7 @@ import ExternalArrow from './ExternalArrow.astro';
   }
   .footer-links {
     display: flex;
+    flex-wrap: wrap;
     gap: 24px;
     align-items: flex-start;
   }
@@ -177,9 +179,6 @@ import ExternalArrow from './ExternalArrow.astro';
     .footer-row {
       flex-direction: column;
       gap: 0;
-    }
-    .footer-links {
-      gap: 24px;
     }
   }
 </style>
