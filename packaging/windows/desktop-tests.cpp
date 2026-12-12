@@ -13,18 +13,33 @@ std::vector<winrt::handle> protect_install_path(fs::path const&, bool);
 fs::path known_folder(REFKNOWNFOLDERID);
 bool overlapping_paths(fs::path const&, fs::path const&);
 void require_startup_approval(DWORD, DWORD);
+bool needs_user_token(TOKEN_ELEVATION_TYPE, DWORD);
 bool needs_reboot(UINT);
 std::wstring gamebar_install_error(HRESULT);
 std::array<winrt::handle, 2> lock_update_cache(fs::path const&);
 void erase_caches(fs::path const&);
+void write_shortcut(fs::path const&, fs::path const&);
 
 void require(bool value, char const* message) {
     if (!value) throw std::runtime_error(message);
 }
 
 int wmain(int count, wchar_t** argv) {
-    if (count != 3) return 1;
     try {
+        winrt::init_apartment();
+        if (count == 4 && std::wstring_view(argv[1]) == L"--check-shortcut") {
+            auto link = winrt::create_instance<IShellLinkW>(CLSID_ShellLink);
+            winrt::check_hresult(link.as<IPersistFile>()->Load(argv[2], STGM_READ));
+            wchar_t path[MAX_PATH]{};
+            winrt::check_hresult(link->GetPath(path, MAX_PATH, nullptr, SLGP_RAWPATH));
+            require(fs::path(path) == argv[3], "customized shortcut changed target across x86/x64");
+            return 0;
+        }
+        if (count != 3) return 1;
+        require(!needs_user_token(TokenElevationTypeDefault, 1) &&
+                needs_user_token(TokenElevationTypeFull, 1) &&
+                !needs_user_token(TokenElevationTypeLimited, 1),
+                "setup misclassified an elevated per-user token");
         require(gamebar_install_error(E_ACCESSDENIED).find(L"same Windows account") != std::wstring::npos &&
                 gamebar_install_error(HRESULT_FROM_WIN32(ERROR_CANCELLED)).find(L"canceled") != std::wstring::npos &&
                 gamebar_install_error(HRESULT_FROM_WIN32(ERROR_PACKAGES_IN_USE)).find(L"Close the crosshair widget") != std::wstring::npos,
@@ -110,6 +125,7 @@ int wmain(int count, wchar_t** argv) {
         require(!fs::exists(target) && fs::file_size(external) == 8 &&
                 (GetFileAttributesW(external.c_str()) & FILE_ATTRIBUTE_READONLY), "cleanup crossed or modified a link");
 
+        write_shortcut(root / L"editor.lnk", fs::path(argv[2]) / L"crosshair-rs QA");
         protect_install_path(fs::path(argv[2]) / L"crosshair-rs", false);
         protect_install_path(known_folder(FOLDERID_LocalAppData) / L"Programs" / L"crosshair-test-folder" / L"app", true);
         for (bool per_user : {false, true}) {

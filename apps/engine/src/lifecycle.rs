@@ -247,8 +247,10 @@ pub fn migrate_user() -> Result<()> {
         .join("LocalState")
         .try_exists()?
     {
-        let status = Command::new(app.directory.join("desktop-user.exe"))
-            .arg("--migrate")
+        let status = Command::new(app.directory.join("Uninstall.exe"))
+            .arg("/MIGRATE")
+            // NSIS requires an unquoted final _?= path to run synchronously in place.
+            .raw_arg(format!("_?={}", app.directory.display()))
             .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
             .status()?;
         ensure!(

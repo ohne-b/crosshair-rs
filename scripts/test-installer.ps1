@@ -17,6 +17,16 @@ function Run-Check([string]$Executable, [string]$Arguments, [bool]$Success = $tr
         if ($null -ne $ExpectedExitCode -and $process.ExitCode -ne $ExpectedExitCode) { throw 'Setup did not preserve the native helper error code.' }
     } finally { $process.Dispose() }
 }
+function Assert-UserExecutionLevel([string]$Path) {
+    $output = Join-Path $directory 'execution-level.manifest'
+    & (Get-WindowsSdkTool 'mt') -nologo "-inputresource:$Path;#1" "-out:$output"
+    if ($LASTEXITCODE) { throw "Missing embedded manifest in $([IO.Path]::GetFileName($Path))." }
+    [xml]$manifest = Get-Content -LiteralPath $output -Raw
+    $request = $manifest.SelectSingleNode("//*[local-name()='requestedExecutionLevel']")
+    if ($request.level -cne 'asInvoker' -or $request.uiAccess -cne 'false') {
+        throw "Unexpected Windows permissions for $([IO.Path]::GetFileName($Path))."
+    }
+}
 function Assert-ShellIcon([string]$Path) {
     $icon = [Drawing.Icon]::ExtractAssociatedIcon($Path)
     try {
@@ -76,23 +86,32 @@ try {
     $build = Get-Content -LiteralPath (Join-Path $ArtifactDirectory 'build.json') -Raw | ConvertFrom-Json
     $setup = Join-Path $directory 'installer.exe'
     Copy-Item -LiteralPath (Join-Path $ArtifactDirectory $build.setup) -Destination $setup
+    Assert-UserExecutionLevel $setup
+    $widgetBuild = @(Get-ChildItem -LiteralPath $ArtifactDirectory -Directory -Filter 'setup-*')
+    if ($widgetBuild.Count -ne 1) { throw 'Expected one Game Bar installer staging directory.' }
+    Assert-UserExecutionLevel (Join-Path $widgetBuild[0].FullName 'install.exe')
     Run-Check $setup '/S /VERIFYONLY'
+    Run-Check $setup '/S /VERIFYONLY /GAMEBAR=0'
     Run-Check $setup '/S /VERIFYONLY /DESKTOP=1 /STARTUP=1'
     Run-Check $setup '/S /VERIFYONLY /DESKTOP=invalid' $false
     Run-Check $setup '/S /VERIFYONLY /STARTUP=invalid' $false
     Run-Check $setup '/S /VERIFYONLY /GAMEBAR=invalid' $false
     Run-Check $setup '/S /VERIFYONLY /EXTRACT' $false
     $widgetSetup = Join-Path $directory 'gamebar.exe'
-    Run-Check $setup '/S /EXPORTGAMEBAR'
+    Run-Check $setup '/S /EXPORTGAMEBAR /GAMEBAR=0'
     Run-Check $setup '/S /EXPORTGAMEBAR' $false
     if ((Get-FileHash -LiteralPath $widgetSetup).Hash -ne $build.gamebarSha256) { throw 'Embedded Game Bar setup differs from Validation.' }
+    Assert-UserExecutionLevel $widgetSetup
     Assert-ShellIcon $setup
     Assert-ShellIcon $widgetSetup
     $desktopBuild = @(Get-ChildItem -LiteralPath $ArtifactDirectory -Directory -Filter 'desktop-build-*')
     if ($desktopBuild.Count -ne 1) { throw 'Expected one desktop installer staging directory.' }
     & (Join-Path $PSScriptRoot 'test-desktop-data.ps1') -BuildDirectory $desktopBuild[0].FullName
-    foreach ($name in @('Uninstall.exe', 'crosshair-editor.exe', 'crosshair-engine.exe', 'desktop-user.exe')) {
-        Assert-ShellIcon (Join-Path $desktopBuild[0].FullName "files/$name")
+    if (Test-Path (Join-Path $desktopBuild[0].FullName 'files/desktop-user.exe')) { throw 'Unexpected desktop setup helper.' }
+    foreach ($name in @('Uninstall.exe', 'crosshair-editor.exe', 'crosshair-engine.exe')) {
+        $path = Join-Path $desktopBuild[0].FullName "files/$name"
+        Assert-UserExecutionLevel $path
+        Assert-ShellIcon $path
     }
     Run-Check $widgetSetup '/S /VERIFYONLY'
     Run-Check $widgetSetup '/S /EXTRACT'

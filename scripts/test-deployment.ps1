@@ -277,6 +277,7 @@ try {
 
     $previousSetup = Get-Item -LiteralPath (Join-Path $fixture 'previous-setup.exe')
     Invoke-UserSetup '/S /GAMEBAR=0' -File $previousSetup.FullName
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Personal desktop-only setup installed Game Bar.' }
     $registeredUser = Get-ItemProperty -LiteralPath $userArp
     $userStart = Join-Path ([Environment]::GetFolderPath('Programs')) ($displayName + '.lnk')
     if ($registeredUser.DisplayVersion -cne $previousSetup.VersionInfo.FileVersion -or
@@ -286,10 +287,19 @@ try {
         (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Moving to a personal install changed the library, scope or default shortcuts.' }
     $custom = Join-Path $env:LOCALAPPDATA ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
     Invoke-UserSetup "/S /UPDATE /D=$custom"
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Personal desktop-only update installed Game Bar.' }
     $updated = Get-ItemProperty -LiteralPath $userArp
     if ($updated.DisplayVersion -cne $build.version -or $updated.InstallLocation.TrimEnd('\') -ine $userInstall -or
         (Test-Path -LiteralPath $custom) -or (Test-Path -LiteralPath (Join-Path $userInstall 'old-payload.txt')) -or
         (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'A personal upgrade changed the folder or library, or failed to replace the previous version.' }
+    # Exercise an explicitly elevated personal update on interactive runners.
+    # A service session has no desktop user to relaunch as.
+    if ([Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0) {
+        Invoke-Program $setup '/S /UPDATE /GAMEBAR=0'
+        if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $userInstall -or
+            (Test-Path $arp) -or (Get-AppxPackage -Name $identity.Name) -or
+            (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Elevated setup changed the personal installation or library.' }
+    }
     # Supply the widget's same-account elevation outside the non-interactive task.
     Invoke-Program (Join-Path $artifactRoot 'gamebar-bootstrap.exe') '/S'
     $family = (Get-AppxPackage -Name $identity.Name).PackageFamilyName.ToLowerInvariant()
@@ -308,20 +318,21 @@ try {
         $shell.CreateShortcut($desktopLink).TargetPath -ine (Join-Path $custom 'crosshair-editor.exe') -or
         !(Get-ItemPropertyValue -LiteralPath $run -Name $channel).Contains((Join-Path $custom 'crosshair-engine.exe'))) { throw 'Personal setup did not apply the chosen folder and shortcuts.' }
 
+    # The runner is elevated. Exercise the installed engine and migration-only
+    # entry point in a personal folder with spaces before moving it.
+    Invoke-Program (Join-Path $custom 'crosshair-engine.exe') '--configure-startup true'
+    Invoke-UserSetup "/MIGRATE _?=$custom" -File (Join-Path $custom 'Uninstall.exe')
+    if (!(Test-Path $userArp) -or !(Test-Path (Join-Path $custom 'crosshair-engine.exe'))) { throw 'Migration removed the personal installation.' }
+
     # Run the move selected on the manual directory page using the same verified payloads.
     $beforeMove = (Get-FileHash -LiteralPath $statePath).Hash
-    $movePayload = New-Item -ItemType Directory -Path (Join-Path $fixture 'move')
-    $moveMsi = Copy-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop.msi') -Destination $movePayload -PassThru
-    $moveWidget = Copy-Item -LiteralPath (Join-Path $artifactRoot 'gamebar-bootstrap.exe') -Destination (Join-Path $movePayload 'gamebar.exe') -PassThru
-    $moveArgs = '--silent --move-user "' + $moveMsi.FullName + '" ' + (Get-FileHash $moveMsi.FullName).Hash.ToLowerInvariant() +
-        ' "' + $userInstall + '" keep keep ' + (Get-FileHash $moveWidget.FullName).Hash.ToLowerInvariant() + ' 0 "' + $custom + '"'
-    $moveHelper = (Get-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop-user.exe')).FullName
+    $moveArgs = '/S /GAMEBAR=0 /MOVETO="' + $userInstall + '"'
     $held = [IO.File]::Open($desktopLink, 'Open', 'Read', 'Read')
     try {
-        Invoke-UserSetup $moveArgs -File $moveHelper -ExpectedExitCode 32
+        Invoke-UserSetup $moveArgs -ExpectedExitCode 32
         if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $custom -or !(Test-Path (Join-Path $custom 'crosshair-editor.exe'))) { throw 'Failed move lost the original install.' }
     } finally { $held.Dispose() }
-    Invoke-UserSetup $moveArgs -File $moveHelper
+    Invoke-UserSetup $moveArgs
     $newEditor = Join-Path $userInstall 'crosshair-editor.exe'
     if ((Get-ItemPropertyValue $userArp InstallLocation).TrimEnd('\') -ine $userInstall -or
         !(Test-Path $newEditor) -or (Test-Path (Join-Path $custom 'crosshair-editor.exe')) -or

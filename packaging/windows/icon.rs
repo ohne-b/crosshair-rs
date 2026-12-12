@@ -28,4 +28,5 @@ pub fn embed(role: &str) {
         .expect("Windows SDK 10.0.26100 resource compiler is required");
     assert!(status.success(), "Application icon compilation failed");
     println!("cargo:rustc-link-arg={}", compiled.display());
+    println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
 }

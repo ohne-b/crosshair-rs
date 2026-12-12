@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $fixture | Out-Null
 Initialize-X64Compiler
 Push-Location $fixture
 try {
-    & cl.exe /nologo /std:c++20 /EHsc /MT /O2 /W4 /WX /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE $source /Fe:desktop-tests.exe /link /SUBSYSTEM:CONSOLE (Join-Path $stage 'desktop.obj') windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
+    Invoke-NsisCompiler /nologo /std:c++20 /EHsc /MT /O2 /W4 /WX /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE $source /Fe:desktop-tests.exe /link /SUBSYSTEM:CONSOLE (Join-Path $stage 'desktop.obj') windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
     if ($LASTEXITCODE) { throw 'Native desktop tests could not be built.' }
     $root = Join-Path $fixture 'profile'
     $legacySid = 'S-1-5-32-546'  # Guests
@@ -25,6 +25,12 @@ try {
     New-Item -ItemType Junction -Path (Join-Path $root 'link') -Target $external.FullName | Out-Null
     & ./desktop-tests.exe $root $env:ProgramFiles
     if ($LASTEXITCODE) { throw 'Native desktop data checks failed.' }
+    # Round-trip an x86 setup shortcut through the native Windows shell.
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $root 'editor.lnk'))
+    $shortcut.Description = 'Customized shortcut'
+    $shortcut.Save()
+    & ./desktop-tests.exe --check-shortcut (Join-Path $root 'editor.lnk') (Join-Path $env:ProgramFiles 'crosshair-rs QA\crosshair-editor.exe')
+    if ($LASTEXITCODE) { throw 'Setup lost the native Program Files target after shortcut customization.' }
     foreach ($relative in @('local/acl-test','local/acl-test/assets','local/acl-test/assets/image','local/acl-test/state.json')) {
         $acl = Get-Acl -LiteralPath (Join-Path $root $relative)
         $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])

@@ -63,7 +63,8 @@ Section "Install"
     SetOutPath "$PLUGINSDIR"
     File /oname=package.msix "${PAYLOAD}"
     File /oname=Microsoft.VCLibs.x64.14.00.appx "${FRAMEWORK}"
-    File /oname=install.exe "${INSTALL_HELPER}"
+    ; Windows can show this filename in the administrator approval prompt.
+    File /oname=crosshair-rs-gamebar-setup.exe "${INSTALL_HELPER}"
     StrCpy $0 "--install"
     IfSilent 0 +2
     StrCpy $0 "--install-silent"
@@ -72,7 +73,7 @@ Section "Install"
     ${EndIf}
     ; The native helper requests UAC and reports Windows deployment errors itself.
     SetOutPath "$WINDIR\System32"
-    nsExec::ExecToStack '"$PLUGINSDIR\install.exe" $0'
+    nsExec::ExecToStack '"$PLUGINSDIR\crosshair-rs-gamebar-setup.exe" $0'
     Pop $1
     Pop $2
     ${If} $1 != 0

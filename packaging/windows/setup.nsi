@@ -1,5 +1,6 @@
 Unicode true
 !include "${CONFIG}"
+!addplugindir /x86-unicode "${BUILD_DIR}"
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
@@ -43,7 +44,6 @@ Var DeleteControl
 Var Mode
 Var PreviousLocation
 Var PreviousScope
-Var MoveFrom
 Var DesktopShortcut
 Var StartAtLogin
 Var OriginalDesktop
@@ -76,16 +76,20 @@ OutFile "${SETUP_OUT}"
 !endif
 !insertmacro MUI_LANGUAGE "English"
 
-!macro LoadHelper
-    InitPluginsDir
-    SetOutPath "$PLUGINSDIR"
-    File /oname=desktop-user.exe "${USER_HELPER}"
-    SetOutPath "$SYSDIR"
+!macro PersonalSetup
+    ClearErrors
+    Desktop::Run "$Quiet" personal
+    Pop $0
+    IfErrors 0 +2
+    StrCpy $0 1
+    ${If} $0 != -1
+        SetErrorLevel $0
+        Quit
+    ${EndIf}
 !macroend
 
-!macro RunHelper Arguments
-    ClearErrors
-    ExecWait '"$PLUGINSDIR\desktop-user.exe" $Quiet ${Arguments}' $0
+!macro CheckResult
+    Pop $0
     IfErrors 0 +2
     StrCpy $0 1
     ${If} $0 == 3010
@@ -104,6 +108,24 @@ SectionEnd
 
 Function un.onInit
     SetRegView 64
+    IfSilent 0 +2
+    StrCpy $Quiet "silent"
+    ReadRegStr $0 HKLM "${ARP_KEY}" "InstallLocation"
+    ${If} $0 == ""
+        !insertmacro PersonalSetup
+    ${EndIf}
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/MIGRATE" $1
+    ${IfNot} ${Errors}
+        ClearErrors
+        Desktop::Run "silent" migrate
+        Pop $0
+        IfErrors 0 +2
+        StrCpy $0 1
+        SetErrorLevel $0
+        Quit
+    ${EndIf}
     StrCpy $RemoveData 0
     ReadRegStr $0 HKLM "${ARP_KEY}" "ProductCode"
     ${If} $0 == ""
@@ -120,8 +142,6 @@ Function un.onInit
             ${EndIf}
         ${EndIf}
     ${EndIf}
-    IfSilent 0 +2
-    StrCpy $Quiet "--silent"
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/REMOVEDATA=" $1
@@ -160,8 +180,9 @@ Function un.OptionsLeave
 FunctionEnd
 
 Section "Uninstall"
-    !insertmacro LoadHelper
-    !insertmacro RunHelper '--uninstall $RemoveData'
+    ClearErrors
+    Desktop::Run "$Quiet" uninstall "$RemoveData"
+    !insertmacro CheckResult
     SetErrorLevel $0
 SectionEnd
 
@@ -215,6 +236,19 @@ Function .onInit
         StrCpy $Mode "update"
     ${EndIf}
     ClearErrors
+    ${GetOptions} $0 "/MOVETO=" $1
+    ${IfNot} ${Errors}
+        ${If} $Mode != "install"
+        ${OrIf} $1 == ""
+        ${OrIf} $PreviousLocation == ""
+        ${OrIf} $PreviousScope != "user"
+        ${OrIfNot} ${Silent}
+            Goto invalid
+        ${EndIf}
+        StrCpy $Mode "move-user"
+        StrCpy $INSTDIR $1
+    ${EndIf}
+    ClearErrors
     ${GetOptions} $0 "/GAMEBAR=" $GameBar
     ${If} ${Errors}
         StrCpy $GameBar 1
@@ -245,14 +279,21 @@ Function .onInit
         SetSilent silent
     ${EndIf}
     IfSilent 0 +2
-    StrCpy $Quiet "--silent"
+    StrCpy $Quiet "silent"
     ${IfNot} ${IsNativeAMD64}
     ${OrIfNot} ${AtLeastWin11}
         MessageBox MB_OK|MB_ICONSTOP "This version requires x64 Windows 11." /SD IDOK
         Goto invalid
     ${EndIf}
-    IfSilent +2
-    Call InitComponents
+    ${IfNot} ${Silent}
+        ; The directory page can turn a shared install into a personal one.
+        !insertmacro PersonalSetup
+        Call InitComponents
+    ${ElseIf} $PreviousScope == "user"
+    ${AndIf} $Mode != "verify"
+    ${AndIf} $Mode != "export-gamebar"
+        !insertmacro PersonalSetup
+    ${EndIf}
     Return
 invalid:
     SetErrorLevel 87
@@ -271,7 +312,6 @@ Function DirectoryLeave
             Abort
         ${EndIf}
         StrCpy $Mode "move-$PreviousScope"
-        StrCpy $MoveFrom ' "$PreviousLocation"'
     ${EndIf}
 FunctionEnd
 
@@ -282,26 +322,26 @@ Section "${PRODUCT_NAME} (required)" SecApp
     ${If} $StartAtLogin == 0
         StrCpy $StartAtLogin "disable"
     ${EndIf}
-    !insertmacro LoadHelper
+    InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File /oname=desktop.msi "${DESKTOP_MSI}"
-    File /oname=gamebar.exe "${GAMEBAR_SETUP}"
-    SetOutPath "$SYSDIR"
-    ; A trailing slash would escape the closing quote in CommandLineToArgvW.
-    ${If} $INSTDIR != ""
-        StrCpy $1 $INSTDIR 1 -1
-        StrCmp $1 "\" 0 +2
-        StrCpy $INSTDIR $INSTDIR -1
+    ${If} $GameBar != 0
+    ${OrIf} $Mode == "verify"
+    ${OrIf} $Mode == "export-gamebar"
+        File /oname=gamebar.exe "${GAMEBAR_SETUP}"
     ${EndIf}
+    SetOutPath "$SYSDIR"
     StrCpy $1 $INSTDIR
     ${If} $Mode == "export-gamebar"
         StrCpy $1 "$EXEDIR\gamebar.exe"
     ${EndIf}
-    !insertmacro RunHelper '--$Mode "$PLUGINSDIR\desktop.msi" ${MSI_HASH} "$1" $DesktopShortcut $StartAtLogin ${GAMEBAR_HASH} $GameBar$MoveFrom'
+    ClearErrors
+    Desktop::Run "$Quiet" "$Mode" "$PLUGINSDIR\desktop.msi" "${MSI_HASH}" "$1" "$DesktopShortcut" "$StartAtLogin" "${GAMEBAR_HASH}" "$GameBar" "$PreviousLocation"
+    !insertmacro CheckResult
     SetErrorLevel $0
 SectionEnd
 
-; The desktop helper applies all three choices when it installs the selected components.
+; Setup applies all three choices when it installs the selected components.
 Section "Xbox Game Bar widget" SecGameBar
 SectionEnd
 Section /o "Create a desktop shortcut" SecDesktop
@@ -311,7 +351,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
     !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "Install the crosshair editor and overlay."
-    !insertmacro MUI_DESCRIPTION_TEXT ${SecGameBar} "Show your crosshair in supported fullscreen games with Xbox Game Bar. Run Setup again to add or remove the widget."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecGameBar} "Show your crosshair in supported fullscreen games. Installing or updating the widget requires administrator approval."
     !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Add a crosshair editor shortcut to your desktop."
     !insertmacro MUI_DESCRIPTION_TEXT ${SecStartup} "Start the crosshair overlay when you sign in to Windows."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -319,7 +359,8 @@ SectionEnd
 !macro InitChoice Section Choice Original Probe
     ${If} ${Choice} == "keep"
         ClearErrors
-        ExecWait '"$PLUGINSDIR\desktop-user.exe" --silent ${Probe}' $0
+        Desktop::Run "silent" "${Probe}"
+        Pop $0
         IfErrors 0 +2
         StrCpy $0 2
         ${If} $0 == 0
@@ -340,10 +381,10 @@ SectionEnd
 !macroend
 
 Function InitComponents
-    !insertmacro LoadHelper
-    !insertmacro InitChoice ${SecGameBar} $GameBar $OriginalGameBar --has-gamebar
-    !insertmacro InitChoice ${SecDesktop} $DesktopShortcut $OriginalDesktop --has-shortcut
-    !insertmacro InitChoice ${SecStartup} $StartAtLogin $OriginalStartup --startup-enabled
+    InitPluginsDir
+    !insertmacro InitChoice ${SecGameBar} $GameBar $OriginalGameBar has-gamebar
+    !insertmacro InitChoice ${SecDesktop} $DesktopShortcut $OriginalDesktop has-shortcut
+    !insertmacro InitChoice ${SecStartup} $StartAtLogin $OriginalStartup startup-enabled
 FunctionEnd
 
 !macro ApplyChoice Section Choice Original

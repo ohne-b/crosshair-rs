@@ -13,6 +13,8 @@
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Management.Deployment.h>
+#include "user-token.h"
+#include <thread>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -239,13 +241,35 @@ Installation installation() {
     return {hive, clean_path(location.data())};
 }
 
-void require_setup_context(Installation const& desktop) {
-    if (desktop.hive == HKEY_LOCAL_MACHINE) return;
+// Personal setup normally runs asInvoker. If explicitly elevated, run the same
+// command once with a restricted token, preserving /D, silent mode and exit status.
+bool needs_user_token(TOKEN_ELEVATION_TYPE kind, DWORD session) {
+    if (!session) fail(L"Run personal setup from a Windows desktop session.");
+    return kind == TokenElevationTypeFull;
+}
+
+int personal_setup() {
+    TOKEN_ELEVATION_TYPE kind{};
+    DWORD size{}, session{};
     TOKEN_ELEVATION elevation{};
-    DWORD size{};
     check_bool(GetTokenInformation(GetCurrentProcessToken(), TokenElevation, &elevation, sizeof(elevation), &size));
-    if (elevation.TokenIsElevated)
-        fail(L"Open setup normally to manage crosshair-rs for your account. Close this administrator window and run setup again.");
+    if (!elevation.TokenIsElevated) return -1;
+    check_bool(GetTokenInformation(GetCurrentProcessToken(), TokenElevationType, &kind, sizeof(kind), &size));
+    check_bool(ProcessIdToSessionId(GetCurrentProcessId(), &session));
+    if (!needs_user_token(kind, session)) return -1;
+    auto token = desktop_user_token();
+    std::wstring image(32768, 0), command(GetCommandLineW());
+    auto length = GetModuleFileNameW(nullptr, image.data(), static_cast<DWORD>(image.size()));
+    if (!length || length == image.size()) throw_last_error();
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION child{};
+    check_bool(CreateProcessAsUserW(token.get(), image.c_str(), command.data(), nullptr, nullptr,
+        FALSE, 0, nullptr, nullptr, &startup, &child));
+    handle process(child.hProcess), thread(child.hThread);
+    check_bool(WaitForSingleObject(process.get(), INFINITE) == WAIT_OBJECT_0);
+    DWORD code{};
+    check_bool(GetExitCodeProcess(process.get(), &code));
+    return static_cast<int>(code);
 }
 
 bool legacy_startup() {
@@ -412,6 +436,21 @@ Shortcut find_shortcut(fs::path const& path, fs::path const& installed) {
     return legacy ? Shortcut::legacy : Shortcut::other;
 }
 
+void write_shortcut(fs::path const& path, fs::path const& installed) {
+    auto target = installed / L"crosshair-editor.exe";
+    auto link = create_instance<IShellLinkW>(CLSID_ShellLink);
+    check_hresult(link->SetPath(target.c_str()));
+    // A 64-bit shell can otherwise save Program Files as a known-folder ID
+    // that the 32-bit installer resolves to Program Files (x86) on removal.
+    auto data = link.as<IShellLinkDataList>();
+    DWORD flags{};
+    check_hresult(data->GetFlags(&flags));
+    check_hresult(data->SetFlags(flags | SLDF_DISABLE_KNOWNFOLDER_RELATIVE_TRACKING));
+    check_hresult(link->SetWorkingDirectory(installed.c_str()));
+    check_hresult(link->SetIconLocation(target.c_str(), 0));
+    check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
+}
+
 void set_shortcut(fs::path const& installed, bool enabled, bool existing_only, fs::path const& previous) {
     auto path = shortcut_path();
     auto shortcut = find_shortcut(path, previous.empty() ? installed : previous);
@@ -422,12 +461,7 @@ void set_shortcut(fs::path const& installed, bool enabled, bool existing_only, f
     if (shortcut == Shortcut::absent && (!enabled || existing_only)) return;
     if (shortcut == Shortcut::desktop && enabled && previous.empty()) return;
     if (!enabled) { check_bool(DeleteFileW(path.c_str())); return; }
-    auto target = installed / L"crosshair-editor.exe";
-    auto link = create_instance<IShellLinkW>(CLSID_ShellLink);
-    check_hresult(link->SetPath(target.c_str()));
-    check_hresult(link->SetWorkingDirectory(installed.c_str()));
-    check_hresult(link->SetIconLocation(target.c_str(), 0));
-    check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
+    write_shortcut(path, installed);
 }
 
 std::wstring startup_command(fs::path const& installed) {
@@ -650,38 +684,41 @@ UINT move_desktop(Installation const& desktop, fs::path const& requested, fs::pa
     }
 }
 
-int install(std::vector<std::wstring> const& args) {
-    const bool moving = args[0] == L"--move-user" || args[0] == L"--move-shared";
-    if (args.size() != (moving ? 9u : 8u) || (args[7] != L"1" && args[7] != L"0" && args[7] != L"keep")) throw hresult_invalid_argument();
-    const bool deploy = moving || args[0] == L"--install" || args[0] == L"--update";
+struct SetupOptions {
+    std::wstring mode, package, package_hash, destination, shortcut, startup, widget_hash, widget, previous;
+};
+
+int install(SetupOptions const& choices) {
+    const bool moving = choices.mode == L"move-user" || choices.mode == L"move-shared";
+    if (choices.widget != L"1" && choices.widget != L"0" && choices.widget != L"keep") throw hresult_invalid_argument();
+    const bool deploy = moving || choices.mode == L"install" || choices.mode == L"update";
     auto desktop = deploy ? installation() : Installation{};
-    if (deploy) require_setup_context(desktop);
-    auto msi = fs::path(args[1]);
+    auto msi = fs::path(choices.package);
     auto parents = lock_parents(msi.parent_path());
     auto file = open_file(msi, GENERIC_READ, FILE_SHARE_READ);
-    if (digest(file.get()) != args[2] || MsiVerifyPackageW(msi.c_str()) != ERROR_SUCCESS)
+    if (digest(file.get()) != choices.package_hash || MsiVerifyPackageW(msi.c_str()) != ERROR_SUCCESS)
         fail(L"The installer is damaged. Download a fresh copy of setup.");
+    const bool add_widget = deploy && (choices.widget == L"1" || (choices.widget == L"keep" && has_gamebar()));
     auto component = msi.parent_path() / L"gamebar.exe";
-    auto widget = open_file(component, GENERIC_READ, FILE_SHARE_READ);
-    if (digest(widget.get()) != args[6]) fail(L"The bundled Game Bar component is damaged. Download setup again.");
-    if (args[0] == L"--export-gamebar") {
-        check_bool(CopyFileW(component.c_str(), args[3].c_str(), TRUE));
-        return 0;
-    }
-    bool add_widget = args[7] == L"1" || (args[7] == L"keep" && has_gamebar());
-    if (add_widget || args[0] == L"--verify") {
+    handle widget;
+    if (add_widget || !deploy) {
+        widget = open_file(component, GENERIC_READ, FILE_SHARE_READ);
+        if (digest(widget.get()) != choices.widget_hash) fail(L"The bundled Game Bar component is damaged. Download setup again.");
+        if (choices.mode == L"export-gamebar") {
+            check_bool(CopyFileW(component.c_str(), choices.destination.c_str(), TRUE));
+            return 0;
+        }
         if (run_setup_child(component, L"/S /VERIFYONLY"))
             fail(L"The bundled Game Bar component could not be verified. Download setup again.");
     }
-    if (args[0] == L"--verify") return 0;
+    if (choices.mode == L"verify") return 0;
     auto const& installed = desktop.path;
-    auto requested = clean_path(args[3]);
+    auto requested = clean_path(choices.destination);
     if (requested.empty()) throw hresult_invalid_argument();
-    if (args[0] == L"--update" && installed.empty()) fail(L"The installed desktop application could not be found.");
+    if (choices.mode == L"update" && installed.empty()) fail(L"The installed desktop application could not be found.");
     if (moving) {
-        require_setup_context({HKEY_CURRENT_USER, {}});
-        if (installed.empty() || _wcsicmp(installed.c_str(), clean_path(args[8]).c_str()) != 0 ||
-            (args[0] == L"--move-shared") != (desktop.hive == HKEY_LOCAL_MACHINE))
+        if (installed.empty() || _wcsicmp(installed.c_str(), clean_path(choices.previous).c_str()) != 0 ||
+            (choices.mode == L"move-shared") != (desktop.hive == HKEY_LOCAL_MACHINE))
             fail(L"The installation changed. Close setup and open it again.");
         if (desktop.hive == HKEY_LOCAL_MACHINE && !registry_string(HKEY_CURRENT_USER, arp_key, L"ProductCode").empty())
             fail(L"A personal installation already exists for this account.");
@@ -718,10 +755,10 @@ int install(std::vector<std::wstring> const& args) {
     if (!needs_reboot(result)) check_win32(result);
     try {
         migrate_legacy({per_user ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE, requested});
-        if (args[4] == L"1" || args[4] == L"0") set_shortcut(requested, args[4] == L"1");
-        if (args[5] == L"1" || args[5] == L"disable") {
-            if (needs_reboot(result)) deferred_startup(requested, args[5] == L"1" ? L"true" : L"false");
-            else { configure_startup(requested, args[5] == L"1"); deferred_startup(requested, L""); }
+        if (choices.shortcut == L"1" || choices.shortcut == L"0") set_shortcut(requested, choices.shortcut == L"1");
+        if (choices.startup == L"1" || choices.startup == L"disable") {
+            if (needs_reboot(result)) deferred_startup(requested, choices.startup == L"1" ? L"true" : L"false");
+            else { configure_startup(requested, choices.startup == L"1"); deferred_startup(requested, L""); }
         }
         RegDeleteKeyW(HKEY_CURRENT_USER, pending_key.c_str());
         if (add_widget) {
@@ -730,7 +767,7 @@ int install(std::vector<std::wstring> const& args) {
                 auto error = HRESULT_FROM_WIN32(status);
                 throw hresult_error(error, gamebar_install_error(error));
             }
-        } else if (args[7] == L"0") {
+        } else if (choices.widget == L"0") {
             remove_gamebar();
         }
     } catch (...) {
@@ -768,7 +805,6 @@ void erase_caches(fs::path const& data) {
 
 int uninstall(bool remove_data) {
     auto desktop = installation();
-    require_setup_context(desktop);
     auto installed = desktop.path;
     auto code = registry_string(desktop.hive, arp_key, L"ProductCode");
     auto pending = installed.empty() && code.empty();
@@ -825,43 +861,46 @@ int uninstall(bool remove_data) {
     return static_cast<int>(result);
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-    bool quiet{};
+#include <pluginapi.h>
+
+// Each call leaves the first argument on the NSIS stack for the return code.
+int run(stack_t& output) noexcept {
+    const bool quiet = wcscmp(output.text, L"silent") == 0;
     try {
+        auto pop = [&]() {
+            auto entry = output.next;
+            if (!entry) throw hresult_invalid_argument();
+            std::wstring value(entry->text);
+            output.next = entry->next;
+            GlobalFree(entry);
+            return value;
+        };
+        auto mode = pop();
+        if (mode == L"personal") return personal_setup();
         init_apartment(apartment_type::multi_threaded);
-        int count{};
-        auto raw = CommandLineToArgvW(GetCommandLineW(), &count);
-        if (!raw) throw_last_error();
-        std::vector<std::wstring> args(raw + 1, raw + count);
-        LocalFree(raw);
-        if (!args.empty() && args.front() == L"--silent") { quiet = true; args.erase(args.begin()); }
-        if (args.empty()) throw hresult_invalid_argument();
-        if (args == std::vector<std::wstring>{L"--startup-enabled"}) {
-            try { return startup_enabled() ? 0 : 1; }
-            catch (...) { return 2; }
-        }
-        if (args == std::vector<std::wstring>{L"--has-shortcut"}) {
-            try {
+        struct Apartment { ~Apartment() { uninit_apartment(); } } apartment;
+        // A probe returns 0 for present, 1 for absent and 2 for unreadable.
+        try {
+            if (mode == L"startup-enabled") return startup_enabled() ? 0 : 1;
+            if (mode == L"has-gamebar") return has_gamebar() ? 0 : 1;
+            if (mode == L"has-shortcut") {
                 auto link = find_shortcut(shortcut_path(), installation().path);
                 return link == Shortcut::desktop || link == Shortcut::legacy ? 0 : 1;
-            } catch (...) { return 2; }
+            }
+        } catch (...) { return 2; }
+        if (mode == L"migrate") {
+            migrate_legacy(installation());
+            return 0;
         }
-        if (args == std::vector<std::wstring>{L"--has-gamebar"}) {
-            // Reserve 1 for a successful lookup that found no widget.
-            try { return has_gamebar() ? 0 : 1; }
-            catch (...) { return 2; }
+        if (mode == L"uninstall") {
+            auto remove = pop();
+            if (remove != L"0" && remove != L"1") throw hresult_invalid_argument();
+            return uninstall(remove == L"1");
         }
-        if (args == std::vector<std::wstring>{L"--migrate"}) {
-            auto desktop = installation();
-            require_setup_context(desktop);
-            migrate_legacy(desktop);
-        }
-        else if (args.size() == 2 && args[0] == L"--uninstall" && (args[1] == L"0" || args[1] == L"1"))
-            return uninstall(args[1] == L"1");
-        else if (args[0] == L"--install" || args[0] == L"--move-user" || args[0] == L"--move-shared" || args[0] == L"--verify" || args[0] == L"--update" ||
-                 args[0] == L"--export-gamebar") return install(args);
-        else throw hresult_invalid_argument();
-        return 0;
+        if (mode == L"install" || mode == L"move-user" || mode == L"move-shared" ||
+            mode == L"verify" || mode == L"update" || mode == L"export-gamebar")
+            return install({mode, pop(), pop(), pop(), pop(), pop(), pop(), pop(), pop()});
+        throw hresult_invalid_argument();
     } catch (...) {
         auto error = to_hresult();
         if (!quiet && error != HRESULT_FROM_WIN32(ERROR_INSTALL_USEREXIT)) {
@@ -870,4 +909,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return HRESULT_FACILITY(error) == FACILITY_WIN32 ? HRESULT_CODE(error) : static_cast<int>(error);
     }
+}
+
+extern "C" __declspec(dllexport) void __cdecl Run(HWND, int capacity, wchar_t*, stack_t** stack, extra_parameters*) noexcept {
+    int result{};
+    try {
+        // NSIS owns its UI apartment. WinRT deployment needs a separate MTA.
+        std::thread([&] { result = run(**stack); }).join();
+    } catch (...) {
+        result = static_cast<int>(to_hresult());
+    }
+    _itow_s(result, (*stack)->text, capacity, 10);
 }
