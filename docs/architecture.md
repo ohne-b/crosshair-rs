@@ -1005,11 +1005,15 @@ developer builds have separate data and do not consume production updates.
 Users of the original all-in-one MSIX run desktop setup manually once to migrate.
 The updater in those older binaries understands only the original manifest.
 
-The desktop installer and app use the caller's permissions. For per-user
-installations they accept an already elevated token only when it has no linked
-token and runs outside session zero, as on a desktop with UAC disabled.
-They reject the elevated half of a split token. Shared installations retain
-their Windows Installer approval requirements.
+The editor and engine run with the permissions the caller chose. Installation
+identity follows the executable location, independent of elevation. Personal
+setup runs as the current user. When explicitly elevated with a split token,
+it restarts with reduced privileges in the same account. Shared installations
+retain their Windows Installer approval requirements.
+
+NSIS loads the desktop plug-in in process for preferences and deployment.
+Windows Installer owns file inventory, upgrades and rollback. The installed
+uninstaller also exposes a migration-only mode for legacy profiles.
 
 1. On **Download**, verify the desktop setup signature and hold its file against
    writes and deletion. Cancellation removes partial files.

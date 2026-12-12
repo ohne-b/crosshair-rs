@@ -23,13 +23,19 @@ function Initialize-X64Compiler {
     }
 }
 
+# NSIS hosts Unicode plug-ins in its x86 process, even on x64 Windows.
+function Invoke-NsisCompiler {
+    $sdk = Join-Path $env:WindowsSdkDir "Lib\$env:WindowsSDKVersion"
+    & (Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x86/cl.exe') @args "/LIBPATH:$($env:VCToolsInstallDir)lib\x86" "/LIBPATH:$sdk\um\x86" "/LIBPATH:$sdk\ucrt\x86"
+}
+
 function Get-WindowsSdkTool([string]$Name) {
     $tool = Join-Path ${env:ProgramFiles(x86)} "Windows Kits/10/bin/10.0.26100.0/x64/$Name.exe"
     if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Windows SDK 10.0.26100 tool is missing: $Name" }
     return $tool
 }
 
-function Build-ProcessResource([string]$RepoRoot, [string]$Version, [ValidateSet('GAMEBAR', 'GAMEBAR_SETUP', 'DESKTOP_SETUP')][string]$Component) {
+function Build-ProcessResource([string]$RepoRoot, [string]$Version, [ValidateSet('GAMEBAR', 'GAMEBAR_SETUP')][string]$Component) {
     $numericVersion = $Version.Split('-')[0].Replace('.', ',')
     $assets = Join-Path $RepoRoot 'assets'
     $resource = Join-Path $RepoRoot 'packaging/windows/process.rc'

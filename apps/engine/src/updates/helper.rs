@@ -362,6 +362,7 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
     let parent = handles.next().unwrap();
     let mut file = File::from(handles.next().unwrap());
     let update_lock = File::from(handles.next().unwrap());
+    let mut verified_engine = None;
     let result = (|| {
         let parent_id = unsafe { GetProcessId(raw(&parent)) };
         ensure!(parent_id != 0, "Invalid update parent process");
@@ -402,13 +403,14 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
             "The update changed during handoff"
         );
         let installed = Channel::Stable
-            .installation()?
+            .installation_for(&parent_identity.image)?
             .context("The desktop installation is missing")?;
         ensure!(
             installed.directory.canonicalize()? == journal.directory.canonicalize()?
                 && manifest::release_version(&installed.version)? < journal.manifest.validate()?,
             "The installation changed or already has this version"
         );
+        verified_engine = Some(parent_identity.image.clone());
         journal.phase = Phase::TakenOver;
         write_journal(&root, &journal)?;
         unsafe {
@@ -426,7 +428,7 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
             return Ok(());
         }
         let installed = Channel::Stable
-            .installation()?
+            .installation_for(&parent_identity.image)?
             .context("Windows did not register the updated desktop app")?;
         ensure!(
             installed.version == journal.manifest.version
@@ -457,9 +459,11 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
         }
         return Ok(());
     }
-    if unsafe { WaitForSingleObject(raw(&parent), 0) } == WAIT_OBJECT_0 {
+    if let Some(engine) = verified_engine
+        && unsafe { WaitForSingleObject(raw(&parent), 0) } == WAIT_OBJECT_0
+    {
         let installed = Channel::Stable
-            .installation()?
+            .installation_for(&engine)?
             .context("Reopen crosshair-rs after setup finishes")?;
         ensure!(
             installed.directory.canonicalize()? == journal.directory.canonicalize()?,
@@ -543,7 +547,7 @@ pub fn recover(data_root: &Path) -> Result<Option<Recovery>> {
     }
     let recovery = reconcile(
         read_journal(&root)?,
-        Channel::Stable.installation()?,
+        Channel::Stable.installation_for(&std::env::current_exe()?.canonicalize()?)?,
         crosshair_core::protocol::PRODUCT_VERSION,
     )?;
     Ok(Some(recovery))

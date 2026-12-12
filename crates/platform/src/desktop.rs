@@ -4,21 +4,12 @@ use std::{
     path::{Component, Path, PathBuf, Prefix},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use windows::{
     Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE},
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND},
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
-        Security::{
-            GetTokenInformation, TOKEN_ELEVATION, TOKEN_ELEVATION_TYPE, TOKEN_QUERY,
-            TokenElevation, TokenElevationType, TokenElevationTypeDefault,
-        },
-        System::{
-            Com::CoTaskMemFree,
-            Registry::*,
-            RemoteDesktop::ProcessIdToSessionId,
-            Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken},
-        },
+        System::{Com::CoTaskMemFree, Registry::*},
         UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
     },
     core::{HSTRING, Owned},
@@ -69,11 +60,7 @@ impl Channel {
         }
     }
 
-    pub fn installation(self) -> Result<Option<Installation>> {
-        self.find_installation(None)
-    }
-
-    fn find_installation(self, image: Option<&Path>) -> Result<Option<Installation>> {
+    pub fn installation_for(self, image: &Path) -> Result<Option<Installation>> {
         let key = HSTRING::from(format!(
             r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{}",
             self.name()
@@ -95,14 +82,9 @@ impl Channel {
             status.ok()?;
             let directory = registry_string(*registration, "", "InstallLocation")?
                 .context("The installed application directory is missing")?;
-            // Don't follow user-controlled paths across a UAC elevation boundary.
-            if hive == HKEY_CURRENT_USER && !can_use_user_installation()? {
-                if image.is_some_and(|image| !names_image_directory(&directory, image)) {
-                    return Ok(None);
-                }
-                bail!(
-                    "Open the per-user installation of crosshair-rs without administrator privileges"
-                );
+            // Match the running copy before opening a path from the user registry.
+            if hive == HKEY_CURRENT_USER && !names_image_directory(&directory, image) {
+                return Ok(None);
             }
             let directory = PathBuf::from(directory);
             ensure!(
@@ -118,7 +100,7 @@ impl Channel {
                 directory,
                 version,
             };
-            if image.is_some_and(|image| !app.contains(image)) {
+            if !app.contains(image) {
                 return Ok(None);
             }
             return Ok(Some(app));
@@ -134,42 +116,6 @@ fn names_image_directory(directory: &str, image: &Path) -> bool {
     let parent = HSTRING::from(parent.strip_prefix(r"\\?\").unwrap_or(parent));
     let directory = HSTRING::from(directory.trim_end_matches(['\\', '/']).replace('/', "\\"));
     unsafe { CompareStringOrdinal(&directory, &parent, true) == CSTR_EQUAL }
-}
-
-// With UAC disabled, an administrator's normal desktop token is already elevated.
-// Keep explicitly elevated processes and services out of per-user installations.
-fn natural_desktop_admin(kind: TOKEN_ELEVATION_TYPE, session: u32) -> bool {
-    kind == TokenElevationTypeDefault && session != 0
-}
-
-fn can_use_user_installation() -> Result<bool> {
-    let mut token = Owned::<HANDLE>::default();
-    let mut elevation = TOKEN_ELEVATION::default();
-    let mut size = 0;
-    unsafe {
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut *token)?;
-        GetTokenInformation(
-            *token,
-            TokenElevation,
-            Some((&raw mut elevation).cast()),
-            size_of::<TOKEN_ELEVATION>() as u32,
-            &mut size,
-        )?;
-        if elevation.TokenIsElevated == 0 {
-            return Ok(true);
-        }
-        let mut kind = TOKEN_ELEVATION_TYPE::default();
-        GetTokenInformation(
-            *token,
-            TokenElevationType,
-            Some((&raw mut kind).cast()),
-            size_of::<TOKEN_ELEVATION_TYPE>() as u32,
-            &mut size,
-        )?;
-        let mut session = 0;
-        ProcessIdToSessionId(GetCurrentProcessId(), &mut session)?;
-        Ok(natural_desktop_admin(kind, session))
-    }
 }
 
 impl Installation {
@@ -190,7 +136,7 @@ impl Installation {
 pub fn current_installation() -> Result<Option<Installation>> {
     let image = std::env::current_exe()?.canonicalize()?;
     for channel in [Channel::Stable, Channel::Preview] {
-        if let Some(installation) = channel.find_installation(Some(&image))? {
+        if let Some(installation) = channel.installation_for(&image)? {
             return Ok(Some(installation));
         }
     }
@@ -227,18 +173,9 @@ pub fn registry_string(hive: HKEY, key: &str, name: &str) -> Result<Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Security::{TokenElevationTypeFull, TokenElevationTypeLimited};
 
     #[test]
-    fn elevated_user_installations_require_an_unsplit_desktop_token() {
-        assert!(natural_desktop_admin(TokenElevationTypeDefault, 1));
-        assert!(!natural_desktop_admin(TokenElevationTypeDefault, 0));
-        assert!(!natural_desktop_admin(TokenElevationTypeFull, 1));
-        assert!(!natural_desktop_admin(TokenElevationTypeLimited, 1));
-    }
-
-    #[test]
-    fn elevated_lookup_matches_the_image_without_opening_the_registered_directory() {
+    fn personal_lookup_matches_the_image_without_opening_the_registered_directory() {
         let image = Path::new(r"\\?\C:\Apps\Crosshair\crosshair-engine.exe");
         assert!(names_image_directory(r"c:\apps\crosshair\", image));
         assert!(!names_image_directory(r"C:\Apps\Other", image));

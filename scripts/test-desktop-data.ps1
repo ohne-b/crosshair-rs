@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $fixture | Out-Null
 Initialize-X64Compiler
 Push-Location $fixture
 try {
-    & cl.exe /nologo /std:c++20 /EHsc /MT /O2 /W4 /WX /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE $source /Fe:desktop-tests.exe /link /SUBSYSTEM:CONSOLE (Join-Path $stage 'desktop.obj') windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
+    Invoke-NsisCompiler /nologo /std:c++20 /EHsc /MT /O2 /W4 /WX /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE $source /Fe:desktop-tests.exe /link /SUBSYSTEM:CONSOLE (Join-Path $stage 'desktop.obj') windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
     if ($LASTEXITCODE) { throw 'Native desktop tests could not be built.' }
     $root = Join-Path $fixture 'profile'
     $legacySid = 'S-1-5-32-546'  # Guests

@@ -24,7 +24,6 @@ $product = if ($Preview) { 'crosshair-rs Preview' } else { 'crosshair-rs' }
 $channel = if ($Preview) { 'crosshair-rs.Preview' } else { 'crosshair-rs' }
 $arpKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$channel"
 $icon = Join-Path $repoRoot 'assets/app.ico'
-$helper = Join-Path $stage 'desktop-user.exe'
 
 # Render the project artwork on the light wizard surface at twice its nominal resolution.
 Add-Type -AssemblyName System.Drawing
@@ -45,18 +44,18 @@ try {
     Write-BrandBitmap (Join-Path $stage 'header.bmp') 300 114 68 '#ffffff'
 } finally { $logo.Dispose() }
 
+$nsis = & (Join-Path $PSScriptRoot 'get-nsis.ps1') -Offline:$Offline
+$pluginHeaders = Join-Path (Split-Path -Parent $nsis) 'Examples/Plugin/nsis'
 Initialize-X64Compiler
 Push-Location $stage
 try {
     $cpp = Resolve-Path -LiteralPath (Join-Path $source 'desktop.cpp') -Relative
     $argsChannel = if ($Preview) { '/DPREVIEW_CHANNEL' } else { '/DPRODUCTION_CHANNEL' }
-    Build-ProcessResource $repoRoot $Version DESKTOP_SETUP
-    & cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /DWINRT_NO_SOURCE_LOCATION $argsChannel $cpp /Fe:desktop-user.exe /link process.res /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /DEPENDENTLOADFLAG:0x800 '/PDBALTPATH:%_PDB%' windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
-    if ($LASTEXITCODE) { throw 'Desktop setup helper compilation failed.' }
+    Invoke-NsisCompiler /LD "/I$pluginHeaders" /nologo /std:c++20 /EHsc /MT /W4 /WX /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /DWINRT_NO_SOURCE_LOCATION $argsChannel $cpp /Fe:Desktop.dll /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /DEPENDENTLOADFLAG:0x800 '/PDBALTPATH:%_PDB%' windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
+    if ($LASTEXITCODE) { throw 'Desktop setup plug-in compilation failed.' }
 } finally { Pop-Location }
 
-$nsis = & (Join-Path $PSScriptRoot 'get-nsis.ps1') -Offline:$Offline
-$defines = [ordered]@{ PRODUCT_NAME=$product; SETUP_OUT=$Output; VERSION=$Version; PACKAGE_VERSION=$packageVersion; BUILD_DIR=$stage; USER_HELPER=$helper; APP_ICON=$icon; SIDEBAR=(Join-Path $stage 'welcome.bmp'); HEADER_IMAGE=(Join-Path $stage 'header.bmp'); CHANNEL=$channel; ARP_KEY=$arpKey }
+$defines = [ordered]@{ PRODUCT_NAME=$product; SETUP_OUT=$Output; VERSION=$Version; PACKAGE_VERSION=$packageVersion; BUILD_DIR=$stage; APP_ICON=$icon; SIDEBAR=(Join-Path $stage 'welcome.bmp'); HEADER_IMAGE=(Join-Path $stage 'header.bmp'); CHANNEL=$channel; ARP_KEY=$arpKey }
 $configPath = Join-Path $stage 'config.nsh'
 function Write-Config {
     $lines = foreach ($entry in $defines.GetEnumerator()) {
@@ -79,7 +78,7 @@ $wix = Join-Path $stage 'wix'
 [IO.Compression.ZipFile]::ExtractToDirectory($zip, $wix)
 $inputDir = Join-Path $stage 'files'
 Copy-Item -LiteralPath $desktop -Destination $inputDir -Recurse
-Copy-Item -LiteralPath $helper,(Join-Path $stage 'Uninstall.exe') -Destination $inputDir
+Copy-Item -LiteralPath (Join-Path $stage 'Uninstall.exe') -Destination $inputDir
 Push-Location $stage
 try {
     & (Join-Path $wix 'heat.exe') dir $inputDir -nologo -ag -srd -sreg -scom -sfrag -dr INSTALLFOLDER -cg DesktopFiles -var var.SourceDir -out files.wxs
