@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.1) 2026-12-12
+
+- fix: Install and open crosshair-rs with UAC disabled or when using **Run as administrator**. ([#82](https://github.com/ohne-b/crosshair-rs/pull/82))
+- fix: Skip the Game Bar installer when you clear **Xbox Game Bar widget**. Personal desktop-only installs need no administrator approval. ([#82](https://github.com/ohne-b/crosshair-rs/pull/82))
+- fix: Keep new desktop shortcuts pointing to the correct folder after you customize them in Windows. ([#82](https://github.com/ohne-b/crosshair-rs/pull/82))
+
 ## [v0.7.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.0) 2026-12-05
 
 - feat: Show the crosshair only in selected games and apps, or hide it in the apps you choose. The filter follows the focused app on Desktop and Game Bar. ([#69](https://github.com/ohne-b/crosshair-rs/pull/69))
