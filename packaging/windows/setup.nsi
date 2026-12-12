@@ -285,7 +285,11 @@ Section "${PRODUCT_NAME} (required)" SecApp
     !insertmacro LoadHelper
     SetOutPath "$PLUGINSDIR"
     File /oname=desktop.msi "${DESKTOP_MSI}"
-    File /oname=gamebar.exe "${GAMEBAR_SETUP}"
+    ${If} $GameBar != 0
+    ${OrIf} $Mode == "verify"
+    ${OrIf} $Mode == "export-gamebar"
+        File /oname=gamebar.exe "${GAMEBAR_SETUP}"
+    ${EndIf}
     SetOutPath "$SYSDIR"
     ; A trailing slash would escape the closing quote in CommandLineToArgvW.
     ${If} $INSTDIR != ""
@@ -311,7 +315,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
     !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "Install the crosshair editor and overlay."
-    !insertmacro MUI_DESCRIPTION_TEXT ${SecGameBar} "Show your crosshair in supported fullscreen games with Xbox Game Bar. Run Setup again to add or remove the widget."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecGameBar} "Show your crosshair in supported fullscreen games. Installing or updating the widget requires administrator approval."
     !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Add a crosshair editor shortcut to your desktop."
     !insertmacro MUI_DESCRIPTION_TEXT ${SecStartup} "Start the crosshair overlay when you sign in to Windows."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

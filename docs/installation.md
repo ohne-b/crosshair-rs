@@ -10,8 +10,10 @@ Requires Windows 11, x64. Xbox Game Bar is needed only for Game Bar display mode
 4. Select **Install**, then open **crosshair-rs** from Start.
 
 Setup includes the widget and its runtime dependency, so installation works
-offline. Open setup normally to install for your Windows account. Setup asks
-for administrator approval when the widget needs it. Windows shows an unknown
+offline. Open setup normally, even if UAC is disabled. Clear **Xbox Game Bar
+widget** to install and update the desktop app for your account without an
+administrator prompt. Updating an older all-users installation can still
+require approval. Windows shows an unknown
 publisher because setup has no Authenticode signature. The in-app updater
 verifies the project's release signature before running setup.
 

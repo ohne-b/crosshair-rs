@@ -239,12 +239,22 @@ Installation installation() {
     return {hive, clean_path(location.data())};
 }
 
+// Match the desktop app. An admin with UAC disabled has no limited token to switch to.
+bool natural_desktop_admin(TOKEN_ELEVATION_TYPE kind, DWORD session) {
+    return kind == TokenElevationTypeDefault && session != 0;
+}
+
 void require_setup_context(Installation const& desktop) {
     if (desktop.hive == HKEY_LOCAL_MACHINE) return;
     TOKEN_ELEVATION elevation{};
     DWORD size{};
     check_bool(GetTokenInformation(GetCurrentProcessToken(), TokenElevation, &elevation, sizeof(elevation), &size));
-    if (elevation.TokenIsElevated)
+    if (!elevation.TokenIsElevated) return;
+    TOKEN_ELEVATION_TYPE kind{};
+    DWORD session{};
+    check_bool(GetTokenInformation(GetCurrentProcessToken(), TokenElevationType, &kind, sizeof(kind), &size));
+    check_bool(ProcessIdToSessionId(GetCurrentProcessId(), &session));
+    if (!natural_desktop_admin(kind, session))
         fail(L"Open setup normally to manage crosshair-rs for your account. Close this administrator window and run setup again.");
 }
 
@@ -661,15 +671,16 @@ int install(std::vector<std::wstring> const& args) {
     auto file = open_file(msi, GENERIC_READ, FILE_SHARE_READ);
     if (digest(file.get()) != args[2] || MsiVerifyPackageW(msi.c_str()) != ERROR_SUCCESS)
         fail(L"The installer is damaged. Download a fresh copy of setup.");
+    const bool add_widget = deploy && (args[7] == L"1" || (args[7] == L"keep" && has_gamebar()));
     auto component = msi.parent_path() / L"gamebar.exe";
-    auto widget = open_file(component, GENERIC_READ, FILE_SHARE_READ);
-    if (digest(widget.get()) != args[6]) fail(L"The bundled Game Bar component is damaged. Download setup again.");
-    if (args[0] == L"--export-gamebar") {
-        check_bool(CopyFileW(component.c_str(), args[3].c_str(), TRUE));
-        return 0;
-    }
-    bool add_widget = args[7] == L"1" || (args[7] == L"keep" && has_gamebar());
-    if (add_widget || args[0] == L"--verify") {
+    handle widget;
+    if (add_widget || !deploy) {
+        widget = open_file(component, GENERIC_READ, FILE_SHARE_READ);
+        if (digest(widget.get()) != args[6]) fail(L"The bundled Game Bar component is damaged. Download setup again.");
+        if (args[0] == L"--export-gamebar") {
+            check_bool(CopyFileW(component.c_str(), args[3].c_str(), TRUE));
+            return 0;
+        }
         if (run_setup_child(component, L"/S /VERIFYONLY"))
             fail(L"The bundled Game Bar component could not be verified. Download setup again.");
     }

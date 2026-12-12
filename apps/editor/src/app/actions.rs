@@ -134,7 +134,9 @@ impl App {
             }
             "update-help" => {
                 self.modal = Modal::None;
-                let message = self.status.update.error.clone().unwrap_or_else(|| "Downloads are verified with the project's updater key. Windows 11 requires administrator approval to install this unsigned package. The editor and overlay close during installation, then reopen with your settings.".into());
+                let message = self.status.update.error.clone().unwrap_or_else(|| {
+                    "Downloads are verified with the project's updater key. Windows may ask for administrator approval to update the Game Bar widget or an all-users installation. The editor and overlay close during installation, then reopen with your settings.".into()
+                });
                 self.show_modal(5, "Application updates", &message, "", "", "");
             }
             "notices" => {

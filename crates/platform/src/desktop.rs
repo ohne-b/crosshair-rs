@@ -9,11 +9,15 @@ use windows::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HANDLE},
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
-        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+        Security::{
+            GetTokenInformation, TOKEN_ELEVATION, TOKEN_ELEVATION_TYPE, TOKEN_QUERY,
+            TokenElevation, TokenElevationType, TokenElevationTypeDefault,
+        },
         System::{
             Com::CoTaskMemFree,
             Registry::*,
-            Threading::{GetCurrentProcess, OpenProcessToken},
+            RemoteDesktop::ProcessIdToSessionId,
+            Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken},
         },
         UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
     },
@@ -91,8 +95,8 @@ impl Channel {
             status.ok()?;
             let directory = registry_string(*registration, "", "InstallLocation")?
                 .context("The installed application directory is missing")?;
-            // Never resolve a current-user registry path with an administrator token.
-            if hive == HKEY_CURRENT_USER && process_elevated()? {
+            // Don't follow user-controlled paths across a UAC elevation boundary.
+            if hive == HKEY_CURRENT_USER && !can_use_user_installation()? {
                 if image.is_some_and(|image| !names_image_directory(&directory, image)) {
                     return Ok(None);
                 }
@@ -132,7 +136,13 @@ fn names_image_directory(directory: &str, image: &Path) -> bool {
     unsafe { CompareStringOrdinal(&directory, &parent, true) == CSTR_EQUAL }
 }
 
-fn process_elevated() -> Result<bool> {
+// With UAC disabled, an administrator's normal desktop token is already elevated.
+// Keep explicitly elevated processes and services out of per-user installations.
+fn natural_desktop_admin(kind: TOKEN_ELEVATION_TYPE, session: u32) -> bool {
+    kind == TokenElevationTypeDefault && session != 0
+}
+
+fn can_use_user_installation() -> Result<bool> {
     let mut token = Owned::<HANDLE>::default();
     let mut elevation = TOKEN_ELEVATION::default();
     let mut size = 0;
@@ -145,8 +155,21 @@ fn process_elevated() -> Result<bool> {
             size_of::<TOKEN_ELEVATION>() as u32,
             &mut size,
         )?;
+        if elevation.TokenIsElevated == 0 {
+            return Ok(true);
+        }
+        let mut kind = TOKEN_ELEVATION_TYPE::default();
+        GetTokenInformation(
+            *token,
+            TokenElevationType,
+            Some((&raw mut kind).cast()),
+            size_of::<TOKEN_ELEVATION_TYPE>() as u32,
+            &mut size,
+        )?;
+        let mut session = 0;
+        ProcessIdToSessionId(GetCurrentProcessId(), &mut session)?;
+        Ok(natural_desktop_admin(kind, session))
     }
-    Ok(elevation.TokenIsElevated != 0)
 }
 
 impl Installation {
@@ -204,6 +227,15 @@ pub fn registry_string(hive: HKEY, key: &str, name: &str) -> Result<Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Security::{TokenElevationTypeFull, TokenElevationTypeLimited};
+
+    #[test]
+    fn elevated_user_installations_require_an_unsplit_desktop_token() {
+        assert!(natural_desktop_admin(TokenElevationTypeDefault, 1));
+        assert!(!natural_desktop_admin(TokenElevationTypeDefault, 0));
+        assert!(!natural_desktop_admin(TokenElevationTypeFull, 1));
+        assert!(!natural_desktop_admin(TokenElevationTypeLimited, 1));
+    }
 
     #[test]
     fn elevated_lookup_matches_the_image_without_opening_the_registered_directory() {

@@ -1005,6 +1005,12 @@ developer builds have separate data and do not consume production updates.
 Users of the original all-in-one MSIX run desktop setup manually once to migrate.
 The updater in those older binaries understands only the original manifest.
 
+The desktop installer and app use the caller's permissions. For per-user
+installations they accept an already elevated token only when it has no linked
+token and runs outside session zero, as on a desktop with UAC disabled.
+They reject the elevated half of a split token. Shared installations retain
+their Windows Installer approval requirements.
+
 1. On **Download**, verify the desktop setup signature and hold its file against
    writes and deletion. Cancellation removes partial files.
 2. On **Install and restart**, flush durable state. Recheck the registered

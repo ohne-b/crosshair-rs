@@ -13,6 +13,7 @@ std::vector<winrt::handle> protect_install_path(fs::path const&, bool);
 fs::path known_folder(REFKNOWNFOLDERID);
 bool overlapping_paths(fs::path const&, fs::path const&);
 void require_startup_approval(DWORD, DWORD);
+bool natural_desktop_admin(TOKEN_ELEVATION_TYPE, DWORD);
 bool needs_reboot(UINT);
 std::wstring gamebar_install_error(HRESULT);
 std::array<winrt::handle, 2> lock_update_cache(fs::path const&);
@@ -25,6 +26,11 @@ void require(bool value, char const* message) {
 int wmain(int count, wchar_t** argv) {
     if (count != 3) return 1;
     try {
+        require(natural_desktop_admin(TokenElevationTypeDefault, 1) &&
+                !natural_desktop_admin(TokenElevationTypeDefault, 0) &&
+                !natural_desktop_admin(TokenElevationTypeFull, 1) &&
+                !natural_desktop_admin(TokenElevationTypeLimited, 1),
+                "setup misclassified an elevated per-user token");
         require(gamebar_install_error(E_ACCESSDENIED).find(L"same Windows account") != std::wstring::npos &&
                 gamebar_install_error(HRESULT_FROM_WIN32(ERROR_CANCELLED)).find(L"canceled") != std::wstring::npos &&
                 gamebar_install_error(HRESULT_FROM_WIN32(ERROR_PACKAGES_IN_USE)).find(L"Close the crosshair widget") != std::wstring::npos,

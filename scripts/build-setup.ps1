@@ -51,7 +51,7 @@ try {
     $cpp = Resolve-Path -LiteralPath (Join-Path $source 'desktop.cpp') -Relative
     $argsChannel = if ($Preview) { '/DPREVIEW_CHANNEL' } else { '/DPRODUCTION_CHANNEL' }
     Build-ProcessResource $repoRoot $Version DESKTOP_SETUP
-    & cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /DWINRT_NO_SOURCE_LOCATION $argsChannel $cpp /Fe:desktop-user.exe /link process.res /SUBSYSTEM:WINDOWS '/MANIFESTUAC:level="asInvoker" uiAccess="false"' /DEPENDENTLOADFLAG:0x800 '/PDBALTPATH:%_PDB%' windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
+    & cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /DWINRT_NO_SOURCE_LOCATION $argsChannel $cpp /Fe:desktop-user.exe /link process.res /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /DEPENDENTLOADFLAG:0x800 '/PDBALTPATH:%_PDB%' windowsapp.lib shell32.lib msi.lib bcrypt.lib advapi32.lib user32.lib rstrtmgr.lib ole32.lib
     if ($LASTEXITCODE) { throw 'Desktop setup helper compilation failed.' }
 } finally { Pop-Location }
 

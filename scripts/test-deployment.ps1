@@ -277,6 +277,7 @@ try {
 
     $previousSetup = Get-Item -LiteralPath (Join-Path $fixture 'previous-setup.exe')
     Invoke-UserSetup '/S /GAMEBAR=0' -File $previousSetup.FullName
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Personal desktop-only setup installed Game Bar.' }
     $registeredUser = Get-ItemProperty -LiteralPath $userArp
     $userStart = Join-Path ([Environment]::GetFolderPath('Programs')) ($displayName + '.lnk')
     if ($registeredUser.DisplayVersion -cne $previousSetup.VersionInfo.FileVersion -or
@@ -286,6 +287,7 @@ try {
         (Get-FileHash -LiteralPath $statePath).Hash -cne $stateHash) { throw 'Moving to a personal install changed the library, scope or default shortcuts.' }
     $custom = Join-Path $env:LOCALAPPDATA ("crosshair-rs QA " + [Guid]::NewGuid().ToString('N'))
     Invoke-UserSetup "/S /UPDATE /D=$custom"
+    if (Get-AppxPackage -Name $identity.Name) { throw 'Personal desktop-only update installed Game Bar.' }
     $updated = Get-ItemProperty -LiteralPath $userArp
     if ($updated.DisplayVersion -cne $build.version -or $updated.InstallLocation.TrimEnd('\') -ine $userInstall -or
         (Test-Path -LiteralPath $custom) -or (Test-Path -LiteralPath (Join-Path $userInstall 'old-payload.txt')) -or
@@ -312,9 +314,10 @@ try {
     $beforeMove = (Get-FileHash -LiteralPath $statePath).Hash
     $movePayload = New-Item -ItemType Directory -Path (Join-Path $fixture 'move')
     $moveMsi = Copy-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop.msi') -Destination $movePayload -PassThru
-    $moveWidget = Copy-Item -LiteralPath (Join-Path $artifactRoot 'gamebar-bootstrap.exe') -Destination (Join-Path $movePayload 'gamebar.exe') -PassThru
+    # A desktop-only move must work without extracting the bundled widget.
+    $moveWidget = Join-Path $artifactRoot 'gamebar-bootstrap.exe'
     $moveArgs = '--silent --move-user "' + $moveMsi.FullName + '" ' + (Get-FileHash $moveMsi.FullName).Hash.ToLowerInvariant() +
-        ' "' + $userInstall + '" keep keep ' + (Get-FileHash $moveWidget.FullName).Hash.ToLowerInvariant() + ' 0 "' + $custom + '"'
+        ' "' + $userInstall + '" keep keep ' + (Get-FileHash $moveWidget).Hash.ToLowerInvariant() + ' 0 "' + $custom + '"'
     $moveHelper = (Get-Item -Path (Join-Path $artifactRoot 'desktop-build-*/desktop-user.exe')).FullName
     $held = [IO.File]::Open($desktopLink, 'Open', 'Read', 'Read')
     try {
