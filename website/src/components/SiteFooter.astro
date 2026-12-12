@@ -1,6 +1,7 @@
 ---
 import { site } from '../data/site';
 import ExternalArrow from './ExternalArrow.astro';
+import editorNotices from '../../demo/pkg/notices.txt?url';
 ---
 
 <footer class="site-footer">
@@ -52,7 +53,8 @@ import ExternalArrow from './ExternalArrow.astro';
             </a>
             ; colours and symbol modified. Browse presets: © 2026 OhneB,{' '}
             <a href={import.meta.env.BASE_URL + "assets/presets/LICENSE.md"}>project license</a>. Icons:
-            Tabler, MIT. Typeface: Manrope, SIL OFL.
+            Tabler, MIT. Typeface: Manrope, SIL OFL.{' '}
+            <a href={editorNotices}>Editor dependency licenses</a>.
           </p>
         </details>
       </div>
