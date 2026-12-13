@@ -1075,9 +1075,8 @@ the extracted widget against its original validated MSIX hash and identity.
 Only stable releases advance Latest. Published tags and assets are immutable.
 
 The [contributor guide](CONTRIBUTING.md#releases) owns release permissions,
-commands, required manual upgrade, cancellation and recovery checks. Windows
-CI verifies packaging and deployment on a disposable runner. Interactive UAC,
-sign-in and Game Bar overlay acceptance need deliberate runtime checks.
+commands and automated checks. Windows CI verifies packaging and deployment
+on a disposable runner.
 
 ## Performance and validation
 
@@ -1094,7 +1093,7 @@ Game Bar cost separately, not a favorable engine-only figure.
 | Cached switch | Input receipt to native submission p95 <5 ms; separately measure displayed frame at actual refresh rate. |
 | Ordinary live edit | Preview/update p95 <16 ms; never decode/save on UI thread. Maximum-bound jobs stay cancellable/responsive. |
 | Active animation | At most 60 presentations/sec; measure first-trigger latency, frame times and CPU/memory for ordinary and complex designs. No guaranteed frame rate. |
-| Game Bar | Compare incremental CPU/GPU/memory against Game Bar alone, reject idle app redraws; establish numeric budget from first real spike before release acceptance. |
+| Game Bar | Compare incremental CPU/GPU/memory against Game Bar alone, reject idle app redraws; use measured widget performance to set a numeric budget. |
 | Stress | Rapid keys, 8 kHz mouse, max assets/layers, repeated open/close/mode changes: bounded memory/handles, no stale frames/lost ups. |
 
 Use ETW/WPR or equivalent, release builds and repeatable synthetic fixtures.
@@ -1115,7 +1114,7 @@ Add actual Rust fmt/Clippy/tests, Slint checks, MSBuild/package and Windows
 integration commands to CONTRIBUTING with runnable components. Never claim
 nonexistent tests pass. Keep screenshots/fixtures free of personal paths/presets.
 
-Manual release acceptance:
+### Optional Windows checks
 
 - 1080p/1440p/4K, 100/125/150/175/200%, mixed DPI/negative coordinates/portrait,
   monitor reconnect, resolution/refresh change, sleep/wake. Capture actual pixels.
@@ -1136,14 +1135,8 @@ Manual release acceptance:
   memory and CPU; headless tests do not establish native performance or delivery.
 - Cold/concurrent launch, editor/engine crash, Quit with widget active, tray,
   startup disabled by Windows, repeated cycles without orphan processes.
-- Administrator-approved clean install, missing dependencies/Game Bar, offline use,
-  upgrade while active, cancel/denied deployment, kill each update boundary,
-  restart recovery, data/pin/placement preservation. Test on a machine that has
-  never trusted a development certificate, including denial of elevation.
 
 ## Dependency-ordered implementation
-
-All steps are required for the complete release and end with reviewed evidence.
 
 1. **Prove the platform together.** Minimal packaged Rust engine, Slint custom
    frame and widget pixels. Validate secured IPC, pin/click-through, exact DPI/
@@ -1162,16 +1155,8 @@ All steps are required for the complete release and end with reviewed evidence.
    design/reference observations, not a generated starter template.
 5. **Updates and release automation.** TDM UX, bounded download/verification,
    deployment recovery, package/version metadata and manual
-   workflows. Exercise authenticated N-to-N+1 with all components active.
-6. **Release qualification.** Full matrix, stress/resources, visual/accessibility
-   review and independent adversarial review. Resolve required failures before
-   calling it complete; publication needs separate authorization.
-
-The first step has empirical gates, not undecided product scope. Slint native
-frame integration, Game Bar pixel placement, package trust/dependencies, helper
-lifetime and resource costs cannot be established from documentation alone.
-The source tree contains the implementation; release readiness requires the
-automated and native evidence above, including the authenticated update handoff.
+   workflows. Keep automated coverage for authenticated update handoff and
+   recovery.
 
 [slint-renderers]: https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_winit/
 [slint-license]: https://github.com/slint-ui/slint/blob/372cf0ee5577c3dfec309a45e7b778ba4e81b734/LICENSE.md

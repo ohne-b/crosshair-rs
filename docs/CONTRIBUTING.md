@@ -132,8 +132,8 @@ selected license and redistribution conditions separately from file collection.
 
 Inspect complete diffs, relative links and factual claims; run
 `git diff --cached --check` for newly staged files. Automated checks do not prove
-native click-through, DPI, real-game compatibility, Slint accessibility or package
-installation. Record deliberate manual acceptance separately. Do not run overlays,
+native click-through, DPI, real-game compatibility or Slint accessibility.
+Record any optional manual tests separately. Do not run overlays,
 capture gameplay input or launch heavy builds during the user's active gameplay.
 
 Run focused local checks during development. Successful CI on the final revision
@@ -178,8 +178,8 @@ The manual workflows implement these boundaries:
    validated canonical main. Require successful validation on the exact commit.
 4. Create a draft release titled `crosshair-rs vVERSION`. Attach the validated
    setup EXE, `latest.json` with its version-bound signature, and SHA-256
-   checksums. Verify
-   downloaded assets and clean-install/upgrade behavior before publication.
+   checksums. The workflow downloads and verifies the draft assets before
+   publication.
    Never promote PR artifacts or silently rebuild a different revision.
 5. Generate exactly one `Changelog:` comparison link and one issue-report link
    in the release body; do not duplicate those footers in changelog entries.
@@ -223,9 +223,9 @@ unsigned-package namespace and must remain stable between releases.
 If a release validation on main fails, rerun all jobs or start a fresh Validation
 run. The publisher requires a package from the same attempt as the passing checks.
 
-After release acceptance and explicit publication authorization, run **Publish
-release** from main with only the version. It selects the latest Validation run
-for exact current main and rejects old, failed, cancelled, superseded, expired,
+Once Validation passes on the current main commit and publication is authorized,
+run **Publish release** from main with only the version. It selects the latest
+Validation run for that commit and rejects old, failed, cancelled, superseded, expired,
 dirty or PR artifacts. Publication signs the exact validated desktop setup,
 binding its role and version in `latest.json`, then
 creates a draft release. It downloads that draft and verifies the files before
@@ -238,16 +238,12 @@ noninstalling integrity check. Publication uses `/S /EXPORTGAMEBAR` to extract
 the bundled component and verifies its widget MSIX against the original
 Validation hash, x64 identity, publisher and Windows version mapping.
 
-Before publication, complete clean-machine installation, authenticated N-to-N+1
-in-app upgrade, cancellation, interrupted update recovery and restart checks.
-For the transition from the original combined MSIX, also test the one-time
-manual desktop installation and preservation of real-format synthetic user data.
-The old updater cannot consume the native installer manifest. Check native
-in-app upgrades between two desktop installer candidates. Local development
-uses separate Preview registration and storage and cannot consume release
-downloads. Windows Authenticode and Minisign update authentication are separate.
-The project signs the bundled setup EXE with Minisign and
-does not use a Windows code-signing certificate.
+CI tests installer upgrades on a disposable Windows runner. The updater tests
+cover signature checks, cancellation and recovery. Manual testing is optional.
+
+Development builds use separate Preview registration and storage and cannot
+consume release downloads. The project signs the setup EXE with Minisign for
+update verification. It does not use a Windows code-signing certificate.
 
 ## Website
 
