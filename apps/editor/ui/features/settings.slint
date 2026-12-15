@@ -199,11 +199,13 @@ export component Settings inherits Rectangle {
                             Setting { label: "GNU GPLv3 + Game Bar exception"; ActionButton { text: "License"; quiet: true; clicked => { Store.action("license", ""); } } }
                             Setting { label: "Built with Slint"; last: true; ActionButton { text: "Third-party notices"; quiet: true; clicked => { Store.action("notices", ""); } } }
                         }
-                        if !Store.diagnostics-open: ActionButton {
-                            text: Store.diagnostics-busy ? "Reading diagnostics..." : "View diagnostic information";
-                            enabled: !Store.diagnostics-busy;
-                            quiet: true;
-                            clicked => { Store.view-diagnostics(); }
+                        if !Store.diagnostics-open: HorizontalLayout {
+                            alignment: start;
+                            ActionButton {
+                                text: Store.diagnostics-busy ? "Reading diagnostics..." : "View diagnostic information";
+                                enabled: !Store.diagnostics-busy;
+                                clicked => { Store.view-diagnostics(); }
+                            }
                         }
                         if Store.diagnostics-open: VerticalLayout {
                             spacing: 10px;
