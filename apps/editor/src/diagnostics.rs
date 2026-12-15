@@ -1,9 +1,79 @@
 mod system;
+
+use crate::{AppWindow, Store};
+use arboard::SetExtWindows;
+use crosshair_core::{AppState, OutputMode, protocol::EngineStatus};
+use slint::ComponentHandle;
 use std::fmt::Write;
 
-use crosshair_core::{AppState, OutputMode, protocol::EngineStatus};
+pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'static) {
+    let weak = ui.as_weak();
+    ui.global::<Store>().on_view_diagnostics(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let store = ui.global::<Store>();
+        if store.get_diagnostics_busy() || store.get_diagnostics_open() {
+            return;
+        }
+        store.set_diagnostics_open(true);
+        store.set_diagnostics_busy(true);
+        let installed = store.get_installed();
+        let app = store
+            .get_connected()
+            .then(&snapshot)
+            .flatten()
+            .unwrap_or_else(|| "Engine disconnected\n".into());
+        let target = ui.as_weak();
+        if std::thread::Builder::new()
+            .name("diagnostics".into())
+            .spawn(move || {
+                let mut report = format!(
+                    "crosshair-rs {}\nInstalled: {installed}\n{}",
+                    env!("CARGO_PKG_VERSION"),
+                    app
+                );
+                system::append_to(&mut report);
+                let _ = target.upgrade_in_event_loop(move |ui| {
+                    let store = ui.global::<Store>();
+                    store.set_diagnostics_busy(false);
+                    if store.get_diagnostics_open() {
+                        store.set_diagnostic_text(report.trim_end().into());
+                    }
+                });
+            })
+            .is_err()
+        {
+            store.set_diagnostics_busy(false);
+            store
+                .set_diagnostic_feedback("Could not read diagnostics. Close and try again.".into());
+        }
+    });
+    let weak = ui.as_weak();
+    ui.global::<Store>().on_copy_diagnostics(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let store = ui.global::<Store>();
+        let text = store.get_diagnostic_text();
+        if !store.get_diagnostics_open() || text.is_empty() {
+            return;
+        }
+        let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+            clipboard
+                .set()
+                .exclude_from_history()
+                .exclude_from_cloud()
+                .text(text.as_str())
+        });
+        store.set_diagnostic_feedback(
+            if result.is_ok() {
+                "Copied"
+            } else {
+                "Could not copy. Try again."
+            }
+            .into(),
+        );
+    });
+}
 
-fn overlay(state: &AppState, status: &EngineStatus) -> String {
+pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
     let settings = &state.settings;
     let mut report = String::from("Engine connected\n");
     let mode = match settings.output_mode {
