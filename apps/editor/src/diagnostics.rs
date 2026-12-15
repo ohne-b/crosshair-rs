@@ -66,7 +66,7 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
             if result.is_ok() {
                 "Copied"
             } else {
-                "Could not copy. Try again."
+                "Copy incomplete. Check your clipboard."
             }
             .into(),
         );
