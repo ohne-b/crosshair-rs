@@ -2,7 +2,7 @@ mod system;
 
 use crate::{AppWindow, Store};
 use arboard::SetExtWindows;
-use crosshair_core::{AppState, OutputMode, protocol::EngineStatus};
+use crosshair_core::{AppFilterMode, AppState, OutputMode, protocol::EngineStatus};
 use slint::ComponentHandle;
 use std::fmt::Write;
 
@@ -85,14 +85,33 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
         "Output: {mode}\nEnabled: {} | Visible: {}",
         status.enabled, status.visible
     );
-    let monitor = match &settings.monitor {
-        None => "Primary".into(),
-        Some(id) => status.monitors.iter().find(|m| &m.id == id).map_or_else(
-            || "Unavailable".into(),
-            |m| format!("at {}, {}", m.bounds[0], m.bounds[1]),
-        ),
-    };
-    let _ = writeln!(report, "Target display: {monitor}");
+    let filter = &settings.app_filter;
+    match filter.mode {
+        AppFilterMode::Everywhere => report.push_str("App filter: everywhere\n"),
+        mode => {
+            let rule = if mode == AppFilterMode::Only {
+                "only selected"
+            } else {
+                "except selected"
+            };
+            let _ = writeln!(report, "App filter: {rule} ({} apps)", filter.apps.len());
+        }
+    }
+    let target = status.monitors.iter().find(|m| match &settings.monitor {
+        Some(id) => &m.id == id,
+        None => m.primary,
+    });
+    if let Some(m) = target {
+        let [left, top, right, bottom] = m.bounds;
+        let _ = writeln!(
+            report,
+            "Target display: {}x{} at {left}, {top}",
+            right.saturating_sub(left),
+            bottom.saturating_sub(top)
+        );
+    } else {
+        report.push_str("Target display: Unavailable\n");
+    }
     if let Some(profile) = state.active_profile() {
         let _ = writeln!(
             report,
@@ -110,9 +129,18 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
         let w = &status.widget;
         let _ = writeln!(
             report,
-            "Widget installed: {} | Connected: {} | Pinned: {}\nVisible: {} | Click-through: {} | Positioned: {}",
-            w.installed, w.connected, w.pinned, w.visible, w.click_through, w.positioned
+            "Widget installed: {} | Open: {} | Connected: {} | Pinned: {}\nVisible: {} | Click-through: {} | Positioned: {}",
+            w.installed,
+            w.window_open,
+            w.connected,
+            w.pinned,
+            w.visible,
+            w.click_through,
+            w.positioned
         );
+        if w.connected && w.dpi > 0 {
+            let _ = writeln!(report, "Widget DPI: {}", w.dpi);
+        }
     }
     // Never include raw engine messages, which can contain paths and names.
     for (present, reason) in [
@@ -121,6 +149,7 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
         (status.render_error.is_some(), "Rendering error"),
         (status.controller_error.is_some(), "Controller error"),
         (status.save_error.is_some(), "Save error"),
+        (status.recovery_required, "Settings recovery required"),
     ] {
         if present {
             let _ = writeln!(report, "{reason}");
@@ -137,14 +166,27 @@ mod tests {
         let mut state = AppState::default();
         state.settings.monitor = Some("private monitor".into());
         state.settings.output_mode = OutputMode::Desktop;
-        let status = EngineStatus {
+        state.settings.app_filter.mode = AppFilterMode::Only;
+        state.settings.app_filter.apps.push("private.exe".into());
+        let mut status = EngineStatus {
             render_error: Some("private path".into()),
             ..Default::default()
         };
         let text = overlay(&state, &status);
         assert!(text.contains("Rendering error") && text.contains("Unavailable"));
         assert!(!text.contains("private") && !text.contains("Widget"));
+        assert!(text.contains("only selected"));
         state.settings.output_mode = OutputMode::GameBar;
-        assert!(overlay(&state, &status).contains("Widget installed"));
+        status.widget.connected = true;
+        status.widget.dpi = 144;
+        status.monitors.push(crosshair_core::protocol::DisplayInfo {
+            id: "private monitor".into(),
+            name: "private name".into(),
+            primary: false,
+            bounds: [1920, -1331, 3360, 1229],
+        });
+        let text = overlay(&state, &status);
+        assert!(text.contains("1440x2560 at 1920, -1331") && text.contains("Widget DPI: 144"));
+        assert!(!text.contains("private"));
     }
 }

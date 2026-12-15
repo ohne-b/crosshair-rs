@@ -220,10 +220,6 @@ export component Settings inherits Rectangle {
                                 ActionButton { text: "Close"; quiet: true; clicked => { Store.close-diagnostics(); } }
                             }
                             Text {
-                                text: "Review before sharing. Nothing is uploaded.";
-                                color: Theme.muted; font-size: 13px * Theme.text-scale; wrap: word-wrap;
-                            }
-                            Text {
                                 text: Store.diagnostics-busy ? "Reading diagnostics..." : Store.diagnostic-text;
                                 color: Theme.text; font-size: 13px * Theme.text-scale; wrap: word-wrap;
                             }
