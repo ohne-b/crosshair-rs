@@ -3,7 +3,7 @@ use windows::{
     Win32::{
         Foundation::{LPARAM, RECT},
         Graphics::{Dxgi::*, Gdi::*},
-        System::{Registry::*, SystemInformation::*},
+        System::Registry::*,
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Shell::IsUserAnAdmin,
@@ -67,23 +67,6 @@ pub(super) fn append_to(report: &mut String) {
     let _ = writeln!(report, "App elevated: {}", unsafe {
         IsUserAnAdmin().as_bool()
     });
-    if let Some(cpu) = machine_string(
-        w!("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"),
-        w!("ProcessorNameString"),
-    ) {
-        let _ = writeln!(report, "CPU: {cpu}");
-    }
-    let mut memory = MEMORYSTATUSEX {
-        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
-        ..Default::default()
-    };
-    if unsafe { GlobalMemoryStatusEx(&mut memory) }.is_ok() {
-        let _ = writeln!(
-            report,
-            "RAM: {:.1} GiB",
-            memory.ullTotalPhys as f64 / 1073741824.0
-        );
-    }
     if let Ok(factory) = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() } {
         for index in 0..32 {
             let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {

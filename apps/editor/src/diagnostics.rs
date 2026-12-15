@@ -16,7 +16,6 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
         }
         store.set_diagnostics_open(true);
         store.set_diagnostics_busy(true);
-        let installed = store.get_installed();
         let app = store
             .get_connected()
             .then(&snapshot)
@@ -26,11 +25,7 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
         if std::thread::Builder::new()
             .name("diagnostics".into())
             .spawn(move || {
-                let mut report = format!(
-                    "crosshair-rs {}\nInstalled: {installed}\n{}",
-                    env!("CARGO_PKG_VERSION"),
-                    app
-                );
+                let mut report = format!("crosshair-rs {}\n{}", env!("CARGO_PKG_VERSION"), app);
                 system::append_to(&mut report);
                 let _ = target.upgrade_in_event_loop(move |ui| {
                     let store = ui.global::<Store>();
@@ -75,19 +70,22 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
 
 pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
     let settings = &state.settings;
-    let mut report = String::from("Engine connected\n");
+    let mut report = String::new();
     let mode = match settings.output_mode {
         OutputMode::Desktop => "Desktop",
         OutputMode::GameBar => "Xbox Game Bar",
     };
-    let _ = writeln!(
-        report,
-        "Output: {mode}\nEnabled: {} | Visible: {}",
-        status.enabled, status.visible
-    );
+    let visibility = if !status.enabled {
+        "disabled"
+    } else if status.visible {
+        "visible"
+    } else {
+        "hidden"
+    };
+    let _ = writeln!(report, "Overlay: {mode}, {visibility}");
     let filter = &settings.app_filter;
     match filter.mode {
-        AppFilterMode::Everywhere => report.push_str("App filter: everywhere\n"),
+        AppFilterMode::Everywhere => {}
         mode => {
             let rule = if mode == AppFilterMode::Only {
                 "only selected"
@@ -118,34 +116,44 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
     } else {
         report.push_str("Target display: Unavailable\n");
     }
-    if let Some(profile) = state.active_profile() {
+    if let Some(profile) = state.active_profile()
+        && (profile.scale != 1.0 || profile.offset.x != 0.0 || profile.offset.y != 0.0)
+    {
         let _ = writeln!(
             report,
             "Scale: {} | Offset: {}, {}",
             profile.scale, profile.offset.x, profile.offset.y
         );
     }
-    let _ = writeln!(
-        report,
-        "Toggle assigned: {} | Controller: {}",
-        settings.global_toggle.is_some(),
-        settings.controller_toggle.is_some()
-    );
     if settings.output_mode == OutputMode::GameBar {
         let w = &status.widget;
-        let _ = writeln!(
-            report,
-            "Widget installed: {} | Open: {} | Connected: {} | Pinned: {}\nVisible: {} | Click-through: {} | Positioned: {}",
-            w.installed,
-            w.window_open,
-            w.connected,
-            w.pinned,
-            w.visible,
-            w.click_through,
-            w.positioned
-        );
-        if w.connected && w.dpi > 0 {
-            let _ = writeln!(report, "Widget DPI: {}", w.dpi);
+        if w.connected {
+            let _ = write!(
+                report,
+                "Widget: {}",
+                if w.visible { "visible" } else { "hidden" }
+            );
+            if w.dpi > 0 {
+                let _ = write!(report, ", {} DPI", w.dpi);
+            }
+            for (missing, label) in [
+                (!w.pinned, "unpinned"),
+                (!w.click_through, "click-through off"),
+                (!w.positioned, "not positioned"),
+            ] {
+                if missing {
+                    let _ = write!(report, ", {label}");
+                }
+            }
+            report.push('\n');
+        } else {
+            report.push_str(if !w.installed {
+                "Widget not installed\n"
+            } else if !w.window_open {
+                "Widget closed\n"
+            } else {
+                "Widget disconnected\n"
+            });
         }
     }
     // Never include raw engine messages, which can contain paths and names.
@@ -170,6 +178,8 @@ mod tests {
     #[test]
     fn overlay_reports_conditions_without_private_values() {
         let mut state = AppState::default();
+        let defaults = overlay(&state, &EngineStatus::default());
+        assert!(!defaults.contains("App filter") && !defaults.contains("Offset"));
         state.settings.monitor = Some("private monitor".into());
         state.settings.output_mode = OutputMode::Desktop;
         state.settings.app_filter.mode = AppFilterMode::Only;
@@ -192,7 +202,7 @@ mod tests {
             bounds: [1920, -1331, 3360, 1229],
         });
         let text = overlay(&state, &status);
-        assert!(text.contains("1440x2560 at 1920, -1331") && text.contains("Widget DPI: 144"));
+        assert!(text.contains("1440x2560 at 1920, -1331") && text.contains("144 DPI"));
         assert!(!text.contains("private"));
         state.settings.monitor = Some("disconnected".into());
         let fallback = overlay(&state, &status);
