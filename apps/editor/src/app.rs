@@ -363,6 +363,12 @@ pub fn run() -> Result<()> {
         preview_pending: false,
         new_connection: false,
     }));
+    let diagnostics_app = Rc::downgrade(&app);
+    crate::diagnostics::attach(&ui, move || {
+        let app = diagnostics_app.upgrade()?;
+        let app = app.borrow();
+        Some(crate::diagnostics::overlay(&app.state, &app.status))
+    });
     APPLICATION.with(|application| *application.borrow_mut() = Rc::downgrade(&app));
     let _accessibility = crate::platform::accessibility::Watcher::new(Arc::new(|appearance| {
         post(Event::Appearance(appearance))

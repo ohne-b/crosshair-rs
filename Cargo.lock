@@ -930,6 +930,7 @@ name = "crosshair-editor"
 version = "0.7.1"
 dependencies = [
  "anyhow",
+ "arboard",
  "crosshair-core",
  "crosshair-platform",
  "crosshair-renderer",
