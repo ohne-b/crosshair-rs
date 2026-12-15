@@ -17,3 +17,13 @@ When [reporting a bug](https://github.com/ohne-b/crosshair-rs/issues), include t
 version, Windows build, display mode and steps to reproduce it. For game-specific
 issues, include the game and its window/fullscreen mode. Remove personal names,
 paths and private images from screenshots or shared files.
+
+## Optional diagnostics
+
+Open **Settings > About > View diagnostic information** while the problem is
+happening. The editor reads Windows, hardware, displays and overlay status
+once. Close and reopen the report for a fresh snapshot.
+
+Review the text before using **Copy to clipboard**. The app never saves or
+uploads the report. Leaving About clears the preview. Anything you copied
+stays on your clipboard until you replace it.
