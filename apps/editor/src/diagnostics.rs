@@ -97,10 +97,16 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
             let _ = writeln!(report, "App filter: {rule} ({} apps)", filter.apps.len());
         }
     }
-    let target = status.monitors.iter().find(|m| match &settings.monitor {
-        Some(id) => &m.id == id,
-        None => m.primary,
-    });
+    let selected = status
+        .monitors
+        .iter()
+        .find(|m| settings.monitor.as_ref() == Some(&m.id));
+    if settings.monitor.is_some() && selected.is_none() && !status.monitors.is_empty() {
+        report.push_str("Selected display unavailable, using fallback\n");
+    }
+    let target = selected
+        .or_else(|| status.monitors.iter().find(|m| m.primary))
+        .or_else(|| status.monitors.first());
     if let Some(m) = target {
         let [left, top, right, bottom] = m.bounds;
         let _ = writeln!(
@@ -188,5 +194,8 @@ mod tests {
         let text = overlay(&state, &status);
         assert!(text.contains("1440x2560 at 1920, -1331") && text.contains("Widget DPI: 144"));
         assert!(!text.contains("private"));
+        state.settings.monitor = Some("disconnected".into());
+        let fallback = overlay(&state, &status);
+        assert!(fallback.contains("using fallback") && fallback.contains("1440x2560"));
     }
 }
