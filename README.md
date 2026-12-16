@@ -27,7 +27,10 @@ Fullscreen compatibility depends on Xbox Game Bar and the game.
 
 ## More projects
 
-<a href="https://github.com/ohne-b/clipp-rs"><img src="https://raw.githubusercontent.com/ohne-b/clipp-rs/452efd1189e177e473775a7b42c613a9a7f10376/assets/clipp.svg" width="20" height="20" align="middle" alt="">&nbsp;clipp-rs</a> is a local screen recorder and clip library for Windows.
+<p>
+<a href="https://github.com/ohne-b/clipp-rs"><img src="https://raw.githubusercontent.com/ohne-b/clipp-rs/452efd1189e177e473775a7b42c613a9a7f10376/assets/clipp.svg" width="40" height="40" align="left" alt=""><strong>clipp-rs</strong></a><br>
+A local screen recorder and clip library for Windows.
+</p>
 
 [See all my projects](https://ohne-b.github.io/)
 
