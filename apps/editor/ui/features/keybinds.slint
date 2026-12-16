@@ -51,7 +51,7 @@ component InputHeader inherits Rectangle {
 
 component ShortcutButton inherits ActionButton {
     primary: Theme.high-contrast && self.focus-visible;
-    hover-color: self.primary ? Theme.orange : self.focus-visible ? Theme.hover : Theme.raised;
+    hover-color: self.primary ? Theme.accent : self.focus-visible ? Theme.hover : Theme.raised;
 }
 
 component DeleteColumn inherits Rectangle {
@@ -261,7 +261,7 @@ export component Keybinds inherits Rectangle {
             }
             if Store.controller-error != "": Text { text: Store.controller-error; color: Theme.text; font-size: 12px * Theme.text-scale; wrap: word-wrap; }
             SectionTitle { text: "ACTIONS"; }
-            Rectangle { vertical-stretch: 0; background: Theme.panel; border-radius: 10px; clip: true; border-width: 1px; border-color: Theme.border;
+            Rectangle { vertical-stretch: 0; background: Theme.surface; border-radius: 10px; clip: true; border-width: 1px; border-color: Theme.border;
                 VerticalLayout { padding: 1px; spacing: 0px;
                     TableHeader { application: true; }
                     for binding in Store.bindings: BindingItem { viewport-width: root.width + root.absolute-position.x; viewport-height: root.height + root.absolute-position.y; binding: binding; visible: binding.global; }
@@ -269,7 +269,7 @@ export component Keybinds inherits Rectangle {
                 }
             }
             SectionTitle { text: "CROSSHAIR SHORTCUTS"; }
-            Rectangle { vertical-stretch: 0; background: Theme.panel; border-radius: 10px; clip: true; border-width: 1px; border-color: Theme.border;
+            Rectangle { vertical-stretch: 0; background: Theme.surface; border-radius: 10px; clip: true; border-width: 1px; border-color: Theme.border;
                 VerticalLayout { padding: 1px; spacing: 0px;
                     TableHeader {}
                     TableRow {

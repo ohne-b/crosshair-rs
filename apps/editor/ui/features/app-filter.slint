@@ -34,8 +34,8 @@ component ModeChoice inherits FocusScope {
         HorizontalLayout { padding-left: 6px; spacing: 10px;
             Rectangle {
                 width: 16px; height: 16px; cross-axis-self-alignment: center; border-radius: 8px;
-                border-width: 1px; border-color: root.checked ? Theme.orange : Theme.muted;
-                if root.checked: Rectangle { x: 4px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.orange; }
+                border-width: 1px; border-color: root.checked ? Theme.accent : Theme.muted;
+                if root.checked: Rectangle { x: 4px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; }
             }
             Text { text: root.label; color: root.enabled ? Theme.text : Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; accessible-role: none; }
         }
@@ -48,7 +48,7 @@ export component AppFilterDialog inherits Rectangle {
     private property <bool> editable: Store.connected && !Store.switching-output && !Store.read-only;
     private property <length> row-height: max(34px, 12px * Theme.text-scale + 16px);
     preferred-height: content.preferred-height;
-    background: Theme.panel; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+    background: Theme.surface; border-color: Theme.border; border-width: 1px; border-radius: 12px;
     accessible-role: groupbox; accessible-label: "App filter";
     forward-focus: keys;
 

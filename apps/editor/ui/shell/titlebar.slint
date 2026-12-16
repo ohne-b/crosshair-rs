@@ -8,21 +8,21 @@ component VisibilitySwitch inherits Rectangle {
     changed hint-requested => { root.hint-visible = false; }
     Timer { interval: 500ms; running: root.hint-requested && !root.hint-visible; triggered => { root.hint-visible = root.hint-requested; } }
     width: 64px; height: 34px; border-radius: 17px;
-    background: Store.visible ? (keys.has-focus || touch.has-hover ? Theme.orange.brighter(0.18) : Theme.orange) : keys.has-focus || touch.has-hover ? Theme.hover : Theme.field;
+    background: Store.visible ? (keys.has-focus || touch.has-hover ? Theme.accent.brighter(0.18) : Theme.accent) : keys.has-focus || touch.has-hover ? Theme.hover : Theme.field;
     accessible-role: switch; accessible-label: "Show crosshair"; accessible-checked: Store.visible;
     accessible-action-default => { if Store.interactive { Store.action("toggle-visible", ""); } }
     forward-focus: keys;
     Rectangle {
         x: Store.visible ? 33px : 5px; y: 5px; width: 24px; height: 24px; border-radius: 12px;
         background: Store.visible ? Theme.on-accent : Theme.raised;
-        Image { x: 4px; y: 4px; width: 16px; height: 16px; source: Store.visible ? @image-url("../../../../assets/icons/eye.svg") : @image-url("../../../../assets/icons/power.svg"); colorize: Store.visible ? Theme.orange : Theme.muted; }
+        Image { x: 4px; y: 4px; width: 16px; height: 16px; source: Store.visible ? @image-url("../../../../assets/icons/eye.svg") : @image-url("../../../../assets/icons/power.svg"); colorize: Store.visible ? Theme.accent : Theme.muted; }
     }
     keys := FocusScope { enabled: Store.interactive; key-pressed(event) => { if event.text == Key.Space || event.text == Key.Return { Store.action("toggle-visible", ""); return accept; } return reject; } }
     touch := TouchArea { enabled: Store.interactive; clicked => { keys.focus(); Store.action("toggle-visible", ""); } }
     if root.hint-visible && root.hint-requested: hint := Rectangle {
         x: (root.width - self.width) / 2; y: root.height + 8px;
         width: hint-content.preferred-width; height: hint-content.preferred-height;
-        background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+        background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
         hint-content := VerticalLayout { padding: 14px; spacing: 10px;
             Text { text: Store.visibility-reason != "" ? Store.visibility-reason : Store.visible ? "Hide crosshair" : "Show crosshair"; color: Theme.text; font-size: 12px * Theme.text-scale; font-weight: 600; }
             Rectangle { height: 1px; background: Theme.border; }
@@ -44,7 +44,7 @@ component CaptionButton inherits Rectangle {
     if root.kind == 1: Rectangle {
         x: 18px; y: 19px; width: 10px; height: 10px;
         if Store.window-maximized: Rectangle { x: 2px; y: -2px; width: 10px; height: 10px; border-width: 1px; border-color: Theme.text; }
-        Rectangle { width: 10px; height: 10px; background: Theme.panel; border-width: 1px; border-color: Theme.text; }
+        Rectangle { width: 10px; height: 10px; background: Theme.surface; border-width: 1px; border-color: Theme.text; }
     }
     if root.kind == 2: Image { x: 15px; y: 16px; width: 16px; height: 16px; source: @image-url("../../../../assets/icons/x.svg"); colorize: Theme.text; }
     keys := FocusScope { key-pressed(event) => { if event.text == Key.Return || event.text == Key.Space { Store.action(root.action, ""); return accept; } return reject; } }
@@ -52,7 +52,7 @@ component CaptionButton inherits Rectangle {
 }
 
 export component TitleBar inherits Rectangle {
-    height: 48px; background: Theme.panel;
+    height: 48px; background: Theme.surface;
     HorizontalLayout { x: parent.width - 138px; width: 138px; height: 48px; spacing: 0px;
         CaptionButton { action: "window-minimize"; label: "Minimize"; kind: 0; }
         CaptionButton { action: "window-maximize"; label: Store.window-maximized ? "Restore" : "Maximize"; kind: 1; }
@@ -67,7 +67,7 @@ export component TitleBar inherits Rectangle {
             selected(index) => { Store.action("select-profile", index); }
             footer-clicked => { Store.settings-category = 2; Store.action("navigate", "3"); }
         }
-        Rectangle { x: 164px; y: 8px; width: 32px; height: 32px; border-radius: 8px; background: Theme.preview; border-width: 1px; border-color: Store.visible ? Theme.orange : Theme.border;
+        Rectangle { x: 164px; y: 8px; width: 32px; height: 32px; border-radius: 8px; background: Theme.preview; border-width: 1px; border-color: Store.visible ? Theme.accent : Theme.border;
             Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.source.width * 1phx; height: self.source.height * 1phx; source: Store.scale-thumbnail(Store.active-thumbnail, 1px / 1phx); }
             accessible-role: image; accessible-label: Store.active-name;
         }

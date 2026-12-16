@@ -353,6 +353,34 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn failed_theme_commit_leaves_the_previous_settings_readable() -> Result<()> {
+        use crosshair_core::AppTheme;
+        use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+
+        let directory = tempfile::tempdir()?;
+        let mut store = Store::open(directory.path())?;
+        let mut state = AppState::default();
+        state.settings.theme = AppTheme::OhneB;
+        store.save(&state)?;
+        let locked = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(directory.path().join("state.json"))?;
+        state.settings.theme = AppTheme::Oled;
+        let commit = || Job::CommitState {
+            state: Box::new(state.clone()),
+            restore: false,
+            reconcile_startup: false,
+        };
+        assert!(run(&mut store, &mut None, commit()).is_err());
+        drop(locked);
+        assert_eq!(store.load()?.settings.theme, AppTheme::OhneB);
+        run(&mut store, &mut None, commit())?;
+        assert_eq!(store.load()?.settings.theme, AppTheme::Oled);
+        Ok(())
+    }
+
+    #[test]
     fn writes_are_serial_and_shutdown_releases_the_cross_session_lock() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let store = Store::open(directory.path())?;

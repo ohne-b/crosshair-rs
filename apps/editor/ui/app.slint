@@ -117,7 +117,7 @@ export component AppWindow inherits Window {
         close-policy: close-on-click-outside;
         forward-focus: help-keys;
         Rectangle {
-            background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+            background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
             Text { x: 16px; y: 12px; width: parent.width - 32px; height: 20px; text: Store.modal-title; color: Theme.text; font-size: 12px * Theme.text-scale; font-weight: 600; }
             help-scroll := ScrollView {
                 x: 16px; y: 40px; width: parent.width - 32px; height: parent.height - 56px;
@@ -128,7 +128,7 @@ export component AppWindow inherits Window {
         }
     }
     changed width => { Store.wide = root.width > 1056px; }
-    Rectangle { x: 0px; y: 48px; width: root.width; height: root.height - 48px; background: Theme.panel; }
+    Rectangle { x: 0px; y: 48px; width: root.width; height: root.height - 48px; background: Theme.surface; }
     keys := FocusScope {
     width: root.width; height: root.height;
     focus-on-click: false;
@@ -143,17 +143,17 @@ export component AppWindow inherits Window {
             Rectangle { border-top-left-radius: 13px; clip: true; background: Theme.border;
             VerticalLayout {
                 padding-left: 1px; padding-top: 1px; spacing: 0px;
-                if Store.activity != "": Rectangle { height: 28px; background: Theme.panel; Text { x: 16px; text: Store.activity; color: Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; } }
+                if Store.activity != "": Rectangle { height: 28px; background: Theme.surface; Text { x: 16px; text: Store.activity; color: Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; } }
                 if Store.error != "": Rectangle {
-                    height: max(44px, warning-content.preferred-height); vertical-stretch: 0; background: #382821; border-top-left-radius: Store.activity == "" ? 12px : 0px;
+                    height: max(44px, warning-content.preferred-height); vertical-stretch: 0; background: Theme.warning-fill; border-top-left-radius: Store.activity == "" ? 12px : 0px;
                     warning-content := HorizontalLayout { padding-left: 16px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 8px;
-                        Text { text: Store.error; color: #FED7AA; font-size: 12px * Theme.text-scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: Store.error; color: Theme.warning; font-size: 12px * Theme.text-scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                         if !Store.connected: Rectangle { width: reconnect.preferred-width; min-height: reconnect.height; reconnect := ActionButton { y: (parent.height - self.height) / 2; text: "Reconnect"; clicked => { Store.action("reconnect", ""); } } }
                         if Store.save-paused: Rectangle { width: retry.preferred-width; min-height: retry.height; retry := ActionButton { y: (parent.height - self.height) / 2; text: "Retry"; clicked => { Store.action("retry-edit", ""); } } }
                         Rectangle { width: 32px; min-height: 32px; ActionButton { y: (parent.height - self.height) / 2; icon: @image-url("../../../assets/icons/x.svg"); label: "Dismiss message"; quiet: true; clicked => { Store.action("dismiss-error", ""); } } }
                     }
                 }
-                Rectangle { background: Store.error != "" ? #382821 : transparent;
+                Rectangle { background: Store.error != "" ? Theme.warning-fill : transparent;
                 if Store.page == 0: Library { import-requested => { root.show-import(false); } }
                 if Store.page == 1: Designer { import-requested(image-layer) => { root.show-import(image-layer); } }
                 if Store.page == 2: Keybinds {}

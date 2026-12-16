@@ -632,7 +632,7 @@ impl Runtime {
                 let semantic = self.app.status.widget != status.widget;
                 self.app.status.widget = status.widget.clone();
                 self.widget_status = status;
-                if semantic || self.change.is_some() {
+                if semantic || self.changing_output() {
                     self.refresh();
                     self.app.changed(None, false);
                 }
@@ -758,7 +758,7 @@ impl Runtime {
         }
         self.refresh_presentation();
         self.advance_change();
-        if self.rendering.is_none() && self.change.is_none() && !self.animation.busy() {
+        if self.rendering.is_none() && !self.changing_output() && !self.animation.busy() {
             self.prewarm();
         }
         self.refresh_timers();
@@ -782,7 +782,7 @@ impl Runtime {
             );
         } else if !self.previous_output_hidden() {
             if let Some((key, center)) = self.app.presentation() {
-                if self.animation.active() && self.change.is_none() {
+                if self.animation.active() && !self.changing_output() {
                     self.present_animation(key, center);
                     return;
                 }

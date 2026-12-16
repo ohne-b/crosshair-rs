@@ -151,6 +151,67 @@ fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
 }
 
 #[test]
+fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let theme = ui.global::<crate::Theme>();
+    let mut app = super::gesture_tests::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    store.set_page(3);
+    store.set_settings_category(1);
+    store.set_connected(true);
+    store.set_startup_read(StartupRead::Ready);
+    app.refresh();
+    let app = Rc::new(RefCell::new(app));
+    let state = app.clone();
+    store.on_action(move |action, value| state.borrow_mut().action(&action, &value).unwrap());
+    ui.show()?;
+    snapshot(&window, "default.png")?;
+    for (x, choice, name, canvas) in [
+        (432., AppTheme::OhneB, "ohneb.png", [29, 26, 24]),
+        (550., AppTheme::Oled, "oled.png", [0, 0, 0]),
+    ] {
+        click(&ui, x, 192.);
+        let Some(Command::SetSettings {
+            settings,
+            expected_revision,
+        }) = commands().pop()
+        else {
+            anyhow::bail!("Expected a theme change")
+        };
+        let mut app = app.borrow_mut();
+        let mut expected = app.state.settings.clone();
+        expected.theme = choice;
+        assert_eq!(settings, expected);
+        assert_eq!(expected_revision, app.state.revision);
+        let bg = theme.get_canvas();
+        assert_eq!([bg.red(), bg.green(), bg.blue()], canvas);
+        let mut saved = app.state.clone();
+        saved.settings = settings;
+        saved.revision += 1;
+        app.event(Event::Engine(0, client::Event::State(saved)))?;
+        assert!(app.pending_theme.is_none());
+        snapshot(&window, name)?;
+    }
+    let mut app = app.borrow_mut();
+    let mut appearance = crate::platform::accessibility::Appearance {
+        text_scale: 2.25,
+        animations: false,
+        colors: Some([0xffffff, 0, 0x990000, 0xffffff]),
+    };
+    app.event(Event::Appearance(appearance.clone()))?;
+    assert_eq!(theme.get_canvas(), slint::Color::from_rgb_u8(255, 255, 255));
+    assert_eq!(theme.get_accent(), slint::Color::from_rgb_u8(0, 0, 153));
+    snapshot(&window, "contrast.png")?;
+    appearance.colors = None;
+    app.event(Event::Appearance(appearance))?;
+    assert_eq!(theme.get_canvas(), slint::Color::from_rgb_u8(0, 0, 0));
+    assert_eq!(theme.get_accent(), slint::Color::from_rgb_u8(249, 115, 22));
+    Ok(())
+}
+
+#[test]
 fn display_app_filter_edits_and_visibility() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
@@ -365,8 +426,8 @@ fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     }
     let theme = ui.global::<crate::Theme>();
     theme.set_high_contrast(true);
-    theme.set_raised(slint::Color::from_rgb_u8(255, 255, 255));
-    theme.set_text(slint::Color::from_rgb_u8(0, 0, 0));
+    theme.set_system_background(slint::Color::from_rgb_u8(255, 255, 255));
+    theme.set_system_text(slint::Color::from_rgb_u8(0, 0, 0));
     let contrast = ui.window().take_snapshot()?;
     assert_eq!(
         contrast.as_slice()[(top + 5) * stride + left + 8],
@@ -682,8 +743,8 @@ fn canvas_center_axes_stand_out_from_the_grid_at_one_physical_pixel() -> Result<
         if high_contrast {
             let theme = ui.global::<crate::Theme>();
             theme.set_high_contrast(true);
-            theme.set_preview(slint::Color::from_rgb_u8(255, 255, 255));
-            theme.set_text(slint::Color::from_rgb_u8(0, 0, 0));
+            theme.set_system_background(slint::Color::from_rgb_u8(255, 255, 255));
+            theme.set_system_text(slint::Color::from_rgb_u8(0, 0, 0));
         }
         let frame = ui.window().take_snapshot()?;
         let pixels = frame.as_slice();
@@ -1212,9 +1273,12 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
         assert_ne!(focused[1], idle[1]);
         assert_ne!(focused[0], focused[1]);
         let theme = ui.global::<crate::Theme>();
+        theme.set_system_accent(slint::Color::from_rgb_u8(255, 255, 0));
+        theme.set_system_background(slint::Color::from_rgb_u8(0, 0, 0));
+        theme.set_system_text(slint::Color::from_rgb_u8(255, 255, 255));
         theme.set_high_contrast(true);
         let focused_clear = backgrounds(right, 341)?[1];
-        let accent = theme.get_orange();
+        let accent = theme.get_accent();
         assert_eq!(
             [focused_clear.r, focused_clear.g, focused_clear.b],
             [accent.red(), accent.green(), accent.blue()]

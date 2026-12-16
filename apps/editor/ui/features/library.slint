@@ -10,7 +10,7 @@ export component Library inherits Rectangle {
     property <int> columns: clamp(floor((root.width - (Store.browsing ? 40px : 220px)) / 210px), 2, 20);
     changed columns => { Store.action("library-columns", root.columns); }
     VerticalLayout { spacing: 0px;
-        Rectangle { height: 48px; background: Theme.panel; border-top-left-radius: 12px;
+        Rectangle { height: 48px; background: Theme.surface; border-top-left-radius: 12px;
             Divider { y: parent.height - 1px; }
             HorizontalLayout { padding-left: 20px; padding-right: 20px; spacing: 16px;
                 Text { text: "Crosshairs"; horizontal-stretch: 0; font-size: 14px * Theme.text-scale; font-weight: 600; color: Theme.text; vertical-alignment: center; }
@@ -52,7 +52,7 @@ export component Library inherits Rectangle {
             Divider { y: parent.height - 1px; }
         }
         HorizontalLayout { spacing: 0px;
-            if !Store.browsing: Rectangle { width: 180px; background: Theme.panel;
+            if !Store.browsing: Rectangle { width: 180px; background: Theme.surface;
                 VerticalLayout { padding: 12px; spacing: 4px; alignment: start;
                     Rectangle { height: 38px; vertical-stretch: 0;
                         ActionButton { width: parent.width; text: "All"; icon: @image-url("../../../../assets/icons/crosshair.svg"); align-left: true; height: 38px; quiet: true; selected: !Store.favorites; clicked => { Store.action("favorites", "false"); } }
@@ -81,7 +81,7 @@ export component Library inherits Rectangle {
                 property <bool> saved: Store.browsing && Store.browse-saved == preset.id;
                 x: column-index * self.stride;
                 width: (parent.width - 12px) / root.columns - 12px; height: 170px;
-                background: card-touch.has-hover || (Store.keyboard-navigation && card-focus.has-focus) ? Theme.raised : Theme.field; border-radius: 12px; border-width: (preset.selected || (!Store.browsing && Store.preset-drop-index == self.index)) ? 1px : 0px; border-color: Theme.orange;
+                background: card-touch.has-hover || (Store.keyboard-navigation && card-focus.has-focus) ? Theme.raised : Theme.field; border-radius: 12px; border-width: (preset.selected || (!Store.browsing && Store.preset-drop-index == self.index)) ? 1px : 0px; border-color: Theme.accent;
                 accessible-role: button; accessible-label: Store.browsing ? "Equip " + preset.name : preset.name;
                 accessible-action-default => { if Store.interactive && (!Store.browsing || (!Store.browse-saving && Store.connected)) { Store.action(Store.browsing ? "equip-browse" : "select-preset", preset.id); } }
                 card-touch := TouchArea {

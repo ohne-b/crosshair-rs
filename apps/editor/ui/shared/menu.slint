@@ -24,7 +24,7 @@ export component MenuPanel inherits Rectangle {
             items.content-y = min(0px, items.visible-height - top - root.item-height);
         }
     }
-    background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+    background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
     forward-focus: keys;
     keys := FocusScope {
         focus-on-click: false;

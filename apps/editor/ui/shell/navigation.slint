@@ -4,7 +4,7 @@ import { ActionButton } from "../shared/controls.slint";
 
 export component Navigation inherits Rectangle {
     width: 56px;
-    background: Theme.panel;
+    background: Theme.surface;
     VerticalLayout {
         x: 8px; y: 14px; width: parent.width - 16px; height: 126px; spacing: 6px;
         ActionButton { label: "Crosshairs"; icon: @image-url("../../../../assets/icons/layout-grid.svg"); quiet: true; selected: Store.page == 0; height: 38px; horizontal-stretch: 1; clicked => { Store.action("navigate", "0"); } }
@@ -15,7 +15,7 @@ export component Navigation inherits Rectangle {
         x: 8px; y: parent.height - self.height - 12px; width: parent.width - 16px; height: self.preferred-height; spacing: 6px;
         if Store.connected && Store.update-version != "" && (Store.update-phase == 3 || Store.update-phase == 4 || Store.update-phase == 5 || Store.update-phase == 7): ActionButton {
             height: 38px; quiet: true; icon: @image-url("../../../../assets/icons/circle-arrow-down.svg");
-            icon-color: Theme.high-contrast ? Theme.text : Theme.orange;
+            icon-color: Theme.high-contrast ? Theme.text : Theme.accent;
             label: "Update available · v" + Store.update-version;
             clicked => { Store.settings-category = 3; Store.action("navigate", "3"); }
         }

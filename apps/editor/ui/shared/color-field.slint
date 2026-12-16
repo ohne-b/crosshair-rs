@@ -96,7 +96,7 @@ export component ColorField inherits Rectangle {
         forward-focus: popup-focus;
         popup-focus := FocusScope { focus-on-click: false;
             key-pressed(event) => { if event.text == Key.Escape { popup.close(); return accept; } return reject; }
-            Rectangle { background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+            Rectangle { background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
                 VerticalLayout { padding: 12px; spacing: 12px;
                     sv := Rectangle {
                         height: 176px; background: Colors.hsv(root.hue * 360, 1, 1);

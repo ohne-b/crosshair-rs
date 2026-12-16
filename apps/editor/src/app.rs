@@ -245,6 +245,7 @@ pub(crate) struct App {
     close_flush_pending: bool,
     recovery_shown: bool,
     connection_epoch: u64,
+    pending_theme: Option<AppTheme>,
     output_ack_revision: Option<u64>,
     install_requested: bool,
     shutdown_requested: Option<bool>,
@@ -357,6 +358,7 @@ pub fn run() -> Result<()> {
         close_flush_pending: false,
         recovery_shown: false,
         connection_epoch: 0,
+        pending_theme: None,
         output_ack_revision: None,
         install_requested: false,
         shutdown_requested: None,
@@ -514,6 +516,8 @@ pub fn run() -> Result<()> {
                     app.error(format!("Could not initialize the window frame: {error}"));
                     Ok(())
                 });
+            } else if let Some(ui) = drop_ui.upgrade() {
+                frame::apply_colors(&ui);
             }
         }
         EventResult::Propagate
@@ -564,9 +568,24 @@ impl App {
             },
         )
     }
-    fn settings_edit(&mut self, settings: Settings) -> Result<()> {
+    fn select_theme(&mut self, theme: AppTheme) -> Result<()> {
+        // Queue only the latest choice until the engine publishes the next settings revision.
+        if self.pending_theme.is_none() {
+            if theme == self.state.settings.theme {
+                return Ok(());
+            }
+            let mut settings = self.state.settings.clone();
+            settings.theme = theme;
+            self.settings_edit("theme", settings)?;
+        }
+        self.pending_theme = Some(theme);
+        frame::set_theme(&self.window()?, theme);
+        Ok(())
+    }
+
+    fn settings_edit(&self, tag: &str, settings: Settings) -> Result<()> {
         self.send(
-            "settings",
+            tag,
             Command::SetSettings {
                 settings,
                 expected_revision: self.state.revision,
@@ -652,6 +671,7 @@ impl App {
     }
     fn flush_close_if_ready(&mut self) -> Result<()> {
         if self.closing
+            && self.pending_theme.is_none()
             && !self.close_flush_pending
             && !self.group_open
             && self.inflight.is_none()
