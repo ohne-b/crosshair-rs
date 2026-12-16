@@ -480,9 +480,8 @@ impl Runtime {
                     "Change visibility shortcuts through Keybinds"
                 );
                 let mut candidate = self.app.state.clone();
-                candidate.settings = settings.clone();
-                validate_state(&candidate)?;
-                self.begin_change(candidate, pending, output::ChangeKind::Settings)?;
+                let kind = output::apply_settings(&mut candidate, settings);
+                self.begin_change(candidate, pending, kind)?;
                 return Ok(None);
             }
             command => return Ok(Some(self.app.command(owner, command)?)),

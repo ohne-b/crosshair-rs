@@ -1,3 +1,5 @@
+use crate::AppWindow;
+use slint::ComponentHandle;
 use std::{mem::size_of, os::windows::io::OwnedHandle};
 
 use anyhow::{Result, bail};
@@ -105,12 +107,6 @@ pub fn install(window: &slint::Window, scope: &str) -> Result<()> {
             (&dark as *const BOOL).cast(),
             size_of::<BOOL>() as u32,
         );
-        apply_colors(
-            hwnd,
-            crate::platform::accessibility::current()
-                .ok()
-                .and_then(|appearance| appearance.colors),
-        );
         let corners = DWMWCP_ROUND.0;
         let native_corners = DwmSetWindowAttribute(
             hwnd,
@@ -178,15 +174,25 @@ pub fn focus(hwnd: HWND) {
     }
 }
 
-pub fn apply_colors(hwnd: HWND, colors: Option<[u32; 4]>) {
-    let (border, caption, text) = colors.map_or((0x303030, 0x1e1e1e, 0xf5f4f4), |colors| {
-        (colors[1], colors[0], colors[1])
-    });
-    for (attribute, value) in [
-        (DWMWA_BORDER_COLOR, border),
-        (DWMWA_CAPTION_COLOR, caption),
-        (DWMWA_TEXT_COLOR, text),
+pub(crate) fn set_theme(ui: &AppWindow, choice: crosshair_core::AppTheme) {
+    let theme = ui.global::<crate::Theme>();
+    if theme.get_selected() != choice as i32 {
+        theme.set_selected(choice as i32);
+        apply_colors(ui);
+    }
+}
+
+pub(crate) fn apply_colors(ui: &AppWindow) {
+    let theme = ui.global::<crate::Theme>();
+    let Ok(hwnd) = handle(ui.window()) else {
+        return;
+    };
+    for (attribute, color) in [
+        (DWMWA_BORDER_COLOR, theme.get_border()),
+        (DWMWA_CAPTION_COLOR, theme.get_surface()),
+        (DWMWA_TEXT_COLOR, theme.get_text()),
     ] {
+        let value = u32::from_le_bytes([color.red(), color.green(), color.blue(), 0]);
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -197,6 +203,7 @@ pub fn apply_colors(hwnd: HWND, colors: Option<[u32; 4]>) {
         }
     }
 }
+
 fn extend_frame(hwnd: HWND) {
     // DWM retains the rounded outer edge around the custom client header.
     unsafe {

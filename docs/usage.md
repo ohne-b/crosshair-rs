@@ -157,6 +157,13 @@ PNG/SVG exports and thumbnails show Base. Saved crosshair documents, layer copie
 and profile backups keep the animation settings. Existing designs remain static
 until you add an effect.
 
+## Editor theme
+
+Open **Settings > General > Theme** and choose **Default** for charcoal,
+**OhneB** for warm brown and copper, or **OLED** for a black background with
+orange controls. The editor remembers your choice. A Windows contrast theme
+takes priority while it is active. Crosshair colors stay the same.
+
 ## Discord Rich Presence
 
 **Settings > General > Show activity on Discord** is on by default and can be

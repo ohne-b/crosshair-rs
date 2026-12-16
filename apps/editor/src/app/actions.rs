@@ -703,6 +703,12 @@ impl App {
                     self.action("app-filter-add", name)?;
                 }
             }
+            "theme" => self.select_theme(match value {
+                "0" => AppTheme::Default,
+                "1" => AppTheme::OhneB,
+                "2" => AppTheme::Oled,
+                _ => bail!("Unknown theme"),
+            })?,
             "monitor"
             | "app-filter-mode"
             | "app-filter-add"
@@ -748,7 +754,7 @@ impl App {
                     _ => settings.check_updates = value.parse()?,
                 }
                 if settings != self.state.settings {
-                    self.settings_edit(settings)?;
+                    self.settings_edit("settings", settings)?;
                 }
             }
             "output-scale" | "output-x" | "output-y" | "reset-position" => {
@@ -1053,6 +1059,7 @@ fn requires_finished_edit(action: &str) -> bool {
             | "check-updates-setting"
             | "allow-prereleases"
             | "discord-presence"
+            | "theme"
             | "discord-style"
             | "position-use"
             | "position-delete"

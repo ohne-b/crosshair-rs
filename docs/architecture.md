@@ -100,9 +100,12 @@ popovers and update states; adapt its backend to the native architecture.
   288 px inspector. The layer list sizes to its contents and scrolls when needed;
   narrow mode retains layer access. Pair related numeric fields and keep section
   headings left aligned. Inspector and preview use the same document model.
-- Colors: canvas `#171717`, preview `#141414`, panels `#1E1E1E`, fields `#252525`, raised `#292929`,
+- Default colors: canvas `#171717`, preview `#141414`, panels `#1E1E1E`, fields `#252525`, raised `#292929`,
   hover `#333333`, divider `#303030`, text `#F4F4F5`, muted `#A1A1AA`, orange
-  `#F97316`. Orange-filled controls use dark text for contrast.
+  `#F97316`. Theme previews, editor controls and the native frame use the same
+  palette. Windows contrast colors override the selected palette without changing
+  the saved choice. Theme-only changes use the engine's revisioned save path
+  and leave input and overlay rendering alone.
 - Manrope: 13 px controls, 12 px secondary values, 16 px section titles;
   400/500/600 weights. Tabular numeric values. Spacing 4/8/12/16/24 px, 8 px control
   corners, 10-12 px panel corners, 32-36 px controls, 16-18 px Tabler icons. No gradients, glow, giant
@@ -432,7 +435,7 @@ Use one quiet surface, headings and separators rather than card stacks.
 | Display | Desktop/Game Bar output, foreground app filter, monitor, scale, X/Y, center crosshair (zero X/Y), named saved positions; help behind i. |
 | Game Bar | Installed/connected/pinned state, Open Game Bar, setup help and repin recovery. Only show relevant controls in that mode. |
 | Startup | Launch at sign-in; Show crosshair on launch. Startup runs only the engine. |
-| Interface | Windows text scaling/reduced motion respected; reset editor layout. Fixed dark design, no exposed rendering backend toggle. |
+| Interface | Default, OhneB and OLED themes, Windows text scaling and reduced motion, reset editor layout. |
 | Discord | On by default; General has an enable switch and Simple/Quote selector. Simple shares only overlay visibility; Quote uses only the Soldier: 76 quote. |
 | Data | Import/export profiles/all data, open data folder, confirmed reset of crosshairs, profiles, shortcuts and settings with a recovery copy. |
 | Maintenance | Version, update check preference, manual check, inline status/progress, release notes, download/cancel/install. |

@@ -1,6 +1,13 @@
 use super::*;
 
 impl App {
+    fn cancel_close(&mut self) {
+        self.closing = false;
+        if self.shutdown_requested.take().is_some() {
+            let _ = self.send("cancel-quit", Command::CancelQuit);
+        }
+    }
+
     pub(super) fn event(&mut self, event: Event) -> Result<()> {
         if let Event::Engine(epoch, _) = &event {
             if !self.client.accepts(*epoch) {
@@ -60,41 +67,21 @@ impl App {
             },
             Event::Appearance(appearance) => {
                 let ui = self.window()?;
-                if let Ok(hwnd) = frame::handle(ui.window()) {
-                    frame::apply_colors(hwnd, appearance.colors);
-                }
                 let theme = ui.global::<crate::Theme>();
                 theme.set_text_scale(appearance.text_scale);
                 theme.set_animations(appearance.animations);
-                theme.set_high_contrast(appearance.colors.is_some());
-                let color = |rgb: u32| {
-                    slint::Color::from_rgb_u8(rgb as u8, (rgb >> 8) as u8, (rgb >> 16) as u8)
-                };
                 if let Some([background, foreground, accent, accent_text]) = appearance.colors {
-                    theme.set_canvas(color(background));
-                    theme.set_preview(color(background));
-                    theme.set_panel(color(background));
-                    theme.set_field(color(background));
-                    theme.set_raised(color(background));
-                    theme.set_hover(color(background));
-                    theme.set_border(color(foreground));
-                    theme.set_text(color(foreground));
-                    theme.set_muted(color(foreground));
-                    theme.set_orange(color(accent));
-                    theme.set_on_accent(color(accent_text));
-                } else {
-                    theme.set_canvas(slint::Color::from_rgb_u8(23, 23, 23));
-                    theme.set_preview(slint::Color::from_rgb_u8(20, 20, 20));
-                    theme.set_panel(slint::Color::from_rgb_u8(30, 30, 30));
-                    theme.set_field(slint::Color::from_rgb_u8(37, 37, 37));
-                    theme.set_raised(slint::Color::from_rgb_u8(41, 41, 41));
-                    theme.set_hover(slint::Color::from_rgb_u8(51, 51, 51));
-                    theme.set_border(slint::Color::from_rgb_u8(48, 48, 48));
-                    theme.set_text(slint::Color::from_rgb_u8(244, 244, 245));
-                    theme.set_muted(slint::Color::from_rgb_u8(161, 161, 170));
-                    theme.set_orange(slint::Color::from_rgb_u8(249, 115, 22));
-                    theme.set_on_accent(slint::Color::from_rgb_u8(24, 24, 24));
+                    let color = |rgb: u32| {
+                        let [r, g, b, _] = rgb.to_le_bytes();
+                        slint::Color::from_rgb_u8(r, g, b)
+                    };
+                    theme.set_system_background(color(background));
+                    theme.set_system_text(color(foreground));
+                    theme.set_system_accent(color(accent));
+                    theme.set_system_on_accent(color(accent_text));
                 }
+                theme.set_high_contrast(appearance.colors.is_some());
+                frame::apply_colors(&ui);
             }
             Event::WorkArea([width, height]) => {
                 let ui = self.window()?;
@@ -165,7 +152,15 @@ impl App {
                         self.document.draft = None;
                     }
                 }
+                let theme_changed = self.state.settings.theme != state.settings.theme;
                 self.state = state;
+                if theme_changed
+                    && let Some(choice) = self.pending_theme.take()
+                    && let Err(error) = self.select_theme(choice)
+                {
+                    self.cancel_close();
+                    self.error(error.to_string());
+                }
                 if self
                     .output_ack_revision
                     .is_some_and(|revision| self.state.revision >= revision)
@@ -419,6 +414,12 @@ impl App {
                         .global::<Store>()
                         .set_startup_read(StartupRead::Unavailable);
                 }
+                if matches!(tag.as_str(), "theme" | "connection" | "refresh")
+                    && self.pending_theme.take().is_some()
+                {
+                    self.cancel_close();
+                    frame::set_theme(&self.window()?, self.state.settings.theme);
+                }
                 if tag == "output-mode"
                     || tag == "connection"
                     || (tag == "refresh" && self.output_ack_revision.is_some())
@@ -500,12 +501,9 @@ impl App {
                     self.image_target = None;
                 }
                 if tag == "close-flush" || tag == "confirm-quit" {
-                    self.closing = false;
+                    self.cancel_close();
                     self.close_flush_pending = false;
                     self.window()?.global::<Store>().set_read_only(false);
-                    if self.shutdown_requested.take().is_some() {
-                        let _ = self.send("cancel-quit", Command::CancelQuit);
-                    }
                 }
                 if tag == "install-flush" || tag == "document" || tag == "begin-edit" {
                     self.install_requested = false;
@@ -516,10 +514,7 @@ impl App {
                         "document" | "begin-edit" | "end-edit" | "cancel-edit" | "recover-cancel"
                     )
                 {
-                    self.closing = false;
-                    if self.shutdown_requested.take().is_some() {
-                        let _ = self.send("cancel-quit", Command::CancelQuit);
-                    }
+                    self.cancel_close();
                 }
                 // Display setup already shows this guidance and updates it as the user pins the widget.
                 if tag != "output-mode" || self.status.widget.setup_hint() != Some(message.as_str())
@@ -532,6 +527,8 @@ impl App {
                 self.window()?
                     .global::<Store>()
                     .set_startup_read(StartupRead::Unavailable);
+                let unsaved_theme = self.pending_theme.take().is_some();
+                frame::set_theme(&self.window()?, self.state.settings.theme);
                 self.output_ack_revision = None;
                 self.window()?.global::<Store>().set_switching_output(false);
                 self.document.dirty = self.draft_needs_saving();
@@ -540,8 +537,10 @@ impl App {
                 self.pending_aim = None;
                 self.capture_profile = None;
                 self.window()?.global::<Store>().set_browse_saving(false);
-                let close_clean =
-                    self.closing && !self.document.dirty && self.deferred_ui.is_empty();
+                let close_clean = self.closing
+                    && !unsaved_theme
+                    && !self.document.dirty
+                    && self.deferred_ui.is_empty();
                 self.window()?.global::<Store>().set_connected(false);
                 self.document.save_paused = self.document.dirty || self.inflight.is_some();
                 self.inflight = None;

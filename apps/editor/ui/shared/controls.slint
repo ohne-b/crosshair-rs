@@ -3,14 +3,14 @@ import { Store } from "models.slint";
 
 export component ActionButton inherits Rectangle {
     in property <string> text;
-    in property <color> text-color: Theme.text;
+    in property <color> text-color: root.danger && root.hover-feedback && root.hovered && Theme.high-contrast ? Theme.on-accent : Theme.text;
     in property <image> icon;
     in property <bool> tint-icon: true;
     property <length> icon-size: 18px;
     out property <int> icon-pixels: round(root.icon-size / 1phx);
     in property <image> thumbnail;
     in property <bool> accent-icon: false;
-    in property <color> icon-color: root.primary ? Theme.on-accent : root.selected || root.accent-icon ? Theme.orange : Theme.muted;
+    in property <color> icon-color: root.primary ? Theme.on-accent : root.selected || root.accent-icon ? Theme.accent : Theme.muted;
     in property <string> label: root.text;
     in property <bool> primary: false;
     in property <bool> quiet: false;
@@ -19,12 +19,13 @@ export component ActionButton inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> align-left: false;
     in property <bool> hover-feedback: true;
-    in property <color> hover-color: root.primary ? Theme.orange.brighter(0.18) : Theme.hover;
+    in property <color> hover-color: root.primary ? Theme.accent.brighter(0.18) : Theme.hover;
     in property <length> content-width: root.width;
     in property <length> horizontal-padding: root.text == "" ? 7px : 10px;
     in property <length> background-width: root.width;
     in property <length> background-height: root.height;
     out property <bool> has-focus: focus.has-focus;
+    out property <bool> hovered: touch.has-hover;
     out property <bool> focus-visible: root.has-focus && Store.keyboard-navigation;
     callback clicked;
     callback held(bool);
@@ -61,9 +62,9 @@ export component ActionButton inherits Rectangle {
         border-width: Theme.high-contrast && root.enabled && (root.focus-visible || root.selected) ? 1px : 0px;
         border-color: Theme.text;
         background: !root.enabled ? transparent
-            : root.danger && root.hover-feedback && touch.has-hover ? #B4232A
+            : root.danger && root.hover-feedback && touch.has-hover ? Theme.danger
             : (root.hover-feedback && touch.has-hover) || root.focus-visible ? root.hover-color
-            : root.primary ? Theme.orange : root.selected || !root.quiet ? Theme.raised : transparent;
+            : root.primary ? Theme.accent : root.selected || !root.quiet ? Theme.raised : transparent;
     }
     content := HorizontalLayout {
         x: 0px; width: root.content-width;
@@ -125,10 +126,10 @@ export component ImportPanel inherits Rectangle {
     callback browse;
     callback paste;
     forward-focus: browse-button;
-    background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+    background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
     VerticalLayout { padding: 16px; spacing: 12px;
         HorizontalLayout { alignment: center;
-            Image { source: root.icon; colorize: root.highlighted ? Theme.orange : Theme.muted; width: 24px; height: 24px; }
+            Image { source: root.icon; colorize: root.highlighted ? Theme.accent : Theme.muted; width: 24px; height: 24px; }
         }
         Text { text: root.instruction; color: Theme.text; font-size: 12px * Theme.text-scale; horizontal-alignment: center; wrap: word-wrap; }
         Text { text: root.formats; color: Theme.muted; font-size: 11px * Theme.text-scale; horizontal-alignment: center; wrap: word-wrap; }
@@ -157,15 +158,15 @@ export component RenameField inherits Rectangle {
     }
     height: max(30px, 12px * Theme.text-scale + 16px);
     min-width: 0px; vertical-stretch: 0;
-    background: input.has-focus ? Theme.field : Theme.panel;
-    border-radius: 6px; border-width: input.has-focus ? 1px : 0px; border-color: Theme.orange;
+    background: input.has-focus ? Theme.field : Theme.surface;
+    border-radius: 6px; border-width: input.has-focus ? 1px : 0px; border-color: Theme.accent;
     forward-focus: input;
     input := TextInput {
         x: 8px; width: parent.width - 16px; height: parent.height;
         enabled: root.enabled; single-line: true;
         font-size: 12px * Theme.text-scale; color: Theme.text;
         horizontal-alignment: root.centered ? center : left; vertical-alignment: center;
-        selection-background-color: Theme.orange; selection-foreground-color: Theme.on-accent;
+        selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
         accessible-label: root.label;
         edited => { root.modified = true; }
         accepted => { root.commit(); root.finished(); }
@@ -198,7 +199,7 @@ export component EditField inherits Rectangle {
     border-radius: Theme.radius;
     background: Theme.field;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.orange : transparent;
+    border-color: input.has-focus ? Theme.accent : transparent;
     forward-focus: input;
     input := TextInput {
         x: 9px; y: 6px; width: parent.width - 18px; height: parent.height - 12px;
@@ -207,7 +208,7 @@ export component EditField inherits Rectangle {
         single-line: true;
         vertical-alignment: center;
         color: Theme.text;
-        selection-background-color: Theme.orange;
+        selection-background-color: Theme.accent;
         selection-foreground-color: Theme.canvas;
         font-size: 12px * Theme.text-scale;
         horizontal-alignment: root.numeric ? right : left;
@@ -235,9 +236,13 @@ export component Switch inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.toggled(); } }
     forward-focus: focus;
+    if Theme.high-contrast && focus.has-focus && Store.keyboard-navigation: Rectangle {
+        x: -3px; width: 40px; height: 26px; border-radius: 13px;
+        border-width: 1px; border-color: Theme.text;
+    }
     Rectangle { y: (root.height - self.height) / 2; width: 34px; height: 20px; border-radius: 10px;
-        background: focus.has-focus && Store.keyboard-navigation ? (root.checked ? Theme.orange.brighter(0.18) : Theme.hover) : root.checked ? Theme.orange : Theme.border;
-        Rectangle { x: root.checked ? 17px : 3px; y: 3px; width: 14px; height: 14px; border-radius: 7px; background: root.checked ? Theme.canvas : Theme.muted; }
+        background: focus.has-focus && Store.keyboard-navigation && !Theme.high-contrast ? (root.checked ? Theme.accent.brighter(0.18) : Theme.hover) : root.checked ? Theme.accent : Theme.border;
+        Rectangle { x: root.checked ? 17px : 3px; y: 3px; width: 14px; height: 14px; border-radius: 7px; background: root.checked ? Theme.on-accent : Theme.high-contrast ? Theme.canvas : Theme.muted; }
     }
     focus := FocusScope { enabled: root.enabled; focus-on-click: false;
         key-pressed(event) => { Store.keyboard-navigation = true; if event.text == " " { root.toggled(); return accept; } return reject; }

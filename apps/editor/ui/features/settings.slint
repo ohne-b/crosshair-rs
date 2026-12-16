@@ -1,6 +1,7 @@
 import { ScrollView, ProgressIndicator } from "std-widgets.slint";
 import { Store, StartupRead } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
+import { ThemePicker } from "../shared/theme-picker.slint";
 import { DropDown } from "../shared/dropdown.slint";
 import { ActionButton, EditField, Switch, Divider, SectionTitle } from "../shared/controls.slint";
 
@@ -16,7 +17,7 @@ component Setting inherits Rectangle {
 }
 
 component Group inherits Rectangle {
-    background: Theme.panel; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+    background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
     height: rows.preferred-height; vertical-stretch: 0;
     rows := VerticalLayout { padding-left: 16px; padding-right: 16px; spacing: 0px; @children }
 }
@@ -37,12 +38,12 @@ export component Settings inherits Rectangle {
     property <int> category <=> Store.settings-category;
     background: Theme.canvas; border-top-left-radius: 12px;
     VerticalLayout { spacing: 0px;
-        Rectangle { height: 48px; background: Theme.panel; border-top-left-radius: 12px;
+        Rectangle { height: 48px; background: Theme.surface; border-top-left-radius: 12px;
             Text { x: 20px; text: "Settings"; color: Theme.text; font-size: 14px * Theme.text-scale; font-weight: 600; vertical-alignment: center; }
             Divider { y: parent.height - 1px; }
         }
         HorizontalLayout { spacing: 0px;
-            Rectangle { width: 180px; background: Theme.panel;
+            Rectangle { width: 180px; background: Theme.surface;
                 VerticalLayout { padding: 12px; spacing: 4px; alignment: start;
                     for category[index] in ["Display", "General", "Data", "Updates", "About"]: ActionButton {
                         text: category; height: 38px; align-left: true; quiet: true; selected: root.category == index; horizontal-stretch: 1;
@@ -83,7 +84,7 @@ export component Settings inherits Rectangle {
                             }
                             if Store.app-filter-unavailable: Text {
                                 text: "Windows could not watch the foreground app. In Manage apps, select Show everywhere, then select your filter again.";
-                                color: #FCA5A5; font-size: 12px * Theme.text-scale;
+                                color: Theme.error; font-size: 12px * Theme.text-scale;
                                 wrap: word-wrap; height: self.preferred-height + 12px;
                             }
                         }
@@ -118,6 +119,8 @@ export component Settings inherits Rectangle {
                         }
                     }
                     if root.category == 1: VerticalLayout { spacing: 12px; alignment: start;
+                        SectionTitle { text: "THEME"; }
+                        ThemePicker {}
                         SectionTitle { text: "STARTUP"; }
                         Group {
                             Setting { label: "Launch at sign-in";
@@ -170,9 +173,9 @@ export component Settings inherits Rectangle {
                         Rectangle { height: update-content.preferred-height; vertical-stretch: 0;
                             update-content := VerticalLayout { padding: 16px; spacing: 12px;
                                 HorizontalLayout { spacing: 8px;
-                                    Rectangle { vertical-stretch: 0; y: (parent.height - self.height) / 2; width: version-label.preferred-width + 16px; height: max(26px, 12px * Theme.text-scale + 12px); border-radius: 6px; background: Theme.orange.with-alpha(0.12); version-label := Text { text: "v" + Store.version; color: Theme.orange; font-size: 12px * Theme.text-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; } }
+                                    Rectangle { vertical-stretch: 0; y: (parent.height - self.height) / 2; width: version-label.preferred-width + 16px; height: max(26px, 12px * Theme.text-scale + 12px); border-radius: 6px; background: Theme.accent.with-alpha(0.12); version-label := Text { text: "v" + Store.version; color: Theme.accent; font-size: 12px * Theme.text-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; } }
                                     ActionButton { icon: @image-url("../../../../assets/icons/refresh.svg"); label: Store.update-phase == 1 ? "Checking for updates" : "Check for updates"; quiet: true; enabled: Store.interactive && Store.connected && Store.update-phase != 1 && Store.update-phase != 4 && Store.update-phase != 5 && Store.update-phase != 6; clicked => { Store.action("check-update", ""); } }
-                                    Text { text: Store.update-status; horizontal-stretch: 1; color: Store.update-error != "" ? #FCA5A5 : Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; wrap: word-wrap; }
+                                    Text { text: Store.update-status; horizontal-stretch: 1; color: Store.update-error != "" ? Theme.error : Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; wrap: word-wrap; }
                                     ReleaseNotesLink {}
                                     ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: Store.update-error != "" ? "Update error details" : "About application updates"; quiet: true; clicked => { Store.action("update-help", ""); } }
                                 }
@@ -183,7 +186,7 @@ export component Settings inherits Rectangle {
                                         if Store.update-phase == 4: ActionButton { width: parent.width; text: "Cancel"; enabled: Store.interactive && Store.connected; clicked => { Store.action("cancel-update", ""); } }
                                     }
                                     if Store.update-phase == 4: Rectangle { y: (parent.height - self.height) / 2; height: 6px; vertical-stretch: 0; horizontal-stretch: 1; min-width: 0px; border-radius: 3px; background: Store.update-total ? Theme.border : transparent;
-                                        if Store.update-total: Rectangle { x: 0px; width: parent.width * clamp(Store.update-progress, 0, 1); height: 6px; border-radius: 3px; background: Theme.orange; }
+                                        if Store.update-total: Rectangle { x: 0px; width: parent.width * clamp(Store.update-progress, 0, 1); height: 6px; border-radius: 3px; background: Theme.accent; }
                                     }
                                     if Store.update-phase == 4: Text { text: Store.update-bytes; color: Theme.muted; font-size: 11px * Theme.text-scale; horizontal-stretch: 0; min-width: self.preferred-width; vertical-alignment: center; }
                                     if Store.update-phase == 5 || Store.update-phase == 6: ActionButton { text: "Install and restart"; primary: true; enabled: Store.interactive && Store.connected && Store.update-phase == 5; clicked => { Store.action("install-update", ""); } }

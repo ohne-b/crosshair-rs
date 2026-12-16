@@ -17,7 +17,7 @@ export component Modal inherits Rectangle {
     Rectangle {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         width: min(500px * Theme.text-scale, parent.width - 48px); height: min(root.height - 48px, content.preferred-height);
-        background: Theme.panel; border-width: 1px; border-color: Theme.border; border-radius: 12px;
+        background: Theme.surface; border-width: 1px; border-color: Theme.border; border-radius: 12px;
         content := VerticalLayout {
             padding: 20px; spacing: 16px;
             Text { text: Store.modal-title; color: Theme.text; font-size: 16px * Theme.text-scale; font-weight: 600; height: 24px * Theme.text-scale; vertical-stretch: 0; }

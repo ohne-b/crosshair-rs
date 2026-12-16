@@ -83,7 +83,7 @@ export component DropDown inherits Rectangle {
                 return reject;
             }
             Rectangle {
-                background: Theme.panel; border-width: 1px; border-color: Theme.border; border-radius: 10px;
+                background: Theme.surface; border-width: 1px; border-color: Theme.border; border-radius: 10px;
                 if root.menu-title != "": Text { x: 12px; y: 4px; width: parent.width - 24px; height: 32px; text: root.menu-title; color: Theme.muted; font-size: 10px * Theme.text-scale; font-weight: 600; vertical-alignment: center; }
                 ListView {
                     x: 4px; y: 4px + (root.menu-title != "" ? 32px : 0px); width: parent.width - 8px; height: min(8, root.model.length) * root.item-stride;

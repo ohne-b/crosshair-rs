@@ -3,9 +3,25 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ChangeKind {
     Settings,
+    Theme,
     Startup,
     Import,
     Restore,
+}
+
+impl ChangeKind {
+    fn affects_output(self) -> bool {
+        self != Self::Theme
+    }
+}
+
+pub(super) fn apply_settings(candidate: &mut AppState, settings: Settings) -> ChangeKind {
+    candidate.settings.theme = settings.theme;
+    if candidate.settings == settings {
+        return ChangeKind::Theme;
+    }
+    candidate.settings = settings;
+    ChangeKind::Settings
 }
 
 enum Phase {
@@ -99,7 +115,7 @@ impl Runtime {
             self.updates.ensure_idle()?;
         }
         let history = match kind {
-            ChangeKind::Settings | ChangeKind::Startup => None,
+            ChangeKind::Settings | ChangeKind::Theme | ChangeKind::Startup => None,
             ChangeKind::Import => {
                 let mut history = self.app.history.clone();
                 history.record(&self.app.state, &candidate)?;
@@ -115,14 +131,20 @@ impl Runtime {
                 anyhow::bail!(hint);
             }
         }
-        let app_filter_hidden =
-            !foreground::visibility(&candidate.settings.app_filter, &mut self.foreground)?;
-        if self.app.status.app_filter_unavailable && self.foreground.is_some() {
-            foreground::restore(&mut self.app, &mut self.foreground);
-            self.app.changed(None, false);
-        }
-        self.app.reset_input();
-        self.sync_animation();
+        // A theme still needs a durable commit, but it never changes the live overlay.
+        let app_filter_hidden = if !kind.affects_output() {
+            self.app.status.app_filter_hidden
+        } else {
+            let hidden =
+                !foreground::visibility(&candidate.settings.app_filter, &mut self.foreground)?;
+            if self.app.status.app_filter_unavailable && self.foreground.is_some() {
+                foreground::restore(&mut self.app, &mut self.foreground);
+                self.app.changed(None, false);
+            }
+            self.app.reset_input();
+            self.sync_animation();
+            hidden
+        };
         self.change = Some(Change {
             before: self.app.state.clone(),
             candidate,
@@ -140,6 +162,12 @@ impl Runtime {
             SetTimer(Some(self.window.0), OUTPUT_TIMER, 15_000, None);
         }
         Ok(())
+    }
+
+    pub(super) fn changing_output(&self) -> bool {
+        self.change
+            .as_ref()
+            .is_some_and(|change| change.kind.affects_output())
     }
 
     pub(super) fn preparing_widget(&self) -> bool {
@@ -408,6 +436,10 @@ impl Runtime {
                 .ok_or(HistoryError::RevisionExhausted)?,
         );
         self.app.replace_state(state);
+        if !change.kind.affects_output() {
+            self.app.saved(saved);
+            return Ok(());
+        }
         foreground::restore(&mut self.app, &mut self.foreground);
         if change.before.settings.allow_prereleases != self.app.state.settings.allow_prereleases {
             self.updates.reset_offer();
@@ -480,17 +512,19 @@ impl Runtime {
     }
 
     fn finish_cancel(&mut self, change: Change, error: &str, respond: bool) {
-        foreground::restore(&mut self.app, &mut self.foreground);
         unsafe {
             let _ = KillTimer(Some(self.window.0), OUTPUT_TIMER);
         }
-        if change.before.settings.output_mode == OutputMode::GameBar {
-            self.overlay.hide();
-            self.last_image = None;
+        if change.kind.affects_output() {
+            foreground::restore(&mut self.app, &mut self.foreground);
+            if change.before.settings.output_mode == OutputMode::GameBar {
+                self.overlay.hide();
+                self.last_image = None;
+            }
+            self.widget_center = true;
+            self.app.status.render_error = Some(error.into());
         }
-        self.widget_center = true;
         self.frozen = false;
-        self.app.status.render_error = Some(error.into());
         if respond && let Some(owner) = change.context.owner {
             self.respond(
                 owner,
@@ -636,6 +670,20 @@ fn merge_input(before: &mut AppState, live: &AppState, candidate: &mut AppState)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_changes_keep_the_current_animation_and_input_active() {
+        let mut candidate = AppState::default();
+        let mut settings = candidate.settings.clone();
+        settings.theme = AppTheme::OhneB;
+        assert!(!apply_settings(&mut candidate, settings.clone()).affects_output());
+        assert_eq!(candidate.settings, settings);
+
+        settings.theme = AppTheme::Oled;
+        settings.output_mode = OutputMode::GameBar;
+        assert!(apply_settings(&mut candidate, settings.clone()).affects_output());
+        assert_eq!(candidate.settings, settings);
+    }
 
     #[test]
     fn handoff_tracks_candidate_focus_and_blanks_only_the_source_widget() -> Result<()> {

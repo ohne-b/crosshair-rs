@@ -32,7 +32,7 @@ export component PresetPicker inherits Rectangle {
         close-policy: close-on-click-outside;
         forward-focus: keys;
         Rectangle {
-            background: Theme.panel; border-radius: 12px; border-width: 1px; border-color: Theme.border;
+            background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.border;
             keys := FocusScope {
                 focus-on-click: false;
                 key-pressed(event) => { Store.keyboard-navigation = true; if event.text == Key.Escape { root.close(); return accept; } return reject; }
@@ -66,7 +66,7 @@ export component PresetPicker inherits Rectangle {
                                             property <PresetRow> preset: root.model[row * 3 + column];
                                             x: column * parent.width / 3; width: parent.width / 3 - 8px; height: 132px;
                                             background: card-focus.has-focus || touch.has-hover ? Theme.hover : Theme.field; border-radius: 10px;
-                                            border-width: self.preset.id == root.selected-id ? 1px : 0px; border-color: Theme.orange;
+                                            border-width: self.preset.id == root.selected-id ? 1px : 0px; border-color: Theme.accent;
                                             accessible-role: button; accessible-label: self.preset.name; accessible-enabled: root.enabled;
                                             accessible-action-default => { root.choose(card.preset.id); }
                                             forward-focus: card-focus;

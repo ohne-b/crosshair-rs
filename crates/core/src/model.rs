@@ -504,9 +504,26 @@ pub enum DiscordStyle {
     Quote,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppTheme {
+    #[default]
+    Default,
+    OhneB,
+    Oled,
+}
+
+impl AppTheme {
+    fn is_default(&self) -> bool {
+        *self == Self::Default
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "AppTheme::is_default")]
+    pub theme: AppTheme,
     pub output_mode: OutputMode,
     #[serde(default, skip_serializing_if = "AppFilter::is_default")]
     pub app_filter: AppFilter,
@@ -532,6 +549,7 @@ fn discord_presence_default() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            theme: AppTheme::default(),
             output_mode: OutputMode::Desktop,
             app_filter: AppFilter::default(),
             monitor: None,
@@ -556,6 +574,20 @@ impl Default for Settings {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn existing_settings_keep_the_default_theme_and_new_choices_round_trip() {
+        let old = serde_json::to_value(Settings::default()).unwrap();
+        assert!(old.get("theme").is_none());
+        let mut settings: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.theme, AppTheme::Default);
+        for (theme, name) in [(AppTheme::OhneB, "ohneb"), (AppTheme::Oled, "oled")] {
+            settings.theme = theme;
+            let saved = serde_json::to_value(&settings).unwrap();
+            assert_eq!(saved["theme"], name);
+            assert_eq!(serde_json::from_value::<Settings>(saved).unwrap(), settings);
+        }
+    }
 
     #[test]
     fn prerelease_updates_default_off_and_opt_in_round_trips() {

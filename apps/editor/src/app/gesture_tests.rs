@@ -85,6 +85,7 @@ pub(super) fn app(ui: &AppWindow) -> App {
         close_flush_pending: false,
         recovery_shown: false,
         connection_epoch: 0,
+        pending_theme: None,
         output_ack_revision: None,
         install_requested: false,
         shutdown_requested: None,
@@ -2073,5 +2074,78 @@ fn inspector_choices_follow_restored_document_values() -> Result<()> {
     key(Key::DownArrow);
     assert_eq!(fields.row_data(0).unwrap().first.selected, 1);
     ui.hide()?;
+    Ok(())
+}
+
+#[test]
+fn closing_stops_if_the_queued_theme_cannot_be_sent() -> Result<()> {
+    let ui = window();
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.select_theme(AppTheme::OhneB)?;
+    app.select_theme(AppTheme::Oled)?;
+    app.request_close()?;
+    drop(commands);
+    let mut saved = app.state.clone();
+    saved.settings.theme = AppTheme::OhneB;
+    saved.revision += 1;
+    app.event(Event::Engine(0, client::Event::State(saved)))?;
+    assert!(!app.closing);
+    assert!(app.pending_theme.is_none());
+    assert_eq!(ui.global::<crate::Theme>().get_selected(), 1);
+    Ok(())
+}
+
+#[test]
+fn rapid_theme_changes_use_the_latest_revision_and_revert_on_error() -> Result<()> {
+    let ui = window();
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.select_theme(AppTheme::OhneB)?;
+    app.select_theme(AppTheme::Oled)?;
+    app.select_theme(AppTheme::Default)?;
+    ui.global::<Store>().set_connected(true);
+    app.request_close()?;
+    app.flush_close_if_ready()?;
+    assert!(!app.close_flush_pending);
+    let sent = commands();
+    assert!(
+        matches!(&sent[..], [Command::SetSettings { settings, .. }] if settings.theme == AppTheme::OhneB)
+    );
+    let mut state = app.state.clone();
+    state.settings.theme = AppTheme::OhneB;
+    state.revision += 1;
+    let revision = state.revision;
+    app.event(Event::Engine(0, client::Event::State(state)))?;
+    assert!(
+        matches!(&commands()[..], [Command::SetSettings { settings, expected_revision }]
+        if settings.theme == AppTheme::Default && *expected_revision == revision)
+    );
+    assert_eq!(ui.global::<crate::Theme>().get_selected(), 0);
+    app.event(Event::Engine(
+        0,
+        client::Event::Failed {
+            tag: "theme".into(),
+            message: "Failed to save".into(),
+            conflict: false,
+        },
+    ))?;
+    assert_eq!(ui.global::<crate::Theme>().get_selected(), 1);
+    assert!(app.pending_theme.is_none());
+    assert!(!app.closing);
+
+    app.select_theme(AppTheme::Oled)?;
+    app.request_close()?;
+    let mut state = app.state.clone();
+    state.settings.theme = AppTheme::Oled;
+    state.revision += 1;
+    app.event(Event::Engine(0, client::Event::State(state)))?;
+    app.flush_close_if_ready()?;
+    assert!(matches!(
+        &commands()[..],
+        [Command::SetSettings { .. }, Command::Flush]
+    ));
     Ok(())
 }

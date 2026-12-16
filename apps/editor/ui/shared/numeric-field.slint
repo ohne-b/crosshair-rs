@@ -26,7 +26,7 @@ export component NumericField inherits Rectangle {
     min-width: 0px; vertical-stretch: 0;
     border-radius: Theme.radius;
     background: touch.has-hover || focus.has-focus ? Theme.raised : Theme.field;
-    border-width: root.editing ? 1px : 0px; border-color: Theme.orange;
+    border-width: root.editing ? 1px : 0px; border-color: Theme.accent;
     opacity: root.enabled ? 1 : 0.4;
     forward-focus: focus;
     function begin-edit() {
@@ -104,7 +104,7 @@ export component NumericField inherits Rectangle {
         x: root.icon.width > 0 ? 32px : 9px; width: parent.width - self.x - 9px; height: parent.height;
         single-line: true; horizontal-alignment: right; vertical-alignment: center;
         color: Theme.text; font-size: 12px * Theme.text-scale;
-        selection-background-color: Theme.orange; selection-foreground-color: Theme.on-accent;
+        selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
         accessible-label: root.label;
         changed has-focus => { if !self.has-focus { root.commit(); } }
         accepted => { root.commit(); focus.focus(); }
