@@ -36,6 +36,12 @@ fn main() {
     );
     replace_between(
         &mut editor,
+        "let diagnostics_app =",
+        "APPLICATION.with(|application| *application.borrow_mut()",
+        "ui.global::<Store>().set_diagnostics_available(false);\n",
+    );
+    replace_between(
+        &mut editor,
         "let _accessibility",
         "ui.global::<Store>()\n        .on_commit_focused_input",
         r#"

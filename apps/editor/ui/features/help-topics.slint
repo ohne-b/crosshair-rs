@@ -1,0 +1,233 @@
+struct Question { title: string, answer: [string], numbered: bool }
+struct Section { title: string, icon: image, questions: [Question] }
+struct Topic { title: string, sections: [Section] }
+
+export global HelpTopics {
+    out property <[Topic]> categories: [
+        { title: "General", sections: [
+            { title: "Visibility and position", icon: @image-url("../../../../assets/icons/eye.svg"), questions: [
+                {
+                    title: "Why can’t I see my crosshair in a game?",
+                    numbered: true, answer: [
+                        "Select a saved crosshair. Turn on the top-right switch and hover over it to see what’s hiding the overlay.",
+                        "In Settings → Display, check Monitor. In Manage apps, try Show everywhere to rule out an app filter.",
+                        "Try Desktop mode with a borderless game window. For fullscreen, see the Game Bar setup steps.",
+                    ],
+                },
+                {
+                    title: "How do I center the crosshair on the right monitor?",
+                    answer: [
+                        "In Settings → Display, choose the monitor you play on. Select Center crosshair beside Position to reset X and Y to zero for the current profile.",
+                        "Desktop mode centers the crosshair on the whole display. If the game looks stretched or has black bars, try matching its resolution to the desktop.",
+                    ],
+                },
+                {
+                    title: "Why is part of my crosshair cut off?",
+                    answer: [
+                        "In Settings → Display, center the crosshair and reduce Scale.",
+                        "If only the Game Bar version is cropped, press Win+G and make sure the pinned widget has room for the entire design.",
+                        "If the preview in Designer is also cropped, check the original image and the position of each layer.",
+                    ],
+                },
+                {
+                    title: "Why is there a border around the overlay?",
+                    answer: [
+                        "In Game Bar, pin the widget and enable click-through. Press Win+G to dismiss the toolbar.",
+                        "If the border remains, try a simple preset in Desktop mode. A border that follows just one design may be an outline or part of an imported image.",
+                    ],
+                },
+                {
+                    title: "What should I do if I see a black box or a black screen?",
+                    answer: [
+                        "Turn off the crosshair with the switch at the top right.",
+                        "If the box disappears, try a built-in design from Browse. Check whether your imported image has an opaque background.",
+                        "If the screen stays black, choose Quit from the tray menu to rule out the overlay completely.",
+                    ],
+                },
+            ] },
+            { title: "Game guides", icon: @image-url("../../../../assets/icons/device-gamepad-2.svg"), questions: [
+                {
+                    title: "Why does my crosshair disappear in Rust?",
+                    answer: [
+                        "If you set Rust to launch in exclusive fullscreen, try removing that option in Steam and restart Rust. Test a borderless window at your desktop resolution before trying a stretched resolution.",
+                        "If you use Show only in selected apps, check that the list includes the running game.",
+                    ],
+                },
+                {
+                    title: "How do I use the overlay in Fortnite fullscreen?",
+                    answer: [
+                        "For Desktop mode, choose Windowed Fullscreen in Fortnite.",
+                        "For fullscreen, pin the Game Bar widget and check its status in Settings → Display. If the game blocks the overlay, try a supported window mode or use the game’s own reticle.",
+                    ],
+                },
+            ] },
+            { title: "Performance and controls", icon: @image-url("../../../../assets/icons/keyboard.svg"), questions: [
+                {
+                    title: "How can I narrow down lag or stuttering?",
+                    numbered: true, answer: [
+                        "Compare the same scene with the overlay off, then with a simple static crosshair. Close the editor to leave only the overlay running.",
+                        "If just one design stutters, try fewer animated layers or smaller images.",
+                        "Test without other overlays or recording software. Change one thing at a time so you can tell what helped.",
+                    ],
+                },
+                {
+                    title: "Why aren’t keyboard, mouse or controller shortcuts working?",
+                    numbered: true, answer: [
+                        "Check the active profile in the title bar.",
+                        "Open Keybinds and click the correct input column. Release any held controls and record the binding again. Press Escape to cancel.",
+                        "Test outside the game first. Shortcuts are global, so choose a combination that won’t interfere with typing or game controls.",
+                    ],
+                },
+                {
+                    title: "Why does the crosshair change or vanish when I aim?",
+                    answer: [
+                        "In Keybinds, check Aim and Hold to hide. Set Aim to No action to stop the crosshair changing when you aim.",
+                        "To clear a binding, click its cell and press Backspace. A hold action needs a key or button you can release, so a wheel scroll won’t work.",
+                    ],
+                },
+            ] },
+        ] },
+        { title: "Game Bar", sections: [
+            { title: "Setup", icon: @image-url("../../../../assets/icons/device-gamepad-2.svg"), questions: [
+                {
+                    title: "How do I set up Game Bar for fullscreen?",
+                    numbered: true, answer: [
+                        "In Settings → Display, choose Game Bar and select Open widget.",
+                        "If the toolbar is hidden, press Win+G. Pin the crosshair-rs widget on the display you play on.",
+                        "Turn on Enable click-through so clicks reach the game.",
+                        "Press Win+G again. If Display says Ready to switch to Game Bar, select Use Game Bar.",
+                    ],
+                },
+                {
+                    title: "What if Win+G doesn’t open Game Bar?",
+                    answer: [
+                        "Search for Game Bar in the Windows Start menu. If it won’t open there either, check for Xbox Game Bar updates in Microsoft Store and restart Windows.",
+                        "You can use Desktop mode in a borderless window while you troubleshoot.",
+                    ],
+                },
+                {
+                    title: "Where is the crosshair-rs widget?",
+                    answer: [
+                        "Press Win+G and look in Widgets. If the Widgets menu is missing, update Game Bar.",
+                        "If only crosshair-rs is missing, save your work and choose Quit from the tray menu. Run crosshair-rs setup again with Xbox Game Bar widget selected.",
+                    ],
+                },
+            ] },
+            { title: "Connection and visibility", icon: @image-url("../../../../assets/icons/eye.svg"), questions: [
+                {
+                    title: "Why won’t the widget connect?",
+                    numbered: true, answer: [
+                        "Check the widget status in Settings → Display.",
+                        "Close the widget, then select Open widget in the same Windows session as the app. Pin the widget again and enable click-through.",
+                        "If you have both versions installed, pair the Preview widget with the Preview app.",
+                    ],
+                },
+                {
+                    title: "Why does the crosshair vanish when I close Game Bar?",
+                    answer: [
+                        "Press Win+G and check the pin in the widget title bar. Press Win+G again to dismiss the toolbar without closing the widget. Confirm that Game Bar is active in Settings → Display.",
+                        "Some fullscreen games, including some Vulkan and OpenGL titles, restrict overlays. Try Desktop mode with a borderless game window.",
+                    ],
+                },
+                {
+                    title: "What if Microsoft Store can’t update Game Bar?",
+                    answer: [
+                        "Restart Windows and try the update again. If it still fails, find Microsoft Store in Windows Settings → Apps → Installed apps. Open Advanced options and choose Repair if available.",
+                        "You can keep using the desktop overlay without Game Bar.",
+                    ],
+                },
+                {
+                    title: "Can I use a cloud game or virtual machine?",
+                    answer: [
+                        "The widget and crosshair-rs need to run in the same Windows session.",
+                        "For a streamed game, try Desktop mode over the player on your local PC. Center the player on your monitor or use X and Y offsets to line up the crosshair with the video.",
+                    ],
+                },
+            ] },
+        ] },
+        { title: "Recording & streaming", sections: [
+            { title: "OBS and Streamlabs", icon: @image-url("../../../../assets/icons/device-desktop.svg"), questions: [
+                {
+                    title: "How do I include the live crosshair in a recording?",
+                    answer: [
+                        "In Desktop mode, add a Display Capture source for the monitor showing your game. Game Capture can miss overlays drawn outside the game.",
+                        "Display Capture can also show other windows and notifications. Check the preview and make a short test recording before going live.",
+                    ],
+                },
+                {
+                    title: "How do I add the crosshair if Game Bar isn’t captured?",
+                    numbered: true, answer: [
+                        "Open the design in Designer and choose Share → Export PNG.",
+                        "In OBS or Streamlabs, add the PNG as an Image source above your game. Center it over the game area.",
+                        "Check the preview. The image stays still when you switch presets, hide the overlay or trigger animations.",
+                    ],
+                },
+                {
+                    title: "Can I see the crosshair without showing it on stream?",
+                    answer: [
+                        "Try Game Capture for the game alone. Hide any Display Capture or crosshair image source in the scene.",
+                        "Record a short clip with the game in focus. Check it before going live, since capture behavior depends on your recorder and display mode.",
+                    ],
+                },
+                {
+                    title: "Why is the recorded crosshair doubled or off-center?",
+                    answer: [
+                        "Turn off the image source to see whether the recording already includes the live overlay. Keep just one copy.",
+                        "If you crop or scale the game, reposition the image over the center of the game area after those changes.",
+                    ],
+                },
+            ] },
+            { title: "Other recorders", icon: @image-url("../../../../assets/icons/photo.svg"), questions: [
+                {
+                    title: "Why do NVIDIA ShadowPlay clips look different from my screen?",
+                    answer: [
+                        "Check whether the recorder is capturing just the game or the entire desktop.",
+                        "To include the overlay, try desktop capture with Desktop mode if your recorder supports it. For a game-only clip, turn desktop capture off. Record a short sample and check the saved video.",
+                    ],
+                },
+            ] },
+        ] },
+        { title: "Other", sections: [
+            { title: "App and data", icon: @image-url("../../../../assets/icons/database.svg"), questions: [
+                {
+                    title: "How do I restart the overlay or stop it running?",
+                    answer: [
+                        "Closing the editor leaves the overlay running. To stop both, save your changes and choose Quit from the crosshair-rs tray menu. Open crosshair-rs again to restart both.",
+                        "For startup behavior, check Launch at sign-in and Show crosshair on launch in Settings → General.",
+                    ],
+                },
+                {
+                    title: "How can I reset settings without losing my designs?",
+                    answer: [
+                        "To reset just the editor layout, choose Settings → General → Reset layout.",
+                        "Before a full reset, choose Settings → Data → Export all and keep the file somewhere safe. Reset all app data saves a recovery copy, then replaces designs, profiles, shortcuts and settings with defaults.",
+                        "To restore a full export, use Replace all. This overwrites your current data.",
+                    ],
+                },
+                {
+                    title: "What if the editor disconnects while I’m working?",
+                    answer: [
+                        "Keep the editor open and choose Reconnect. Retry saving when the connection returns.",
+                        "If the saved version changed, export your draft before deciding whether to replace it.",
+                    ],
+                },
+            ] },
+            { title: "Updates and support", icon: @image-url("../../../../assets/icons/info-circle.svg"), questions: [
+                {
+                    title: "How do I retry a failed update?",
+                    answer: [
+                        "Open Settings → Updates and check the information icon for the error. Keep your current installation and retry.",
+                        "If the update still fails, download the latest setup from the project’s GitHub Releases page and run it to update in place.",
+                    ],
+                },
+                {
+                    title: "What should I include when asking for help?",
+                    answer: [
+                        "Describe what happened and how to repeat it. Include the game, its window mode, your app version and the overlay display mode.",
+                        "You can check your app version and display mode under Diagnostics in the Windows app. Review any details you share and remove personal information from screenshots.",
+                    ],
+                },
+            ] },
+        ] },
+    ];
+}

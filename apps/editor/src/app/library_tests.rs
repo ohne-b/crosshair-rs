@@ -402,7 +402,7 @@ fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     ui.global::<Store>().set_connected(true);
     ui.show()?;
     ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(28.0, 681.0),
+        position: slint::LogicalPosition::new(28.0, 637.0),
     });
     let before = ui.window().take_snapshot()?;
     clock.set(Duration::from_secs(1));
@@ -413,10 +413,10 @@ fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     let stride = after.width() as usize;
     let changed =
         |x: usize, y: usize| before.as_slice()[y * stride + x] != after.as_slice()[y * stride + x];
-    let top = (681..750)
+    let top = (637..706)
         .find(|&y| changed(45, y))
         .context("Settings tooltip did not appear")?;
-    let bottom = (top..750).rfind(|&y| changed(45, y)).unwrap();
+    let bottom = (top..706).rfind(|&y| changed(45, y)).unwrap();
     let left = (0..45).find(|&x| changed(x, top + 10)).unwrap();
     let right = (45..180).rfind(|&x| changed(x, top + 10)).unwrap();
     for y in [top + 2, bottom - 2] {
@@ -466,7 +466,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         store.set_connected(connected);
         store.set_update_phase(phase);
         store.set_update_version(version.into());
-        click(&ui, 28.0, 637.0); // The footer row immediately above Settings.
+        click(&ui, 28.0, 593.0); // The footer row immediately above Settings.
         assert_eq!(
             (store.get_page(), store.get_settings_category()),
             if visible { (3, 3) } else { (0, 1) }
@@ -482,7 +482,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         };
         hover(400.0, 600.0);
         store.set_update_version(version.into());
-        hover(28.0, 637.0);
+        hover(28.0, 593.0);
         let before = ui.window().take_snapshot()?;
         clock.set(clock.get() + Duration::from_secs(1));
         slint::platform::update_timers_and_animations();
@@ -490,7 +490,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         let stride = after.width() as usize;
         (50..350)
             .rfind(|&x| {
-                (638..705).any(|y| {
+                (594..661).any(|y| {
                     let at = y * stride + x;
                     before.as_slice()[at] != after.as_slice()[at]
                 })
@@ -1488,12 +1488,14 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         }
     });
     ui.show()?;
+    click(&ui, 28.0, 637.0);
     click(&ui, 28.0, 681.0);
     click(&ui, 28.0, 725.0);
     key(&ui, Key::Return);
     click(&ui, 28.0, 769.0);
     assert!(events.borrow().ends_with(&[
         ("navigate".into(), "3".into()),
+        ("navigate".into(), "4".into()),
         ("discord".into(), "".into()),
         ("discord".into(), "".into()),
         ("github".into(), "".into()),
@@ -2120,22 +2122,137 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
 }
 
 #[test]
-fn diagnostics_are_closed_by_default_and_cleared_on_navigation() -> anyhow::Result<()> {
-    let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
+fn help_center_questions_and_categories() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
-    store.set_page(3);
-    store.set_settings_category(4);
+    store.set_profiles(Rc::new(slint::VecModel::from(vec!["Default".into()])).into());
+    store.set_connected(true);
+    let app = RefCell::new(super::gesture_tests::app(&ui));
+    store.on_action(move |action, value| app.borrow_mut().action(&action, &value).unwrap());
     ui.show()?;
-    slint::platform::update_timers_and_animations();
-    assert!(!store.get_diagnostics_open());
-    assert!(store.get_diagnostic_text().is_empty());
-    store.set_diagnostics_open(true);
-    store.set_diagnostic_text("Local snapshot".into());
-    store.set_diagnostic_feedback("Copied".into());
-    store.set_page(0);
-    slint::platform::update_timers_and_animations();
-    assert!(!store.get_diagnostics_open());
-    assert!(store.get_diagnostic_text().is_empty());
-    assert!(store.get_diagnostic_feedback().is_empty());
+    click(&ui, 28.0, 681.0);
+    assert_eq!(store.get_page(), 4);
+    assert!(!store.get_diagnostics_tab());
+    // Compare the area below the first question, excluding its hover and focus effects.
+    let below_question = || -> Result<_> {
+        slint::platform::update_timers_and_animations();
+        let frame = ui.window().take_snapshot()?;
+        let width = frame.width() as usize;
+        Ok(frame.as_slice()[260 * width..324 * width].to_vec())
+    };
+    let general = below_question()?;
+    // Between the first two question centers, the gap should match the page gutter.
+    let frame = ui.window().take_snapshot()?;
+    let gap = frame
+        .as_slice()
+        .chunks_exact(frame.width() as usize)
+        .skip(228)
+        .take(66)
+        .filter(|row| row[600] == row[65])
+        .count();
+    assert_eq!(gap, 8, "gap between Help questions");
+    snapshot(&window, "help.png")?;
+    let check_background = || -> Result<()> {
+        let frame = ui.window().take_snapshot()?;
+        let pixel = |y: usize| frame.as_slice()[y * frame.width() as usize + 1000];
+        assert_eq!(pixel(228), pixel(272), "expanded header and answer fill");
+        Ok(())
+    };
+    let mut previous = general.clone();
+    for (x, topic) in [
+        (130.0, "general"),
+        (245.0, "game-bar"),
+        (395.0, "recording"),
+        (540.0, "other"),
+    ] {
+        click(&ui, x, 128.0);
+        let closed = below_question()?;
+        if topic != "general" {
+            assert!(closed != previous, "did not switch to {topic}");
+        }
+        click(&ui, 225.0, 212.0);
+        let open = below_question()?;
+        assert!(closed != open, "{topic} answer did not expand");
+        check_background()?;
+        snapshot(&window, &format!("help-{topic}.png"))?;
+        key(&ui, Key::Space);
+        assert!(closed == below_question()?, "{topic} did not collapse");
+        key(&ui, Key::Return);
+        assert!(open == below_question()?, "{topic} did not reopen");
+        check_background()?;
+        if topic == "general" {
+            snapshot(&window, "help-keyboard.png")?;
+        }
+        previous = closed;
+    }
+    click(&ui, 130.0, 128.0);
+    assert!(
+        general == below_question()?,
+        "stale answer after switching topics"
+    );
+    click(&ui, 225.0, 212.0);
+    ui.window().set_size(slint::LogicalSize::new(960.0, 640.0));
+    ui.global::<crate::Theme>().set_text_scale(2.25);
+    snapshot(&window, "help-large.png")?;
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
+fn help_diagnostics_are_closed_by_default_and_cleared_on_navigation() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let weak = ui.as_weak();
+    store.on_view_diagnostics(move || {
+        let ui = weak.upgrade().unwrap();
+        ui.global::<Store>().set_diagnostics_open(true);
+    });
+    let weak = ui.as_weak();
+    store.on_copy_diagnostics(move || {
+        let ui = weak.upgrade().unwrap();
+        ui.global::<Store>()
+            .set_diagnostic_feedback("Copied".into());
+    });
+    let assert_clear = || {
+        slint::platform::update_timers_and_animations();
+        assert!(!store.get_diagnostics_open());
+        assert!(store.get_diagnostic_text().is_empty());
+        assert!(store.get_diagnostic_feedback().is_empty());
+    };
+    store.set_page(4);
+    ui.show()?;
+    for exit in ["close", "help", "navigate"] {
+        click(&ui, 245.0, 72.0);
+        assert_clear();
+        assert!(store.get_diagnostics_tab());
+        snapshot(&window, "help-diagnostics.png")?;
+        click(&ui, 145.0, 164.0);
+        assert!(store.get_diagnostics_open());
+        click(&ui, 145.0, 164.0);
+        assert!(
+            store.get_diagnostic_feedback().is_empty(),
+            "copy enabled before report arrived"
+        );
+        store.set_diagnostic_text(
+            "Local snapshot\nOverlay: Desktop, visible\nTarget display: 1920x1080".into(),
+        );
+        click(&ui, 145.0, 164.0);
+        assert_eq!(store.get_diagnostic_feedback(), "Copied");
+        snapshot(&window, "help-report.png")?;
+        match exit {
+            "close" => click(&ui, 1235.0, 164.0),
+            "help" => click(&ui, 125.0, 72.0),
+            _ => store.set_page(3),
+        }
+        assert_clear();
+        assert_eq!(store.get_diagnostics_tab(), exit == "close");
+    }
+    store.set_page(4);
+    store.set_diagnostics_available(false);
+    click(&ui, 245.0, 72.0);
+    click(&ui, 145.0, 164.0);
+    assert_clear();
+    snapshot(&window, "help-web.png")?;
+    ui.hide()?;
     Ok(())
 }

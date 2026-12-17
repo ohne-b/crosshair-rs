@@ -15,6 +15,8 @@ export enum StartupRead { unavailable, checking, ready }
 export global Store {
     callback view-diagnostics();
     callback copy-diagnostics();
+    in property <bool> diagnostics-available: true;
+    in-out property <bool> diagnostics-tab;
     in-out property <bool> diagnostics-open;
     in property <bool> diagnostics-busy;
     in-out property <string> diagnostic-text;
@@ -24,8 +26,8 @@ export global Store {
         self.diagnostic-text = "";
         self.diagnostic-feedback = "";
     }
-    private property <bool> on-about: self.page == 3 && self.settings-category == 4;
-    changed on-about => { if (!self.on-about) { self.close-diagnostics(); } }
+    changed page => { if self.page != 4 { self.diagnostics-tab = false; } }
+    changed diagnostics-tab => { if !self.diagnostics-tab { self.close-diagnostics(); } }
 
     in-out property <bool> game-code-copied;
     in-out property <bool> keyboard-navigation: false;

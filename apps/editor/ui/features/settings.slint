@@ -202,33 +202,6 @@ export component Settings inherits Rectangle {
                             Setting { label: "GNU GPLv3 + Game Bar exception"; ActionButton { text: "License"; quiet: true; clicked => { Store.action("license", ""); } } }
                             Setting { label: "Built with Slint"; last: true; ActionButton { text: "Third-party notices"; quiet: true; clicked => { Store.action("notices", ""); } } }
                         }
-                        if !Store.diagnostics-open: HorizontalLayout {
-                            alignment: start;
-                            ActionButton {
-                                text: Store.diagnostics-busy ? "Reading diagnostics..." : "View diagnostic information";
-                                enabled: !Store.diagnostics-busy;
-                                clicked => { Store.view-diagnostics(); }
-                            }
-                        }
-                        if Store.diagnostics-open: VerticalLayout {
-                            spacing: 10px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                ActionButton {
-                                    text: "Copy to clipboard"; enabled: Store.diagnostic-text != "";
-                                    clicked => { Store.copy-diagnostics(); }
-                                }
-                                Text {
-                                    text: Store.diagnostic-feedback; color: Theme.muted; font-size: 13px * Theme.text-scale;
-                                    horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap;
-                                }
-                                ActionButton { text: "Close"; quiet: true; clicked => { Store.close-diagnostics(); } }
-                            }
-                            Text {
-                                text: Store.diagnostics-busy ? "Reading diagnostics..." : Store.diagnostic-text;
-                                color: Theme.text; font-size: 13px * Theme.text-scale; wrap: word-wrap;
-                            }
-                        }
                     }
                 }
             }

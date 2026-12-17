@@ -1,0 +1,187 @@
+import { ScrollView } from "std-widgets.slint";
+import { Store } from "../shared/models.slint";
+import { Theme } from "../shared/tokens.slint";
+import { ActionButton, Divider, PageTab, SectionTitle } from "../shared/controls.slint";
+import { HelpTopics } from "help-topics.slint";
+
+component AnswerText inherits Text {
+    font-size: 14px * Theme.text-scale;
+    line-height-factor: 1.25;
+    color: Theme.high-contrast ? Theme.text : Theme.muted.brighter(0.2);
+    vertical-stretch: 0;
+}
+
+component QuestionRow inherits VerticalLayout {
+    in property <string> question;
+    in property <[string]> answer;
+    in property <bool> numbered;
+    private property <bool> expanded;
+    callback reveal(length, length);
+    changed question => { root.expanded = false; }
+    changed expanded => { if root.expanded { root.reveal(root.absolute-position.y, root.height); } }
+    vertical-stretch: 0;
+    padding: 1px; spacing: 0px;
+
+    header := ActionButton {
+        label: root.question; quiet: true; hover-feedback: false;
+        horizontal-stretch: 1; height: max(56px, title.preferred-height + 22px);
+        background: !root.expanded && self.hovered ? Theme.hover : transparent;
+        hover-color: transparent;
+        accessible-expandable: true; accessible-expanded: root.expanded;
+        accessible-action-expand => { if self.enabled { root.expanded = true; } }
+        clicked => { root.expanded = !root.expanded; }
+        changed focus-visible => { if self.focus-visible { root.reveal(root.absolute-position.y, self.height); } }
+        title := Text {
+            x: 16px; width: parent.width - 64px; height: parent.height;
+            text: root.question; color: Theme.text; font-size: 14px * Theme.text-scale;
+            vertical-alignment: center; wrap: word-wrap; font-weight: root.expanded ? 600 : 500;
+            accessible-role: none;
+        }
+        Rectangle {
+            x: parent.width - 41px; y: (parent.height - self.height) / 2;
+            width: 32px; height: 32px; border-radius: Theme.radius;
+            background: header.focus-visible ? Theme.accent : transparent;
+            Image {
+                x: 7px; y: 7px; width: 18px; height: 18px;
+                source: root.expanded ? @image-url("../../../../assets/icons/chevron-up.svg") : @image-url("../../../../assets/icons/chevron-down.svg");
+                colorize: header.focus-visible ? Theme.on-accent : root.expanded ? Theme.accent : Theme.muted;
+            }
+        }
+    }
+    if root.expanded: HorizontalLayout {
+        padding-left: 16px; padding-right: 36px; padding-bottom: 20px; alignment: start;
+        VerticalLayout {
+            max-width: 760px * Theme.text-scale;
+            spacing: 10px * Theme.text-scale;
+            for paragraph[index] in root.answer: HorizontalLayout {
+                spacing: 8px * Theme.text-scale;
+                if root.numbered: AnswerText {
+                    text: (index + 1) + "."; color: Theme.text; font-weight: 600;
+                    width: 16px * Theme.text-scale; cross-axis-self-alignment: start;
+                }
+                AnswerText { text: paragraph; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+component Questions inherits VerticalLayout {
+    private property <int> category;
+    function reveal(y: length, height: length) {
+        let top = y - list.absolute-position.y;
+        let bottom = top + min(height, list.visible-height);
+        if top < 0px { list.content-y -= top; }
+        else if bottom > list.visible-height { list.content-y -= bottom - list.visible-height; }
+    }
+    spacing: 0px;
+    accessible-role: tab-panel; accessible-label: "Help";
+    HorizontalLayout {
+        padding-left: 20px; padding-right: 20px; padding-top: 16px; padding-bottom: 6px;
+        spacing: 4px; alignment: start; vertical-stretch: 0;
+        accessible-role: tab-list; accessible-label: "Help topics";
+        for topic[index] in HelpTopics.categories: PageTab {
+            text: topic.title; selected: root.category == index;
+            width: max(112px, self.preferred-width + 8px);
+            clicked => { root.category = index; list.content-y = 0px; }
+        }
+    }
+    list := ScrollView {
+        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
+        VerticalLayout {
+            width: list.visible-width; padding: 20px; padding-top: 4px;
+            spacing: 16px; alignment: start;
+            for section in HelpTopics.categories[root.category].sections: VerticalLayout {
+                spacing: 8px; vertical-stretch: 0;
+                HorizontalLayout {
+                    spacing: 8px; alignment: start; vertical-stretch: 0;
+                    Image { width: 16px; height: 16px; cross-axis-self-alignment: center; source: section.icon; colorize: Theme.muted; }
+                    SectionTitle { text: section.title.to-uppercase(); }
+                }
+                for item in section.questions: Rectangle {
+                    vertical-stretch: 0; background: Theme.surface;
+                    border-color: Theme.border; border-width: 1px; border-radius: 10px;
+                    QuestionRow {
+                        question: item.title; answer: item.answer; numbered: item.numbered;
+                        reveal(y, height) => { root.reveal(y, height); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start; spacing: 8px; vertical-stretch: 0;
+                Text { text: "Still need help?"; font-size: 12px * Theme.text-scale; color: Theme.muted; vertical-alignment: center; }
+                ActionButton {
+                    text: "Join Discord"; icon: @image-url("../../../../assets/icons/brand-discord.svg"); quiet: true;
+                    changed focus-visible => { if self.focus-visible { root.reveal(self.absolute-position.y, self.height); } }
+                    clicked => { Store.action("discord", ""); }
+                }
+            }
+        }
+    }
+}
+
+component Diagnostics inherits VerticalLayout {
+    accessible-role: tab-panel; accessible-label: "Diagnostics";
+    padding: 20px; spacing: 12px; alignment: start;
+    Text {
+        text: Store.diagnostics-available
+            ? "Check your Windows version, hardware, displays and overlay status. The app doesn’t save or upload the report. Review it before sharing."
+            : "Open Help center → Diagnostics in the Windows app to view a report for your PC.";
+        color: Theme.muted; font-size: 13px * Theme.text-scale; wrap: word-wrap; vertical-stretch: 0;
+    }
+    if Store.diagnostics-available && !Store.diagnostics-open: HorizontalLayout {
+        alignment: start;
+        ActionButton {
+            text: Store.diagnostics-busy ? "Reading diagnostics…" : "View diagnostic information";
+            icon: @image-url("../../../../assets/icons/activity.svg");
+            enabled: Store.interactive && !Store.diagnostics-busy;
+            clicked => { Store.view-diagnostics(); }
+        }
+    }
+    if Store.diagnostics-open: VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px; vertical-stretch: 0;
+            ActionButton {
+                text: "Copy to clipboard"; icon: @image-url("../../../../assets/icons/copy.svg");
+                enabled: Store.interactive && Store.diagnostic-text != "";
+                clicked => { Store.copy-diagnostics(); }
+            }
+            Text {
+                text: Store.diagnostic-feedback; color: Theme.muted; font-size: 13px * Theme.text-scale;
+                horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap;
+            }
+            ActionButton { text: "Close"; quiet: true; clicked => { Store.close-diagnostics(); } }
+        }
+        report := ScrollView {
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
+            Text {
+                width: report.visible-width - 8px;
+                text: Store.diagnostics-busy ? "Reading diagnostics…" : Store.diagnostic-text;
+                color: Theme.text; font-size: 13px * Theme.text-scale; wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component HelpCenter inherits Rectangle {
+    background: Theme.canvas; border-top-left-radius: 12px;
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: max(48px, 12px * Theme.text-scale + 28px);
+            background: Theme.surface; border-top-left-radius: 12px;
+            Divider { y: parent.height - 1px; }
+            HorizontalLayout {
+                alignment: start; padding-left: 20px; spacing: 4px;
+                accessible-role: tab-list; accessible-label: "Help center";
+                for title[index] in ["Help", "Diagnostics"]: PageTab {
+                    text: title; selected: Store.diagnostics-tab == (index == 1);
+                    icon: index == 0 ? @image-url("../../../../assets/icons/help-circle.svg") : @image-url("../../../../assets/icons/activity.svg");
+                    clicked => { Store.diagnostics-tab = index == 1; }
+                }
+            }
+        }
+        if !Store.diagnostics-tab: Questions {}
+        if Store.diagnostics-tab: Diagnostics {}
+    }
+}

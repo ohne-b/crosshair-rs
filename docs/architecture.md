@@ -94,7 +94,7 @@ popovers and update states; adapt its backend to the native architecture.
   remains required. No On/Off text or profile
   overflow button; profile management lives in Settings. The rail has no logo separator.
 - The navigation rail contains Crosshairs, Designer and Keybinds. Its footer contains
-  Settings, the Discord community invite and the GitHub repository, in that order.
+  Settings, Help center, the Discord community invite and the GitHub repository, in that order.
   Keep updater banners, news and promotional tiles out of the rail.
 - Designer: 44 px document toolbar, 210 px floating layer list, flexible canvas,
   288 px inspector. The layer list sizes to its contents and scrolls when needed;
@@ -445,6 +445,14 @@ Startup defaults off; show-on-launch defaults on. Visibility persists for crash
 recovery, while explicit new launches follow the startup preference. Updates
 restore pre-update visibility. Closing always exits the editor; there is no
 ambiguous minimize-on-close option. Use Windows minimize to minimize.
+
+### Help center
+
+The editor bundles the Help answers for offline use. Opening the Diagnostics
+tab does not collect a report. On request, the Windows editor reads a single
+snapshot and lets the user review it before copying. Closing the report or
+leaving the tab clears the preview and discards any pending result. The web
+preview directs users to the Windows app for diagnostics.
 
 ## Ownership and folders
 

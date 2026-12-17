@@ -117,6 +117,15 @@ export component ActionButton inherits Rectangle {
     }
 }
 
+export component PageTab inherits ActionButton {
+    quiet: true;
+    width: max(112px, 88px * Theme.text-scale, self.preferred-width);
+    cross-axis-self-alignment: center;
+    accessible-role: tab;
+    accessible-item-selectable: true;
+    accessible-item-selected: self.selected;
+}
+
 export component ImportPanel inherits Rectangle {
     in property <image> icon;
     in property <string> instruction;

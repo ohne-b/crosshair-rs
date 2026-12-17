@@ -1,5 +1,8 @@
 # Troubleshooting
 
+Open **Help center** with the question mark between Settings and Discord.
+Choose a topic and expand a question with a click, Enter or Space.
+
 | Problem | What to check |
 | --- | --- |
 | Crosshair is hidden | Check the header switch, selected preset, monitor and position in Settings. |
@@ -20,10 +23,10 @@ paths and private images from screenshots or shared files.
 
 ## Optional diagnostics
 
-Open **Settings > About > View diagnostic information** while the problem is
+Open **Help center > Diagnostics > View diagnostic information** while the problem is
 happening. The editor reads Windows, hardware, displays and overlay status
 once. Close and reopen the report for a fresh snapshot.
 
 Review the text before using **Copy to clipboard**. The app never saves or
-uploads the report. Leaving About clears the preview. Anything you copied
+uploads the report. Leaving Diagnostics clears the preview. Anything you copied
 stays on your clipboard until you replace it.
