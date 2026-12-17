@@ -4,9 +4,25 @@ use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serenity::all::*;
 
-const TITLE: &str = "## Download crosshair-rs";
-const BANNER: &str = "crosshair-downloads-v3.png";
-const REPO: &str = "https://github.com/ohne-b/crosshair-rs/releases/download";
+struct Product {
+    name: &'static str,
+    logo: &'static str,
+    accent: &'static str,
+    banner: &'static str,
+}
+
+const CLIPP: Product = Product {
+    name: "clipp-rs",
+    logo: include_str!("clipp.svg"),
+    accent: "#30a46c",
+    banner: "clipp-downloads-v1.png",
+};
+const CROSSHAIR: Product = Product {
+    name: "crosshair-rs",
+    logo: include_str!("logo.svg"),
+    accent: "#f97316",
+    banner: "crosshair-downloads-v3.png",
+};
 
 #[derive(Deserialize)]
 struct Release {
@@ -25,7 +41,7 @@ struct Asset {
 }
 
 impl Release {
-    fn installer(&self) -> Option<&Asset> {
+    fn installer(&self, product: &Product) -> Option<&Asset> {
         let version = self.tag_name.strip_prefix('v')?;
         if self.draft
             || !version
@@ -34,19 +50,26 @@ impl Release {
         {
             return None;
         }
-        let name = format!("crosshair-rs-{version}-windows-x64-setup.exe");
-        let url = format!("{REPO}/{}/{name}", self.tag_name);
+        let repo = product.name;
+        let name = format!("{repo}-{version}-windows-x64-setup.exe");
+        let url = format!(
+            "https://github.com/ohne-b/{repo}/releases/download/{}/{name}",
+            self.tag_name
+        );
         self.assets
             .iter()
             .find(|a| a.state == "uploaded" && a.name == name && a.browser_download_url == url)
     }
 }
 
-async fn releases(client: &reqwest::Client) -> Result<[Option<Release>; 2]> {
+async fn releases(client: &reqwest::Client, product: &Product) -> Result<[Option<Release>; 2]> {
     let mut latest: [Option<Release>; 2] = [None, None];
     for page in 1.. {
         let releases: Vec<Release> = client
-            .get("https://api.github.com/repos/ohne-b/crosshair-rs/releases")
+            .get(format!(
+                "https://api.github.com/repos/ohne-b/{}/releases",
+                product.name
+            ))
             .header("User-Agent", "crosshair-rs-community-bot")
             .query(&[("per_page", 100), ("page", page)])
             .send()
@@ -58,7 +81,7 @@ async fn releases(client: &reqwest::Client) -> Result<[Option<Release>; 2]> {
         for release in releases {
             let slot = &mut latest[usize::from(release.prerelease)];
             if release.published_at.is_some()
-                && release.installer().is_some()
+                && release.installer(product).is_some()
                 && slot
                     .as_ref()
                     .is_none_or(|old| release.published_at > old.published_at)
@@ -87,19 +110,14 @@ fn newer_prerelease(tag: &str, stable: Option<&str>) -> bool {
     })
 }
 
-fn buttons(latest: &[Option<Release>; 2]) -> Vec<CreateButton> {
+fn buttons(product: &Product, latest: &[Option<Release>; 2]) -> Vec<CreateButton> {
     ["Download stable", "Download prerelease"]
         .into_iter()
         .zip(latest)
-        .take(if latest[1].is_some() { 2 } else { 1 })
-        .map(
-            |(label, release)| match release.as_ref().and_then(Release::installer) {
-                Some(asset) => CreateButton::new_link(&asset.browser_download_url).label(label),
-                None => CreateButton::new(label)
-                    .label(format!("{label} · unavailable"))
-                    .disabled(true),
-            },
-        )
+        .filter_map(|(label, release)| {
+            let asset = release.as_ref()?.installer(product)?;
+            Some(CreateButton::new_link(&asset.browser_download_url).label(label))
+        })
         .collect()
 }
 
@@ -132,50 +150,87 @@ async fn sync(
         ),
         "missing downloads channel permissions"
     );
-    let latest = releases(client).await?;
-    let buttons = buttons(&latest);
-    let components = vec![CreateActionRow::Buttons(buttons)];
-    let banner = || -> Result<CreateAttachment> {
-        let stable = latest[0]
-            .as_ref()
-            .map_or("Unavailable", |r| r.tag_name.as_str());
-        let pre = latest[1].as_ref().map(|r| r.tag_name.as_str());
-        let description = format!(
-            "Windows x64. Stable {stable}.{}",
-            pre.map_or(String::new(), |v| format!(" Prerelease {v}."))
-        );
-        Ok(CreateAttachment::bytes(render_banner(stable, pre)?, BANNER).description(description))
-    };
+    let mut existing = [None, None];
+    let products = [&CLIPP, &CROSSHAIR];
+    let titles = products.map(|p| format!("## Download {}", p.name));
     let mut query = GetMessages::new().limit(100);
     loop {
         let messages = id.messages(http, query).await?;
-        if let Some(message) = messages
-            .iter()
-            .find(|m| m.author.id == bot && m.content.lines().next() == Some(TITLE))
-        {
-            let has_banner = message.attachments.iter().any(|a| a.filename == BANNER);
-            let matches =
-                serde_json::to_value(&components)? == serde_json::to_value(&message.components)?;
-            if !matches || message.content != TITLE || !has_banner {
-                let mut edit = EditMessage::new().content(TITLE).components(components);
-                if !has_banner || !matches {
-                    edit = edit.attachments(EditAttachments::new().add(banner()?));
-                }
-                id.edit_message(http, message.id, edit).await?;
+        let before = messages.last().map(|m| m.id);
+        let last_page = messages.len() < 100;
+        for message in messages.into_iter().filter(|m| m.author.id == bot) {
+            if let Some(i) = titles
+                .iter()
+                .position(|t| message.content.lines().next() == Some(t.as_str()))
+            {
+                existing[i].get_or_insert(message);
             }
-            return Ok(());
         }
-        if messages.len() < 100 {
+        if last_page || existing.iter().all(Option::is_some) {
             break;
         }
-        query = GetMessages::new()
-            .limit(100)
-            .before(messages.last().unwrap().id);
+        query = GetMessages::new().limit(100).before(before.unwrap());
+    }
+    let empty = existing.iter().all(Option::is_none);
+    for ((product, title), message) in products.into_iter().zip(titles).zip(existing) {
+        if let Err(error) = update_post(http, client, id, product, &title, message).await {
+            eprintln!("Could not update {} downloads: {error}", product.name);
+            // Preserve creation order if the first post could not be sent.
+            if empty {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn update_post(
+    http: &Http,
+    client: &reqwest::Client,
+    id: ChannelId,
+    product: &Product,
+    title: &str,
+    message: Option<Message>,
+) -> Result<()> {
+    let latest = releases(client, product).await?;
+    let buttons = buttons(product, &latest);
+    ensure!(!buttons.is_empty(), "no published Windows installer");
+    let components = vec![CreateActionRow::Buttons(buttons)];
+    let banner = || -> Result<CreateAttachment> {
+        let stable = latest[0].as_ref().map(|r| r.tag_name.as_str());
+        let pre = latest[1].as_ref().map(|r| r.tag_name.as_str());
+        let mut description = format!("{} Windows x64.", product.name);
+        if let Some(v) = stable {
+            description.push_str(&format!(" Stable {v}."));
+        }
+        if let Some(v) = pre {
+            description.push_str(&format!(" Prerelease {v}."));
+        }
+        Ok(
+            CreateAttachment::bytes(render_banner(product, stable, pre)?, product.banner)
+                .description(description),
+        )
+    };
+    if let Some(message) = message {
+        let has_banner = message
+            .attachments
+            .iter()
+            .any(|a| a.filename == product.banner);
+        let matches =
+            serde_json::to_value(&components)? == serde_json::to_value(&message.components)?;
+        if !matches || message.content != title || !has_banner {
+            let mut edit = EditMessage::new().content(title).components(components);
+            if !has_banner || !matches {
+                edit = edit.attachments(EditAttachments::new().add(banner()?));
+            }
+            id.edit_message(http, message.id, edit).await?;
+        }
+        return Ok(());
     }
     id.send_message(
         http,
         CreateMessage::new()
-            .content(TITLE)
+            .content(title)
             .components(components)
             .add_file(banner()?),
     )
@@ -210,32 +265,47 @@ fn installer_requires_the_published_repo_asset() {
         assets: vec![Asset {
             name: name.into(),
             state: "uploaded".into(),
-            browser_download_url: format!("{REPO}/v1.0-rc.1/{name}"),
+            browser_download_url: format!(
+                "https://github.com/ohne-b/crosshair-rs/releases/download/v1.0-rc.1/{name}"
+            ),
         }],
     };
-    assert!(release.installer().is_some());
+    assert!(release.installer(&CROSSHAIR).is_some());
     release.assets[0].browser_download_url = "https://example.org/file".into();
-    assert!(release.installer().is_none());
+    assert!(release.installer(&CROSSHAIR).is_none());
 }
-fn render_banner(stable: &str, prerelease: Option<&str>) -> Result<Vec<u8>> {
+fn render_banner(
+    product: &Product,
+    stable: Option<&str>,
+    prerelease: Option<&str>,
+) -> Result<Vec<u8>> {
     use resvg::{tiny_skia, usvg};
-    let logo = include_str!("logo.svg")
+    let logo = product
+        .logo
         .replacen("<svg ", "<svg x='36' y='26' ", 1)
-        .replace("height=\"1024\" width=\"1024\"", "height='66' width='66'");
-    // Release tags have already passed the installer filename character check.
-    let pre_column = prerelease.map_or(String::new(), |v| format!(r##"<text x="490" y="157" font-size="22" fill="#f97316">Latest prerelease</text><text x="490" y="209" font-weight="700" font-size="{}">{v}</text>"##, (410 / v.len().max(1)).min(40)));
+        .replace("height=\"1024\"", "height='66'")
+        .replace("width=\"1024\"", "width='66'");
+    let name = product.name;
+    let accent = product.accent;
+    let mut columns = String::new();
+    let mut x = 44;
+    for (label, version) in [("Latest stable", stable), ("Latest prerelease", prerelease)] {
+        let Some(version) = version else { continue };
+        let size = (410 / version.len().max(1)).min(40);
+        columns.push_str(&format!(
+            r##"<text x="{x}" y="157" font-size="22" fill="{accent}">{label}</text>
+            <text x="{x}" y="209" font-weight="700" font-size="{size}">{version}</text>"##
+        ));
+        x = 490;
+    }
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="244">
         <rect width="960" height="244" fill="#141619"/>{logo}
         <g font-family="Manrope" fill="#f1f1ef">
-        <text x="120" y="70" font-size="38" font-weight="700">crosshair-rs</text>
+        <text x="120" y="70" font-size="38" font-weight="700">{name}</text>
         <text x="916" y="64" text-anchor="end" font-size="21" fill="#a3a5a8">Windows x64</text>
         <path d="M40 110H920" stroke="#383b40"/>
-        <g font-size="22" fill="#f97316"><text x="44" y="157">Latest stable</text>
-        </g>
-        <g font-weight="700"><text x="44" y="209" font-size="{stable_size}">{stable}</text>
-        </g>{pre_column}</g></svg>"##,
-        stable_size = (410 / stable.len().max(1)).min(40),
+        {columns}</g></svg>"##,
     );
     let mut options = usvg::Options::default();
     options
@@ -255,9 +325,12 @@ fn render_banner(stable: &str, prerelease: Option<&str>) -> Result<Vec<u8>> {
 #[cfg(test)]
 #[test]
 fn renders_release_banner() {
-    let png = render_banner("v0.5.0", None).unwrap();
+    let png = render_banner(&CROSSHAIR, Some("v0.5.0"), None).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    assert_ne!(png, render_banner("v0.5.0", Some("v0.6.0-rc.1")).unwrap());
+    assert_ne!(
+        png,
+        render_banner(&CROSSHAIR, Some("v0.5.0"), Some("v0.6.0-rc.1")).unwrap()
+    );
     if let Some(path) = std::env::var_os("DOWNLOADS_BANNER_PREVIEW") {
         std::fs::write(path, png).unwrap();
     }
@@ -269,4 +342,32 @@ fn prerelease_must_lead_stable() {
     assert!(!newer_prerelease("v0.5.0-rc.3", Some("v0.5.0")));
     assert!(!newer_prerelease("v0.5.0+build", Some("v0.5.0")));
     assert!(newer_prerelease("v0.10.0-rc.1", Some("v0.9.0")));
+}
+
+#[cfg(test)]
+#[test]
+fn clipp_alpha_has_only_a_prerelease_button() {
+    let name = "clipp-rs-0.1.0-alpha.5-windows-x64-setup.exe";
+    let release = Release {
+        tag_name: "v0.1.0-alpha.5".into(),
+        published_at: None,
+        draft: false,
+        prerelease: true,
+        assets: vec![Asset {
+            name: name.into(),
+            state: "uploaded".into(),
+            browser_download_url: format!(
+                "https://github.com/ohne-b/clipp-rs/releases/download/v0.1.0-alpha.5/{name}"
+            ),
+        }],
+    };
+    assert!(release.installer(&CROSSHAIR).is_none());
+    let row = buttons(&CLIPP, &[None, Some(release)]);
+    assert_eq!(row.len(), 1);
+    assert_eq!(
+        serde_json::to_value(row).unwrap()[0]["label"],
+        "Download prerelease"
+    );
+    let png = render_banner(&CLIPP, None, Some("v0.1.0-alpha.5")).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
 }
