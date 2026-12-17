@@ -2122,6 +2122,83 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
 }
 
 #[test]
+fn help_center_questions_and_categories() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    store.set_profiles(Rc::new(slint::VecModel::from(vec!["Default".into()])).into());
+    store.set_connected(true);
+    let app = RefCell::new(super::gesture_tests::app(&ui));
+    store.on_action(move |action, value| app.borrow_mut().action(&action, &value).unwrap());
+    ui.show()?;
+    click(&ui, 28.0, 681.0);
+    assert_eq!(store.get_page(), 4);
+    assert!(!store.get_diagnostics_tab());
+    // Compare the area below the first question, excluding its hover and focus effects.
+    let below_question = || -> Result<_> {
+        slint::platform::update_timers_and_animations();
+        let frame = ui.window().take_snapshot()?;
+        let width = frame.width() as usize;
+        Ok(frame.as_slice()[260 * width..324 * width].to_vec())
+    };
+    let general = below_question()?;
+    // Between the first two question centers, the gap should match the page gutter.
+    let frame = ui.window().take_snapshot()?;
+    let gap = frame
+        .as_slice()
+        .chunks_exact(frame.width() as usize)
+        .skip(228)
+        .take(66)
+        .filter(|row| row[600] == row[65])
+        .count();
+    assert_eq!(gap, 8, "gap between Help questions");
+    snapshot(&window, "help.png")?;
+    let check_background = || -> Result<()> {
+        let frame = ui.window().take_snapshot()?;
+        let pixel = |y: usize| frame.as_slice()[y * frame.width() as usize + 1000];
+        assert_eq!(pixel(228), pixel(272), "expanded header and answer fill");
+        Ok(())
+    };
+    let mut previous = general.clone();
+    for (x, topic) in [
+        (130.0, "general"),
+        (245.0, "game-bar"),
+        (395.0, "recording"),
+        (540.0, "other"),
+    ] {
+        click(&ui, x, 128.0);
+        let closed = below_question()?;
+        if topic != "general" {
+            assert!(closed != previous, "did not switch to {topic}");
+        }
+        click(&ui, 225.0, 212.0);
+        let open = below_question()?;
+        assert!(closed != open, "{topic} answer did not expand");
+        check_background()?;
+        snapshot(&window, &format!("help-{topic}.png"))?;
+        key(&ui, Key::Space);
+        assert!(closed == below_question()?, "{topic} did not collapse");
+        key(&ui, Key::Return);
+        assert!(open == below_question()?, "{topic} did not reopen");
+        check_background()?;
+        if topic == "general" {
+            snapshot(&window, "help-keyboard.png")?;
+        }
+        previous = closed;
+    }
+    click(&ui, 130.0, 128.0);
+    assert!(
+        general == below_question()?,
+        "stale answer after switching topics"
+    );
+    click(&ui, 225.0, 212.0);
+    ui.window().set_size(slint::LogicalSize::new(960.0, 640.0));
+    ui.global::<crate::Theme>().set_text_scale(2.25);
+    snapshot(&window, "help-large.png")?;
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn help_diagnostics_are_closed_by_default_and_cleared_on_navigation() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
