@@ -151,6 +151,46 @@ fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
 }
 
 #[test]
+fn editor_acceleration_uses_acknowledged_settings_and_preserves_other_choices() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let mut app = super::gesture_tests::app(&ui);
+    store.set_page(3);
+    store.set_settings_category(1);
+    store.set_connected(true);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.state.settings.theme = AppTheme::Oled;
+    app.refresh();
+    assert!(!store.get_hardware_acceleration());
+    assert!(app.action("hardware-acceleration", "invalid").is_err());
+    assert!(commands().is_empty());
+    // Resolve the General page's startup status callback before recording clicks.
+    slint::platform::update_timers_and_animations();
+    let app = Rc::new(RefCell::new(app));
+    let state = app.clone();
+    store.on_action(move |action, value| state.borrow_mut().action(&action, &value).unwrap());
+    ui.show()?;
+    for enabled in [true, false] {
+        click(&ui, 980., 568.);
+        let mut app = app.borrow_mut();
+        assert_ne!(store.get_hardware_acceleration(), enabled);
+        let mut expected = app.state.settings.clone();
+        expected.editor_hardware_acceleration = enabled;
+        assert!(
+            matches!(&commands()[..], [Command::SetSettings { settings, expected_revision }]
+            if settings == &expected && *expected_revision == app.state.revision)
+        );
+        app.state.settings = expected;
+        app.refresh();
+        assert_eq!(store.get_hardware_acceleration(), enabled);
+        drop(app);
+        snapshot(&window, if enabled { "gpu-on.png" } else { "gpu-off.png" })?;
+    }
+    Ok(())
+}
+
+#[test]
 fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();

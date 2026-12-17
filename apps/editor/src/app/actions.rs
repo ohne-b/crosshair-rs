@@ -713,6 +713,7 @@ impl App {
             | "app-filter-mode"
             | "app-filter-add"
             | "app-filter-remove"
+            | "hardware-acceleration"
             | "show-on-launch"
             | "check-updates-setting"
             | "allow-prereleases"
@@ -740,6 +741,9 @@ impl App {
                             .checked_sub(1)
                             .and_then(|index| self.status.monitors.get(index))
                             .map(|monitor| monitor.id.clone())
+                    }
+                    "hardware-acceleration" => {
+                        settings.editor_hardware_acceleration = value.parse()?
                     }
                     "show-on-launch" => settings.show_on_launch = value.parse()?,
                     "allow-prereleases" => settings.allow_prereleases = value.parse()?,
@@ -1055,6 +1059,7 @@ fn requires_finished_edit(action: &str) -> bool {
             | "output-y"
             | "reset-position"
             | "startup"
+            | "hardware-acceleration"
             | "show-on-launch"
             | "check-updates-setting"
             | "allow-prereleases"

@@ -530,6 +530,8 @@ pub struct Settings {
     pub monitor: Option<String>,
     pub launch_at_login: bool,
     pub show_on_launch: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub editor_hardware_acceleration: bool,
     pub check_updates: bool,
     #[serde(default)]
     pub allow_prereleases: bool,
@@ -555,6 +557,7 @@ impl Default for Settings {
             monitor: None,
             launch_at_login: false,
             show_on_launch: true,
+            editor_hardware_acceleration: false,
             check_updates: true,
             allow_prereleases: false,
             discord_presence: discord_presence_default(),
@@ -587,6 +590,20 @@ mod settings_tests {
             assert_eq!(saved["theme"], name);
             assert_eq!(serde_json::from_value::<Settings>(saved).unwrap(), settings);
         }
+    }
+
+    #[test]
+    fn editor_acceleration_is_opt_in_and_legacy_settings_stay_compatible() {
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("editor_hardware_acceleration").is_none());
+        let mut settings: Settings = serde_json::from_value(legacy).unwrap();
+        assert!(!settings.editor_hardware_acceleration);
+        settings.editor_hardware_acceleration = true;
+        let saved = serde_json::to_vec(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Settings>(&saved).unwrap(),
+            settings
+        );
     }
 
     #[test]
