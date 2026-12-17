@@ -75,14 +75,29 @@ component Questions inherits VerticalLayout {
     }
     spacing: 0px;
     accessible-role: tab-panel; accessible-label: "Help";
-    HorizontalLayout {
-        padding-left: 20px; padding-right: 20px; padding-top: 16px; padding-bottom: 6px;
-        spacing: 4px; alignment: start; vertical-stretch: 0;
-        accessible-role: tab-list; accessible-label: "Help topics";
-        for topic[index] in HelpTopics.categories: PageTab {
-            text: topic.title; selected: root.category == index;
-            width: max(112px, self.preferred-width + 8px);
-            clicked => { root.category = index; list.content-y = 0px; }
+    Rectangle {
+        private property <bool> stacked: topics.width + support.width + 48px > self.width;
+        height: support.y + support.height + 6px;
+        topics := HorizontalLayout {
+            x: 20px; y: 16px; width: self.preferred-width; height: self.preferred-height;
+            spacing: 4px;
+            accessible-role: tab-list; accessible-label: "Help topics";
+            for topic[index] in HelpTopics.categories: PageTab {
+                text: topic.title; selected: root.category == index;
+                width: max(112px, self.preferred-width + 8px);
+                clicked => { root.category = index; list.content-y = 0px; }
+            }
+        }
+        support := HorizontalLayout {
+            x: parent.width - self.width - 20px;
+            y: parent.stacked ? topics.y + topics.height + 4px : topics.y;
+            width: self.preferred-width; height: self.preferred-height;
+            spacing: 8px;
+            Text { text: "Still need help?"; font-size: 12px * Theme.text-scale; color: Theme.muted; vertical-alignment: center; }
+            ActionButton {
+                text: "Join Discord"; icon: @image-url("../../../../assets/icons/brand-discord.svg"); quiet: true;
+                clicked => { Store.action("discord", ""); }
+            }
         }
     }
     list := ScrollView {
@@ -104,15 +119,6 @@ component Questions inherits VerticalLayout {
                         question: item.title; answer: item.answer; numbered: item.numbered;
                         reveal(y, height) => { root.reveal(y, height); }
                     }
-                }
-            }
-            HorizontalLayout {
-                alignment: start; spacing: 8px; vertical-stretch: 0;
-                Text { text: "Still need help?"; font-size: 12px * Theme.text-scale; color: Theme.muted; vertical-alignment: center; }
-                ActionButton {
-                    text: "Join Discord"; icon: @image-url("../../../../assets/icons/brand-discord.svg"); quiet: true;
-                    changed focus-visible => { if self.focus-visible { root.reveal(self.absolute-position.y, self.height); } }
-                    clicked => { Store.action("discord", ""); }
                 }
             }
         }
