@@ -132,6 +132,19 @@ export component Settings inherits Rectangle {
                         SectionTitle { text: "INTERFACE"; }
                         Group {
                             Setting { label: "Accessibility"; ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Windows text scaling and reduced motion"; quiet: true; clicked => { Store.action("interface-help", ""); } } }
+                            Setting { label: "Hardware acceleration"; last: true;
+                                Switch { checked: Store.hardware-acceleration; label: "Hardware acceleration"; enabled: Store.interactive && Store.connected;
+                                    toggled => { Store.action("hardware-acceleration", Store.hardware-acceleration ? "false" : "true"); }
+                                }
+                            }
+                            Text {
+                                text: Store.software-fallback && Store.hardware-acceleration
+                                    ? "Hardware acceleration unavailable. Using software rendering for this session."
+                                    : "Use the GPU for the editor. Close and reopen the editor to apply changes.";
+                                color: Theme.muted; font-size: 12px * Theme.text-scale;
+                                wrap: word-wrap; height: self.preferred-height + 12px;
+                            }
+                            Divider {}
                             Setting { label: "Editor layout"; last: true; ActionButton { text: "Reset layout"; clicked => { Store.action("reset-layout", ""); } } }
                         }
                         SectionTitle { text: "DISCORD"; }

@@ -42,6 +42,16 @@
                                 "source":  "https://github.com/DoumanAsh/clipboard-win/tree/ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
                                 "reason":  "Published crate omits the upstream repository license files; recovered from its recorded source commit."
                             },
+    "gl_generator@0.14.0": {
+        "files": ["assets/licenses/gl-rs/LICENSE"],
+        "source": "https://github.com/brendanzab/gl-rs/tree/ea503e8d5fb6d73c6030e6191ce738cd3bf3433e",
+        "reason": "Published crate omits the repository license. Recovered from its recorded source commit."
+    },
+    "khronos_api@3.1.0": {
+        "files": ["assets/licenses/gl-rs/LICENSE"],
+        "source": "https://github.com/brendanzab/gl-rs/tree/f150967b1c44ae888e6676f93f639ebc82771bdc",
+        "reason": "Published crate omits the repository license. Recovered from its recorded source commit."
+    },
     "lyon_algorithms@1.0.22":  {
                                    "files":  [
                                                  "assets/licenses/lyon/LICENSE-APACHE",

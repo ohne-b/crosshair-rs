@@ -153,6 +153,8 @@ export global Store {
     in-out property <bool> startup-known: false;
     in-out property <StartupRead> startup-read: StartupRead.unavailable;
     out property <bool> show-startup-switch: root.startup-known && root.startup-read == StartupRead.ready;
+    in-out property <bool> hardware-acceleration;
+    in-out property <bool> software-fallback;
     in-out property <bool> show-on-launch: true;
     in-out property <bool> check-updates: true;
     in-out property <bool> allow-prereleases: false;

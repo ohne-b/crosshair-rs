@@ -25,6 +25,7 @@ pub struct Options {
     pub scope: String,
     pub test_data: Option<PathBuf>,
     pub no_input: bool,
+    pub software_rendering: bool,
 }
 
 impl Options {
@@ -51,6 +52,7 @@ impl Options {
                             .into(),
                     )
                 }
+                Some("--software-rendering") => options.software_rendering = true,
                 Some("--no-input") => options.no_input = true,
                 _ => bail!("Unknown editor argument"),
             }
@@ -776,7 +778,18 @@ fn connect(
         if let Ok(mut pipe) = client.pipe.lock() {
             *pipe = Some(connection.pipe.clone());
         }
-        let response = connection.request(Command::Subscribe)?;
+        let mut response = connection.request(Command::Subscribe)?;
+        // A software retry can race the engine processing the failed editor's disconnect.
+        if options.software_rendering {
+            for delay in [50, 100, 200, 400] {
+                if !matches!(&response.result, Err(error) if matches!(error.code, ErrorCode::Busy))
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(delay));
+                response = connection.request(Command::Subscribe)?;
+            }
+        }
         let reply = match response.result {
             Ok(reply) => reply,
             Err(error) if matches!(error.code, ErrorCode::Busy) => {
