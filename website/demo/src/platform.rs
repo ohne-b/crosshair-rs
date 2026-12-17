@@ -89,7 +89,11 @@ pub mod frame {
         }
     }
     pub fn focus(_: Handle) {}
-    pub fn apply_colors(_: Handle, _: Option<[u32; 4]>) {}
+    pub fn set_theme(ui: &crate::AppWindow, choice: crosshair_core::AppTheme) {
+        use slint::ComponentHandle;
+        ui.global::<crate::Theme>().set_selected(choice as i32);
+    }
+    pub fn apply_colors(_: &crate::AppWindow) {}
 }
 
 pub mod dialogs {
