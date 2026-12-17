@@ -12,7 +12,7 @@ its interactions are illustrative, not an implementation of the application.
 | Area | Decision |
 | --- | --- |
 | Platform | Windows 11, x64. |
-| Editor | Rust + compiled Slint, Winit backend, software renderer initially. No browser runtime. |
+| Editor | Rust + compiled Slint, Winit backend, software by default with optional FemtoVG (OpenGL). No browser runtime. |
 | Engine | Independent Rust process: state, input, tray, persistence, rendering, presentation and updates. |
 | Desktop overlay | Compact, nonactivating, click-through Win32 layered window. |
 | Fullscreen overlay | Pinned Xbox Game Bar widget, where Game Bar supports widget presentation. |
@@ -40,10 +40,13 @@ entries or a future-feature backlog.
 
 ### Changes from the original baseline
 
-Slint replaces Tauri/React. Software rendering is the starting choice for this
-mostly static interface, not a claim that it always outperforms GPU rendering.
-Measure large-canvas interaction before fixing the release renderer. Enable only
-the selected backend/renderer; do not ship multiple rendering stacks by default.
+The editor selects one Slint renderer per process. Settings > General can opt
+into FemtoVG on the next editor launch. The editor waits up to two seconds for
+the initial engine snapshot before selecting software if settings are unavailable.
+If accelerated startup returns an error before the native window is ready,
+the editor retries once with `--software-rendering`, leaving the preference intact.
+This switch affects only editor presentation. Crosshair rasterization, desktop
+overlay and Game Bar output are unchanged.
 [Slint documents the available Winit renderers][slint-renderers].
 
 A topmost window cannot promise fullscreen coverage. Game Bar adds a presentation

@@ -9,6 +9,7 @@ mod keybinds;
 #[cfg(test)]
 mod library_tests;
 mod prompts;
+mod renderer;
 mod view;
 
 use crate::{
@@ -259,7 +260,7 @@ pub(crate) struct App {
 pub fn run() -> Result<()> {
     let options = Options::parse()?;
     let scope = crosshair_platform::identity::instance_scope(&options.scope)?;
-    let Some(_instance) =
+    let Some(instance) =
         frame::Instance::acquire(&scope).context("Could not initialize the editor instance")?
     else {
         return Ok(());
@@ -278,9 +279,39 @@ pub fn run() -> Result<()> {
         }
     }
     let _com = Com;
+    let (client, startup) = renderer::connect(options);
+    let renderer = startup.renderer;
+    let ready = Rc::new(std::cell::Cell::new(false));
+    let result = renderer.run(&ready, || {
+        run_window(scope, client.clone(), startup, ready.clone())
+    });
+    client.stop();
+    if let Err(error) = &result
+        && renderer.should_retry(ready.get())
+    {
+        // Slint installs its backend once per process. Retry once with a fresh event loop.
+        drop(instance);
+        std::process::Command::new(std::env::current_exe()?)
+            .args(std::env::args_os().skip(1))
+            .arg("--software-rendering")
+            .spawn()
+            .with_context(|| {
+                format!("Could not restart with software rendering after {error:#}")
+            })?;
+        return Ok(());
+    }
+    result
+}
+
+fn run_window(
+    scope: String,
+    client: Client,
+    startup: renderer::Startup,
+    ready: Rc<std::cell::Cell<bool>>,
+) -> Result<()> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
-        .renderer_name("software".into())
+        .renderer_name(startup.renderer.name().into())
         .with_winit_window_attributes_hook(|attributes| {
             use slint::winit_030::winit::{
                 platform::windows::{IconExtWindows, WindowAttributesExtWindows},
@@ -291,12 +322,11 @@ pub fn run() -> Result<()> {
                 .with_taskbar_icon(Icon::from_resource(1, None).ok())
         })
         .select()
-        .context("Could not initialize the software window backend")?;
+        .context("Could not initialize the editor renderer")?;
     let ui = AppWindow::new().context("Could not create the editor interface")?;
-    let client = Client::start(
-        options,
-        Arc::new(|epoch, event| post(Event::Engine(epoch, event))),
-    );
+    ui.global::<Store>()
+        .set_software_fallback(startup.renderer == renderer::Renderer::SoftwareFallback);
+    startup.forward();
     let preview = preview::Preview::start(
         client.clone(),
         Arc::new(|event| post(Event::Preview(event))),
@@ -481,7 +511,7 @@ pub fn run() -> Result<()> {
             .unwrap_or([-1.0, -1.0]);
         (x / window.scale_factor(), y / window.scale_factor())
     });
-    let mut frame_ready = false;
+
     // A zero-delay timer may run before Winit has created its native window.
     ui.window().on_winit_window_event(move |window, event| {
         if matches!(
@@ -513,8 +543,8 @@ pub fn run() -> Result<()> {
                 _ => {}
             }
         }
-        if !frame_ready && window.has_winit_window() {
-            frame_ready = true;
+        if !ready.get() && window.has_winit_window() {
+            ready.set(true);
             if let Err(error) = frame::install(window, &scope) {
                 dispatch(|app| {
                     app.error(format!("Could not initialize the window frame: {error}"));
@@ -527,9 +557,9 @@ pub fn run() -> Result<()> {
         EventResult::Propagate
     });
     ui.show().context("Could not show the editor window")?;
-    slint::run_event_loop()?;
+    let result = slint::run_event_loop();
     app.borrow().preview.stop();
-    app.borrow().client.stop();
+    result?;
     ui.hide()?;
     Ok(())
 }
