@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.8.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.8.0-rc.1) 2026-12-17
+
+- feat: Choose the **OhneB** or **OLED** theme in Settings. ([#92](https://github.com/ohne-b/crosshair-rs/pull/92))
+- feat: Find answers offline in the new **Help Center**. The Discord link stays visible as you scroll. ([#93](https://github.com/ohne-b/crosshair-rs/pull/93), [#94](https://github.com/ohne-b/crosshair-rs/pull/94))
+- feat: Open **Help Center → Diagnostics** to review your Windows, hardware, display and overlay details before sharing them. The app doesn’t save or upload the report. ([#88](https://github.com/ohne-b/crosshair-rs/pull/88), [#93](https://github.com/ohne-b/crosshair-rs/pull/93))
+
 ## [v0.7.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.7.1) 2026-12-12
 
 - fix: Install and open crosshair-rs with UAC disabled or when using **Run as administrator**. ([#82](https://github.com/ohne-b/crosshair-rs/pull/82))
