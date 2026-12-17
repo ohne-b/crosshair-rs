@@ -59,8 +59,10 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
         });
         store.set_diagnostic_feedback(
             if result.is_ok() {
+                store.set_diagnostic_copies(store.get_diagnostic_copies().wrapping_add(1));
                 "Copied"
             } else {
+                store.set_diagnostic_copies(0);
                 "Copy incomplete. Check your clipboard."
             }
             .into(),

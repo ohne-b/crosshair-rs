@@ -481,6 +481,11 @@ impl App {
                     }
                     Ok(())
                 })?;
+                if action == "duplicate-layers" && !selected.is_empty() {
+                    let ui = self.window()?;
+                    let store = ui.global::<Store>();
+                    store.set_layer_duplicates(store.get_layer_duplicates().wrapping_add(1));
+                }
                 self.document.selected = selected;
                 self.refresh_document();
             }

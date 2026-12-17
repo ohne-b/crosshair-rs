@@ -14,7 +14,10 @@ mod view;
 
 use crate::{
     AppWindow, StartupRead, Store,
-    features::designer::{Document, Field},
+    features::{
+        copy_tick,
+        designer::{Document, Field},
+    },
     platform::{
         client::{self, Client, Options},
         dialogs, frame, preview,
@@ -418,6 +421,7 @@ fn run_window(
         .on_commit_focused_input(slint::platform::update_timers_and_animations);
     ui.global::<Store>()
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
+    ui.global::<Store>().on_copy_frame(copy_tick::frame);
     ui.global::<Store>().on_app_picker_options(|icon_size| {
         let mut apps = Vec::new();
         dispatch(|app| {

@@ -2239,6 +2239,96 @@ fn help_center_questions_and_categories() -> Result<()> {
 }
 
 #[test]
+fn help_diagnostics_copy_tick_replays_and_respects_reduced_motion() -> Result<()> {
+    let clock = Rc::new(Cell::default());
+    let (ui, window) = timed_test_window(clock.clone())?;
+    let store = ui.global::<Store>();
+    store.on_copy_frame(copy_tick::frame);
+    let theme = ui.global::<crate::Theme>();
+    theme.set_animations(true);
+    store.set_page(4);
+    store.set_diagnostics_tab(true);
+    store.set_diagnostics_open(true);
+    store.set_diagnostic_text("Local report".into());
+    ui.show()?;
+    let icon = |ms| -> Result<_> {
+        clock.set(Duration::from_millis(ms));
+        slint::platform::update_timers_and_animations();
+        let image = ui.window().take_snapshot()?;
+        Ok(image
+            .as_slice()
+            .chunks_exact(1280)
+            .skip(148)
+            .take(32)
+            .flat_map(|row| row[84..108].iter().copied())
+            .collect::<Vec<_>>())
+    };
+    let idle = icon(0)?;
+    store.set_diagnostic_copies(1);
+    icon(1)?;
+    let turning = icon(121)?;
+    let tick = icon(401)?;
+    snapshot(&window, "help-copied.png")?;
+    assert!(idle != turning && turning != tick && idle != tick);
+    assert!(tick == icon(1001)?);
+    store.set_diagnostic_copies(2);
+    icon(1002)?;
+    assert!(turning == icon(1122)?);
+    assert!(idle == icon(3000)?);
+    theme.set_animations(false);
+    store.set_diagnostic_copies(3);
+    icon(3001)?;
+    assert!(tick == icon(3010)?);
+    assert!(idle == icon(4900)?);
+    store.set_diagnostic_copies(4);
+    assert!(tick == icon(5000)?);
+    // A failed retry must clear the previous success immediately.
+    store.set_diagnostic_copies(0);
+    assert!(idle == icon(5010)?);
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
+fn help_diagnostics_fill_the_panel_and_scroll_to_the_end() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    store.set_page(4);
+    store.set_diagnostics_tab(true);
+    store.set_diagnostics_open(true);
+    ui.show()?;
+    let pixels = || -> Result<_> {
+        slint::platform::update_timers_and_animations();
+        let image = ui.window().take_snapshot()?;
+        Ok(image
+            .as_slice()
+            .chunks_exact(1280)
+            .skip(610)
+            .take(160)
+            .flat_map(|row| row[100..280].iter().copied())
+            .collect::<Vec<_>>())
+    };
+    let empty = pixels()?;
+    store.set_diagnostic_text(format!("{}First ending", "Display information\n".repeat(80)).into());
+    let filled = pixels()?;
+    assert!(
+        filled != empty,
+        "report clipped above the bottom of the panel"
+    );
+    snapshot(&window, "help-long-report.png")?;
+    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(200., 400.),
+        delta_x: 0.,
+        delta_y: -5000.,
+    });
+    let end = pixels()?;
+    store.set_diagnostic_text(format!("{}Last line", "Display information\n".repeat(80)).into());
+    assert!(pixels()? != end, "last line unreachable");
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn help_diagnostics_are_closed_by_default_and_cleared_on_navigation() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
