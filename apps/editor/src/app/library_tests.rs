@@ -2122,22 +2122,60 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
 }
 
 #[test]
-fn diagnostics_are_closed_by_default_and_cleared_on_navigation() -> anyhow::Result<()> {
-    let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
+fn help_diagnostics_are_closed_by_default_and_cleared_on_navigation() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
-    store.set_page(3);
-    store.set_settings_category(4);
+    let weak = ui.as_weak();
+    store.on_view_diagnostics(move || {
+        let ui = weak.upgrade().unwrap();
+        ui.global::<Store>().set_diagnostics_open(true);
+    });
+    let weak = ui.as_weak();
+    store.on_copy_diagnostics(move || {
+        let ui = weak.upgrade().unwrap();
+        ui.global::<Store>()
+            .set_diagnostic_feedback("Copied".into());
+    });
+    let assert_clear = || {
+        slint::platform::update_timers_and_animations();
+        assert!(!store.get_diagnostics_open());
+        assert!(store.get_diagnostic_text().is_empty());
+        assert!(store.get_diagnostic_feedback().is_empty());
+    };
+    store.set_page(4);
     ui.show()?;
-    slint::platform::update_timers_and_animations();
-    assert!(!store.get_diagnostics_open());
-    assert!(store.get_diagnostic_text().is_empty());
-    store.set_diagnostics_open(true);
-    store.set_diagnostic_text("Local snapshot".into());
-    store.set_diagnostic_feedback("Copied".into());
-    store.set_page(0);
-    slint::platform::update_timers_and_animations();
-    assert!(!store.get_diagnostics_open());
-    assert!(store.get_diagnostic_text().is_empty());
-    assert!(store.get_diagnostic_feedback().is_empty());
+    for exit in ["close", "help", "navigate"] {
+        click(&ui, 245.0, 72.0);
+        assert_clear();
+        assert!(store.get_diagnostics_tab());
+        snapshot(&window, "help-diagnostics.png")?;
+        click(&ui, 145.0, 164.0);
+        assert!(store.get_diagnostics_open());
+        click(&ui, 145.0, 164.0);
+        assert!(
+            store.get_diagnostic_feedback().is_empty(),
+            "copy enabled before report arrived"
+        );
+        store.set_diagnostic_text(
+            "Local snapshot\nOverlay: Desktop, visible\nTarget display: 1920x1080".into(),
+        );
+        click(&ui, 145.0, 164.0);
+        assert_eq!(store.get_diagnostic_feedback(), "Copied");
+        snapshot(&window, "help-report.png")?;
+        match exit {
+            "close" => click(&ui, 1235.0, 164.0),
+            "help" => click(&ui, 125.0, 72.0),
+            _ => store.set_page(3),
+        }
+        assert_clear();
+        assert_eq!(store.get_diagnostics_tab(), exit == "close");
+    }
+    store.set_page(4);
+    store.set_diagnostics_available(false);
+    click(&ui, 245.0, 72.0);
+    click(&ui, 145.0, 164.0);
+    assert_clear();
+    snapshot(&window, "help-web.png")?;
+    ui.hide()?;
     Ok(())
 }

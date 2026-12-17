@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Store } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
-import { ActionButton, PageTab, SectionTitle } from "../shared/controls.slint";
+import { ActionButton, Divider, PageTab, SectionTitle } from "../shared/controls.slint";
 import { HelpTopics } from "help-topics.slint";
 
 component AnswerText inherits Text {
@@ -119,7 +119,69 @@ component Questions inherits VerticalLayout {
     }
 }
 
+component Diagnostics inherits VerticalLayout {
+    accessible-role: tab-panel; accessible-label: "Diagnostics";
+    padding: 20px; spacing: 12px; alignment: start;
+    Text {
+        text: Store.diagnostics-available
+            ? "Check your Windows version, hardware, displays and overlay status. The app doesn’t save or upload the report. Review it before sharing."
+            : "Open Help center → Diagnostics in the Windows app to view a report for your PC.";
+        color: Theme.muted; font-size: 13px * Theme.text-scale; wrap: word-wrap; vertical-stretch: 0;
+    }
+    if Store.diagnostics-available && !Store.diagnostics-open: HorizontalLayout {
+        alignment: start;
+        ActionButton {
+            text: Store.diagnostics-busy ? "Reading diagnostics…" : "View diagnostic information";
+            icon: @image-url("../../../../assets/icons/activity.svg");
+            enabled: Store.interactive && !Store.diagnostics-busy;
+            clicked => { Store.view-diagnostics(); }
+        }
+    }
+    if Store.diagnostics-open: VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px; vertical-stretch: 0;
+            ActionButton {
+                text: "Copy to clipboard"; icon: @image-url("../../../../assets/icons/copy.svg");
+                enabled: Store.interactive && Store.diagnostic-text != "";
+                clicked => { Store.copy-diagnostics(); }
+            }
+            Text {
+                text: Store.diagnostic-feedback; color: Theme.muted; font-size: 13px * Theme.text-scale;
+                horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap;
+            }
+            ActionButton { text: "Close"; quiet: true; clicked => { Store.close-diagnostics(); } }
+        }
+        report := ScrollView {
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
+            Text {
+                width: report.visible-width - 8px;
+                text: Store.diagnostics-busy ? "Reading diagnostics…" : Store.diagnostic-text;
+                color: Theme.text; font-size: 13px * Theme.text-scale; wrap: word-wrap;
+            }
+        }
+    }
+}
+
 export component HelpCenter inherits Rectangle {
     background: Theme.canvas; border-top-left-radius: 12px;
-    Questions {}
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: max(48px, 12px * Theme.text-scale + 28px);
+            background: Theme.surface; border-top-left-radius: 12px;
+            Divider { y: parent.height - 1px; }
+            HorizontalLayout {
+                alignment: start; padding-left: 20px; spacing: 4px;
+                accessible-role: tab-list; accessible-label: "Help center";
+                for title[index] in ["Help", "Diagnostics"]: PageTab {
+                    text: title; selected: Store.diagnostics-tab == (index == 1);
+                    icon: index == 0 ? @image-url("../../../../assets/icons/help-circle.svg") : @image-url("../../../../assets/icons/activity.svg");
+                    clicked => { Store.diagnostics-tab = index == 1; }
+                }
+            }
+        }
+        if !Store.diagnostics-tab: Questions {}
+        if Store.diagnostics-tab: Diagnostics {}
+    }
 }
