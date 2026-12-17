@@ -11,6 +11,7 @@ import { Library } from "features/library.slint";
 import { Designer } from "features/designer.slint";
 import { Keybinds } from "features/keybinds.slint";
 import { Settings } from "features/settings.slint";
+import { HelpCenter } from "features/help.slint";
 import { AppFilterDialog } from "features/app-filter.slint";
 export { Store, StartupRead, PresetRow, PresetGroup, LayerRow, FieldRow, FieldGroup, BindingRow, SelectionBounds, CanvasTile, AppPickerRow } from "shared/models.slint";
 export { Theme } from "shared/tokens.slint";
@@ -158,6 +159,7 @@ export component AppWindow inherits Window {
                 if Store.page == 1: Designer { import-requested(image-layer) => { root.show-import(image-layer); } }
                 if Store.page == 2: Keybinds {}
                 if Store.page == 3: Settings {}
+                if Store.page == 4: HelpCenter {}
                 }
             }
             }

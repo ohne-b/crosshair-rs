@@ -402,7 +402,7 @@ fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     ui.global::<Store>().set_connected(true);
     ui.show()?;
     ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(28.0, 681.0),
+        position: slint::LogicalPosition::new(28.0, 637.0),
     });
     let before = ui.window().take_snapshot()?;
     clock.set(Duration::from_secs(1));
@@ -413,10 +413,10 @@ fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     let stride = after.width() as usize;
     let changed =
         |x: usize, y: usize| before.as_slice()[y * stride + x] != after.as_slice()[y * stride + x];
-    let top = (681..750)
+    let top = (637..706)
         .find(|&y| changed(45, y))
         .context("Settings tooltip did not appear")?;
-    let bottom = (top..750).rfind(|&y| changed(45, y)).unwrap();
+    let bottom = (top..706).rfind(|&y| changed(45, y)).unwrap();
     let left = (0..45).find(|&x| changed(x, top + 10)).unwrap();
     let right = (45..180).rfind(|&x| changed(x, top + 10)).unwrap();
     for y in [top + 2, bottom - 2] {
@@ -466,7 +466,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         store.set_connected(connected);
         store.set_update_phase(phase);
         store.set_update_version(version.into());
-        click(&ui, 28.0, 637.0); // The footer row immediately above Settings.
+        click(&ui, 28.0, 593.0); // The footer row immediately above Settings.
         assert_eq!(
             (store.get_page(), store.get_settings_category()),
             if visible { (3, 3) } else { (0, 1) }
@@ -482,7 +482,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         };
         hover(400.0, 600.0);
         store.set_update_version(version.into());
-        hover(28.0, 637.0);
+        hover(28.0, 593.0);
         let before = ui.window().take_snapshot()?;
         clock.set(clock.get() + Duration::from_secs(1));
         slint::platform::update_timers_and_animations();
@@ -490,7 +490,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         let stride = after.width() as usize;
         (50..350)
             .rfind(|&x| {
-                (638..705).any(|y| {
+                (594..661).any(|y| {
                     let at = y * stride + x;
                     before.as_slice()[at] != after.as_slice()[at]
                 })
@@ -1488,12 +1488,14 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         }
     });
     ui.show()?;
+    click(&ui, 28.0, 637.0);
     click(&ui, 28.0, 681.0);
     click(&ui, 28.0, 725.0);
     key(&ui, Key::Return);
     click(&ui, 28.0, 769.0);
     assert!(events.borrow().ends_with(&[
         ("navigate".into(), "3".into()),
+        ("navigate".into(), "4".into()),
         ("discord".into(), "".into()),
         ("discord".into(), "".into()),
         ("github".into(), "".into()),
