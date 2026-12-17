@@ -13,6 +13,9 @@ export struct CanvasHandle { sx: float, sy: float, rotate: bool, cursor: MouseCu
 export enum StartupRead { unavailable, checking, ready }
 
 export global Store {
+    pure callback copy-frame(int) -> image;
+    in property <int> diagnostic-copies;
+    in property <int> layer-duplicates;
     callback view-diagnostics();
     callback copy-diagnostics();
     in property <bool> diagnostics-available: true;

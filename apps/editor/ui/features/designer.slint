@@ -5,7 +5,7 @@ import { NumericField } from "../shared/numeric-field.slint";
 import { ColorField } from "../shared/color-field.slint";
 import { PresetPicker } from "../shared/preset-picker.slint";
 import { Theme } from "../shared/tokens.slint";
-import { ActionButton, EditField, RenameField, Switch, Divider } from "../shared/controls.slint";
+import { ActionButton, CopyButton, EditField, RenameField, Switch, Divider } from "../shared/controls.slint";
 
 component PreviewTrigger inherits ActionButton {
     in property <string> trigger;
@@ -188,7 +188,7 @@ export component Designer inherits Rectangle {
                                     { title: "New", icon: @image-url("../../../../assets/icons/plus.svg"), action: "new-preset", argument: "" },
                                     { title: "Open", icon: @image-url("../../../../assets/icons/bookmark.svg"), action: "open", argument: "" },
                                     { title: "Import", icon: @image-url("../../../../assets/icons/download.svg"), action: "import", argument: "" },
-                                    { title: "Duplicate", icon: @image-url("../../../../assets/icons/copy.svg"), action: "duplicate-preset", argument: Store.document-id },
+                                    { title: "Duplicate", icon: @image-url("../../../../assets/icons/copy-tick.svg"), action: "duplicate-preset", argument: Store.document-id },
                                     { title: "Export crosshair", icon: @image-url("../../../../assets/icons/file-export.svg"), action: "export-draft", argument: Store.document-id },
                                 ]: ActionButton {
                                     text: item.title; icon: item.icon; align-left: true; quiet: true;
@@ -220,7 +220,7 @@ export component Designer inherits Rectangle {
                 }
                 ActionButton { enabled: Store.interactive && (Store.can-undo || Store.dirty); icon: @image-url("../../../../assets/icons/arrow-back-up.svg"); label: "Undo (Ctrl+Z)"; quiet: true; clicked => { Store.action("undo", ""); } }
                 ActionButton { enabled: Store.interactive && Store.can-redo; icon: @image-url("../../../../assets/icons/arrow-forward-up.svg"); label: "Redo (Ctrl+Y)"; quiet: true; clicked => { Store.action("redo", ""); } }
-                ActionButton { icon: @image-url("../../../../assets/icons/copy.svg"); label: "Duplicate selection (Ctrl+D)"; quiet: true; clicked => { Store.action("duplicate-layers", ""); } }
+                CopyButton { sequence: Store.layer-duplicates; label: "Duplicate selection (Ctrl+D)"; quiet: true; clicked => { Store.action("duplicate-layers", ""); } }
                 ActionButton { icon: @image-url("../../../../assets/icons/trash.svg"); label: "Delete selection"; quiet: true; clicked => { Store.action("delete-layers", ""); } }
             }
         }

@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Store } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
-import { ActionButton, Divider, PageTab, SectionTitle } from "../shared/controls.slint";
+import { ActionButton, CopyButton, Divider, PageTab, SectionTitle } from "../shared/controls.slint";
 import { HelpTopics } from "help-topics.slint";
 
 component AnswerText inherits Text {
@@ -127,7 +127,7 @@ component Questions inherits VerticalLayout {
 
 component Diagnostics inherits VerticalLayout {
     accessible-role: tab-panel; accessible-label: "Diagnostics";
-    padding: 20px; spacing: 12px; alignment: start;
+    padding: 20px; spacing: 12px;
     Text {
         text: Store.diagnostics-available
             ? "Check your Windows version, hardware, displays and overlay status. The app doesn’t save or upload the report. Review it before sharing."
@@ -135,7 +135,7 @@ component Diagnostics inherits VerticalLayout {
         color: Theme.muted; font-size: 13px * Theme.text-scale; wrap: word-wrap; vertical-stretch: 0;
     }
     if Store.diagnostics-available && !Store.diagnostics-open: HorizontalLayout {
-        alignment: start;
+        alignment: start; vertical-stretch: 0;
         ActionButton {
             text: Store.diagnostics-busy ? "Reading diagnostics…" : "View diagnostic information";
             icon: @image-url("../../../../assets/icons/activity.svg");
@@ -147,8 +147,8 @@ component Diagnostics inherits VerticalLayout {
         spacing: 12px;
         HorizontalLayout {
             spacing: 8px; vertical-stretch: 0;
-            ActionButton {
-                text: "Copy to clipboard"; icon: @image-url("../../../../assets/icons/copy.svg");
+            CopyButton {
+                text: "Copy to clipboard"; sequence: Store.diagnostic-copies;
                 enabled: Store.interactive && Store.diagnostic-text != "";
                 clicked => { Store.copy-diagnostics(); }
             }
@@ -160,13 +160,15 @@ component Diagnostics inherits VerticalLayout {
         }
         report := ScrollView {
             horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
-            Text {
-                width: report.visible-width - 8px;
+            content-height: body.preferred-height;
+            body := Text {
+                width: report.visible-width - 8px; height: self.preferred-height;
                 text: Store.diagnostics-busy ? "Reading diagnostics…" : Store.diagnostic-text;
                 color: Theme.text; font-size: 13px * Theme.text-scale; wrap: word-wrap;
             }
         }
     }
+    if !Store.diagnostics-open: Rectangle { vertical-stretch: 1; }
 }
 
 export component HelpCenter inherits Rectangle {

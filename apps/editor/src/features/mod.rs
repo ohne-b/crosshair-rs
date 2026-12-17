@@ -1,4 +1,5 @@
 pub mod browse;
+pub mod copy_tick;
 pub mod designer;
 pub mod game_codes;
 pub mod keybinds;
