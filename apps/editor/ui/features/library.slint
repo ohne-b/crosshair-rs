@@ -2,7 +2,7 @@ import { DropDown } from "../shared/dropdown.slint";
 import { ListView } from "std-widgets.slint";
 import { Store } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
-import { ActionButton, EditField, RenameField, Divider } from "../shared/controls.slint";
+import { ActionButton, EditField, RenameField, Divider, PageTab } from "../shared/controls.slint";
 
 export component Library inherits Rectangle {
     callback import-requested;
@@ -15,13 +15,12 @@ export component Library inherits Rectangle {
             HorizontalLayout { padding-left: 20px; padding-right: 20px; spacing: 16px;
                 Text { text: "Crosshairs"; horizontal-stretch: 0; font-size: 14px * Theme.text-scale; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                 HorizontalLayout { spacing: 4px; horizontal-stretch: 0;
-                    for title[index] in ["Saved", "Browse"]: Rectangle { width: max(112px, 88px * Theme.text-scale);
-                        ActionButton {
-                            y: (parent.height - self.height) / 2; width: parent.width; text: title; quiet: true;
-                            icon: index == 0 ? @image-url("../../../../assets/icons/bookmark.svg") : @image-url("../../../../assets/icons/search.svg");
-                            selected: Store.browsing == (index == 1);
-                            clicked => { Store.action("library-tab", index == 1 ? "browse" : "saved"); }
-                        }
+                    accessible-role: tab-list; accessible-label: "Crosshairs";
+                    for title[index] in ["Saved", "Browse"]: PageTab {
+                        text: title;
+                        icon: index == 0 ? @image-url("../../../../assets/icons/bookmark.svg") : @image-url("../../../../assets/icons/search.svg");
+                        selected: Store.browsing == (index == 1);
+                        clicked => { Store.action("library-tab", index == 1 ? "browse" : "saved"); }
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
