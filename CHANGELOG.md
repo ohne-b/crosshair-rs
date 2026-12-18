@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.0-rc.2](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.8.0-rc.2) 2026-12-18
+
+- feat: Turn on **Hardware acceleration** in Settings and reopen the editor to use the GPU. The editor falls back to software rendering if acceleration is unavailable. ([#96](https://github.com/ohne-b/crosshair-rs/pull/96))
+- fix: Read the full report in **Help Center → Diagnostics** without text getting cut off. ([#97](https://github.com/ohne-b/crosshair-rs/pull/97))
+- feat: See a check mark after copying diagnostics or duplicating selected layers. ([#97](https://github.com/ohne-b/crosshair-rs/pull/97))
+- feat: The Discord bot can now post Clipp-RS and Crosshair-RS installers in the same downloads channel. ([#98](https://github.com/ohne-b/crosshair-rs/pull/98))
+- fix: Keep animation previews closer to their intended speed by accounting for frame rendering time. ([#100](https://github.com/ohne-b/crosshair-rs/pull/100))
+
 ## [v0.8.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.8.0-rc.1) 2026-12-17
 
 - feat: Choose the **OhneB** or **OLED** theme in Settings. ([#92](https://github.com/ohne-b/crosshair-rs/pull/92))
