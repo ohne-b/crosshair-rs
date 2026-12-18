@@ -1,4 +1,8 @@
 #[cfg(any(unix, test))]
+#[path = "../../../apps/editor/src/features/game_codes/mod.rs"]
+mod game_codes;
+
+#[cfg(any(unix, test))]
 mod job {
     use std::io::{self, Read, Write};
 
@@ -38,25 +42,99 @@ mod job {
         }
     }
 
+    struct Preview {
+        filename: String,
+        png: Vec<u8>,
+        generated: Option<Vec<u8>>,
+        codes: [Option<String>; 2],
+    }
+
+    fn from_code(code: &str) -> Result<Vec<u8>, &'static str> {
+        use crosshair_core::{AppState, Profile};
+        let preset = super::game_codes::preset(code)
+            .map_err(|_| "Enter a valid CS2 or VALORANT code with a visible crosshair.")?;
+        let profile = Profile::new("Default", preset.id);
+        let state = AppState {
+            presets: vec![preset],
+            active_profile: profile.id,
+            profiles: vec![profile],
+            ..Default::default()
+        };
+        serde_json::to_vec(&serde_json::json!({
+            "format": "crosshair-rs", "kind": "preset", "version": state.schema_version,
+            "state": state, "assets": []
+        }))
+        .map_err(|_| "Could not create the preset.")
+    }
+
+    fn exports(design: &crosshair_core::Preset, source: Option<&str>) -> [Option<String>; 2] {
+        use super::game_codes::{cs2_code, valorant_code, verify_export};
+        let mut codes = [None, None];
+        if let Some(code) = source {
+            codes[usize::from(!code.starts_with("CS"))] = Some(code.to_owned());
+        }
+        let Ok(mut renderer) = crosshair_renderer::Renderer::new() else {
+            return codes;
+        };
+        // Discord has no monitor height. Only offer exports that round-trip pixel for pixel.
+        for (slot, result) in codes
+            .iter_mut()
+            .zip([cs2_code(design, 1080), valorant_code(design)])
+        {
+            if slot.is_none() {
+                *slot = result
+                    .ok()
+                    .filter(|code| verify_export(&mut renderer, design, code).is_ok());
+            }
+        }
+        codes
+    }
+
     fn render(
         input: &mut impl Read,
         renderer: &ShowcaseRenderer<'_>,
-    ) -> Result<(String, Vec<u8>), &'static str> {
+    ) -> Result<Preview, &'static str> {
         let author = read_field(input, 1024).map_err(|_| "Invalid submitter name.")?;
         let author = std::str::from_utf8(&author).map_err(|_| "Invalid submitter name.")?;
         let username = read_field(input, 128).map_err(|_| "Invalid username.")?;
         let username = std::str::from_utf8(&username).map_err(|_| "Invalid username.")?;
         let validator = PresetValidator::default();
-        let json = read_field(input, validator.limits().max_json_bytes)
-            .map_err(|_| "The preset upload is incomplete or too large.")?;
-        let preset = validator.validate(&json).map_err(rejection)?;
+        let mut kind = [0];
+        input
+            .read_exact(&mut kind)
+            .map_err(|_| "Missing showcase input.")?;
+        let limit = match kind[0] {
+            0 => validator.limits().max_json_bytes,
+            1 => 3500,
+            _ => return Err("Invalid showcase input."),
+        };
+        let data = read_field(input, limit)
+            .map_err(|_| "The showcase input is incomplete or too large.")?;
+        let source = if kind[0] == 1 {
+            Some(
+                std::str::from_utf8(&data)
+                    .map_err(|_| "Invalid game code.")?
+                    .trim(),
+            )
+        } else {
+            None
+        };
+        let generated = source.map(from_code).transpose()?;
+        let preset = validator
+            .validate(generated.as_deref().unwrap_or(&data))
+            .map_err(rejection)?;
         let png = renderer
             .render_png(ShowcaseCard {
                 preset: &preset,
                 author: Some(author),
             })
             .map_err(rejection)?;
-        Ok((preset.download_filename(username), png))
+        Ok(Preview {
+            filename: preset.download_filename(username),
+            png,
+            generated,
+            codes: exports(preset.design(), source),
+        })
     }
 
     pub(super) fn handle(
@@ -65,10 +143,15 @@ mod job {
         renderer: &ShowcaseRenderer<'_>,
     ) -> io::Result<()> {
         match render(&mut input, renderer) {
-            Ok((filename, png)) => {
+            Ok(preview) => {
                 output.write_all(&[0])?;
-                write_field(&mut output, filename.as_bytes())?;
-                write_field(&mut output, &png)
+                write_field(&mut output, preview.filename.as_bytes())?;
+                write_field(&mut output, &preview.png)?;
+                write_field(&mut output, &serde_json::to_vec(&preview.codes)?)?;
+                if let Some(json) = preview.generated {
+                    write_field(&mut output, &json)?;
+                }
+                Ok(())
             }
             Err(reason) => {
                 output.write_all(&[1])?;
@@ -79,11 +162,32 @@ mod job {
 
     #[cfg(test)]
     #[test]
+    fn game_codes_produce_downloadable_presets() {
+        for (index, code) in [
+            "CSGO-Cn37R-YE7vo-pLCAL-aURmZ-z6zkG",
+            "0;P;c;5;h;0;0l;4;0o;2;0a;1;1b;0",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let json = from_code(code).unwrap();
+            let preset = PresetValidator::default().validate(&json).unwrap();
+            assert_eq!(
+                exports(preset.design(), Some(code))[index].as_deref(),
+                Some(code)
+            );
+        }
+        assert!(from_code("invalid").is_err());
+    }
+
+    #[cfg(test)]
+    #[test]
     fn returns_only_the_preview_and_safe_filename_for_valid_input() {
         let renderer = ShowcaseRenderer::new(include_bytes!("../../assets/Manrope.ttf")).unwrap();
         let mut request = Vec::new();
         write_field(&mut request, b"Player").unwrap();
         write_field(&mut request, b"Nova").unwrap();
+        request.push(0);
         write_field(
             &mut request,
             include_bytes!("../tests/fixtures/preset-v1.json"),
@@ -100,6 +204,7 @@ mod job {
                 .unwrap()
                 .starts_with(b"\x89PNG\r\n\x1a\n")
         );
+        assert_eq!(read_field(&mut fields, 4096).unwrap(), b"[null,null]");
         assert!(fields.is_empty());
         response.clear();
         handle(&[0xff; 4][..], &mut response, &renderer).unwrap();

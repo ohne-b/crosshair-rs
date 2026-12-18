@@ -16,8 +16,9 @@ path = "src/worker.rs"
 
 [dependencies]
 # The renderer and validator must use the same model revision.
-crosshair-core = { git = "https://github.com/ohne-b/crosshair-rs", rev = "f69d53cac63a920031aa33cc73a1126161b15479" }
-crosshair-renderer = { git = "https://github.com/ohne-b/crosshair-rs", rev = "f69d53cac63a920031aa33cc73a1126161b15479" }
+crosshair-core = { git = "https://github.com/ohne-b/crosshair-rs", rev = "7b7cc95ee73ee08334792cb4a1185ec501dd28b8" }
+crosshair-renderer = { git = "https://github.com/ohne-b/crosshair-rs", rev = "7b7cc95ee73ee08334792cb4a1185ec501dd28b8" }
+crosshair-sharecodes = { git = "https://github.com/ohne-b/crosshair-rs", rev = "7b7cc95ee73ee08334792cb4a1185ec501dd28b8" }
 anyhow = "=1.0.104"
 base64 = "=0.22.1"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }

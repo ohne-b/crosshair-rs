@@ -32,7 +32,10 @@ fn synthetic_export_validates_and_original_bytes_are_not_rewritten() {
     assert_eq!(preset.metadata().assets, 1);
     assert_eq!(preset.metadata().decoded_asset_bytes, 115);
     assert_eq!(preset.metadata().format_version, 1);
-    assert_eq!(preset.metadata().rendered_schema_version, 2);
+    assert_eq!(
+        preset.metadata().rendered_schema_version,
+        crosshair_core::SCHEMA_VERSION
+    );
     assert!(
         preset
             .metadata()

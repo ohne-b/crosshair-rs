@@ -221,19 +221,20 @@ dependencies = [
 
 [[package]]
 name = "crosshair-core"
-version = "0.1.0-alpha.7"
-source = "git+https://github.com/ohne-b/crosshair-rs?rev=f69d53cac63a920031aa33cc73a1126161b15479#f69d53cac63a920031aa33cc73a1126161b15479"
+version = "0.8.0-rc.2"
+source = "git+https://github.com/ohne-b/crosshair-rs?rev=7b7cc95ee73ee08334792cb4a1185ec501dd28b8#7b7cc95ee73ee08334792cb4a1185ec501dd28b8"
 dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+ "windows",
 ]
 
 [[package]]
 name = "crosshair-renderer"
-version = "0.1.0-alpha.7"
-source = "git+https://github.com/ohne-b/crosshair-rs?rev=f69d53cac63a920031aa33cc73a1126161b15479#f69d53cac63a920031aa33cc73a1126161b15479"
+version = "0.8.0-rc.2"
+source = "git+https://github.com/ohne-b/crosshair-rs?rev=7b7cc95ee73ee08334792cb4a1185ec501dd28b8#7b7cc95ee73ee08334792cb4a1185ec501dd28b8"
 dependencies = [
  "anyhow",
  "crosshair-core",
@@ -256,6 +257,7 @@ dependencies = [
  "base64 0.22.1",
  "crosshair-core",
  "crosshair-renderer",
+ "crosshair-sharecodes",
  "image",
  "roxmltree 0.21.1",
  "rustybuzz",
@@ -278,6 +280,11 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "crosshair-sharecodes"
+version = "0.8.0-rc.2"
+source = "git+https://github.com/ohne-b/crosshair-rs?rev=7b7cc95ee73ee08334792cb4a1185ec501dd28b8#7b7cc95ee73ee08334792cb4a1185ec501dd28b8"
 
 [[package]]
 name = "crypto-common"
