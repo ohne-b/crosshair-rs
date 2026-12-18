@@ -10,10 +10,19 @@
     "skia-bindings@0.157.0": {
         "files": [
             "assets/licenses/rust-skia/LICENSE",
-            "assets/licenses/rust-skia/LICENSE.skia"
+            "assets/licenses/rust-skia/LICENSE.d3d12allocator",
+            "assets/licenses/rust-skia/LICENSE.expat",
+            "assets/licenses/rust-skia/LICENSE.ijg",
+            "assets/licenses/rust-skia/LICENSE.libjpeg-turbo",
+            "assets/licenses/rust-skia/LICENSE.libpng",
+            "assets/licenses/rust-skia/LICENSE.skia",
+            "assets/licenses/rust-skia/LICENSE.spirv-cross",
+            "assets/licenses/rust-skia/LICENSE.wuffs",
+            "assets/licenses/rust-skia/LICENSE.zlib",
+            "assets/licenses/rust-skia/NOTICE.d3d12allocator"
         ],
         "source": "https://github.com/rust-skia/rust-skia/tree/30669978c3f39a73e8a7ac74eead8d414eb1891d",
-        "reason": "The crate omits its upstream license. Native Skia license from https://github.com/rust-skia/skia/blob/m157.2/LICENSE."
+        "reason": "The crate omits its upstream license. Native Skia and bundled third-party licenses follow https://github.com/rust-skia/skia/blob/m157.2/DEPS."
     },
     "skia-safe@0.157.0": {
         "files": [
