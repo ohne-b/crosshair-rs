@@ -11,7 +11,7 @@ struct Pending {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Renderer {
     Software,
-    FemtoVG,
+    Skia,
     SoftwareFallback,
 }
 
@@ -19,37 +19,36 @@ impl Renderer {
     fn choose(preference: Option<bool>, force_software: bool) -> Self {
         match (preference, force_software) {
             (Some(false), _) => Self::Software,
-            (Some(true), false) => Self::FemtoVG,
+            (Some(true), false) => Self::Skia,
             _ => Self::SoftwareFallback,
         }
     }
 
     pub(super) fn name(self) -> &'static str {
         match self {
-            Self::FemtoVG => "femtovg",
+            Self::Skia => "skia",
             _ => "software",
         }
     }
 
-    // Slint 1.19 can panic on an empty OpenGL configuration list during Winit resume.
     // Never continue using a partially initialized backend in this process.
     pub(super) fn run(
         self,
         ready: &std::cell::Cell<bool>,
         launch: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        if self != Self::FemtoVG {
+        if self != Self::Skia {
             return launch();
         }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(launch)) {
             Ok(result) => result,
             Err(panic) if ready.get() => std::panic::resume_unwind(panic),
-            Err(_) => anyhow::bail!("OpenGL initialization failed"),
+            Err(_) => anyhow::bail!("Skia Direct3D initialization failed"),
         }
     }
 
     pub(super) fn should_retry(self, window_ready: bool) -> bool {
-        self == Self::FemtoVG && !window_ready
+        self == Self::Skia && !window_ready
     }
 }
 
@@ -138,17 +137,17 @@ pub(super) fn connect(options: Options) -> (Client, Startup) {
 }
 
 #[test]
-fn only_explicit_opt_in_uses_opengl_and_only_startup_errors_retry() {
+fn only_explicit_opt_in_uses_skia_and_only_startup_errors_retry() {
     use Renderer::*;
     assert_eq!(Renderer::choose(None, false), SoftwareFallback);
     assert_eq!(Renderer::choose(Some(false), false), Software);
-    assert_eq!(Renderer::choose(Some(true), false), FemtoVG);
+    assert_eq!(Renderer::choose(Some(true), false), Skia);
     assert_eq!(Renderer::choose(Some(true), true), SoftwareFallback);
     assert_eq!(Software.name(), "software");
     assert_eq!(SoftwareFallback.name(), "software");
-    assert_eq!(FemtoVG.name(), "femtovg");
-    assert!(FemtoVG.should_retry(false));
-    assert!(!FemtoVG.should_retry(true));
+    assert_eq!(Skia.name(), "skia");
+    assert!(Skia.should_retry(false));
+    assert!(!Skia.should_retry(true));
     assert!(!SoftwareFallback.should_retry(false));
     assert!(!Software.should_retry(false));
 }
@@ -157,8 +156,8 @@ fn only_explicit_opt_in_uses_opengl_and_only_startup_errors_retry() {
 fn gpu_startup_panics_return_an_error_for_the_software_retry() {
     let ready = std::cell::Cell::new(false);
     assert!(
-        Renderer::FemtoVG
-            .run(&ready, || panic!("no GL config"))
+        Renderer::Skia
+            .run(&ready, || panic!("no Direct3D adapter"))
             .is_err()
     );
 }
@@ -167,7 +166,7 @@ fn gpu_startup_panics_return_an_error_for_the_software_retry() {
 #[should_panic(expected = "after startup")]
 fn normal_editor_panics_are_never_retried() {
     let ready = std::cell::Cell::new(false);
-    let _ = Renderer::FemtoVG.run(&ready, || {
+    let _ = Renderer::Skia.run(&ready, || {
         ready.set(true);
         panic!("after startup")
     });

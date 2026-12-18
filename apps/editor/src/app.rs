@@ -309,9 +309,15 @@ fn run_window(
     startup: renderer::Startup,
     ready: Rc<std::cell::Cell<bool>>,
 ) -> Result<()> {
-    slint::BackendSelector::new()
+    let selector = slint::BackendSelector::new()
         .backend_name("winit".into())
-        .renderer_name(startup.renderer.name().into())
+        .renderer_name(startup.renderer.name().into());
+    let selector = if startup.renderer == renderer::Renderer::Skia {
+        selector.require_d3d()
+    } else {
+        selector
+    };
+    selector
         .with_winit_window_attributes_hook(|attributes| {
             use slint::winit_030::winit::{
                 platform::windows::{IconExtWindows, WindowAttributesExtWindows},

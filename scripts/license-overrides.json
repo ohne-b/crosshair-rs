@@ -1,4 +1,27 @@
 {
+    "profiling@1.0.18": {
+        "files": [
+            "assets/licenses/profiling/LICENSE-MIT",
+            "assets/licenses/profiling/LICENSE-APACHE"
+        ],
+        "source": "https://github.com/aclysma/profiling/tree/8271551172eb6fa4cba47369aedd93790c623df9",
+        "reason": "The crate omits its upstream license."
+    },
+    "skia-bindings@0.157.0": {
+        "files": [
+            "assets/licenses/rust-skia/LICENSE",
+            "assets/licenses/rust-skia/LICENSE.skia"
+        ],
+        "source": "https://github.com/rust-skia/rust-skia/tree/30669978c3f39a73e8a7ac74eead8d414eb1891d",
+        "reason": "The crate omits its upstream license. Native Skia license from https://github.com/rust-skia/skia/blob/m157.2/LICENSE."
+    },
+    "skia-safe@0.157.0": {
+        "files": [
+            "assets/licenses/rust-skia/LICENSE"
+        ],
+        "source": "https://github.com/rust-skia/rust-skia/tree/30669978c3f39a73e8a7ac74eead8d414eb1891d",
+        "reason": "The crate omits its upstream license."
+    },
     "accesskit@0.25.2":  {
                              "files":  [
                                            "assets/licenses/accesskit/LICENSE-APACHE",
