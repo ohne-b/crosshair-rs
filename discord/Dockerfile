@@ -1,6 +1,7 @@
 FROM rust:1.97.1-bookworm AS build
 WORKDIR /src
 COPY . .
+COPY --from=game_codes . /apps/editor/src/features/game_codes/
 RUN cargo build --release --locked --workspace --bins
 
 FROM debian:bookworm-slim

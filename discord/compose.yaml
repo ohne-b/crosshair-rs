@@ -1,6 +1,9 @@
 services:
   bot:
-    build: .
+    build:
+      context: .
+      additional_contexts:
+        game_codes: ../apps/editor/src/features/game_codes
     image: crosshair-community-bot:local
     environment:
       DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN}

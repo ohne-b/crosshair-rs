@@ -44,6 +44,7 @@ pub struct PresetMetadata {
 /// Keep this bounded-lifetime object only as long as necessary: it owns the
 /// original document and the native raster, not a persistent gallery cache.
 pub struct ValidatedPreset {
+    pub(crate) design: crosshair_core::Preset,
     pub(crate) metadata: PresetMetadata,
     pub(crate) original: Arc<[u8]>,
     pub(crate) raster: Arc<Raster>,
@@ -61,6 +62,10 @@ impl std::fmt::Debug for ValidatedPreset {
 }
 
 impl ValidatedPreset {
+    pub fn design(&self) -> &crosshair_core::Preset {
+        &self.design
+    }
+
     pub fn metadata(&self) -> &PresetMetadata {
         &self.metadata
     }

@@ -60,10 +60,8 @@ impl PresetValidator {
         if document.format != "crosshair-rs" {
             return Err(Error::Format("format must be crosshair-rs"));
         }
-        if !matches!(document.version, 1 | 2) {
-            return Err(Error::Format(
-                "only portable versions 1 and 2 are supported",
-            ));
+        if !(1..=crosshair_core::SCHEMA_VERSION).contains(&document.version) {
+            return Err(Error::Format("unsupported portable version"));
         }
         if document.state.schema_version != document.version {
             return Err(Error::Format(
@@ -99,7 +97,7 @@ impl PresetValidator {
         }
         // This is the app's own v1 migration plus state/geometry validation.
         // It rejects unknown enums, invalid ranges, UUIDs and broken references.
-        let state =
+        let mut state =
             migrate_state(document.state).map_err(|error| Error::Document(error.to_string()))?;
         let preset = &state.presets[0];
         let referenced: BTreeSet<Id> = preset
@@ -145,9 +143,9 @@ impl PresetValidator {
         }
         if preset.layers.iter().any(|layer| {
             layer
-                .animation
-                .as_ref()
-                .is_some_and(|animation| animation.effective_for(layer))
+                .animations
+                .iter()
+                .any(|animation| animation.effective_for(layer))
         }) {
             warnings.push(Warning::AnimationBaseStateOnly);
         }
@@ -185,6 +183,7 @@ impl PresetValidator {
             warnings,
         };
         Ok(ValidatedPreset {
+            design: state.presets.remove(0),
             metadata,
             original: Arc::from(bytes),
             raster,
