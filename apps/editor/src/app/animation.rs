@@ -97,9 +97,11 @@ impl App {
             && let Some(next) = self.playback_next.take()
         {
             let now = self.playback_started.elapsed().as_millis() as u64;
+            // The deadline is relative to sampling, not to bitmap delivery.
+            // Yield once for an overdue frame and sample the current pose on the next tick.
             self.playback_timer.start(
                 slint::TimerMode::SingleShot,
-                std::time::Duration::from_millis(next.saturating_sub(now).max(16)),
+                std::time::Duration::from_millis(next.saturating_sub(now).max(1)),
                 || {
                     ui_event(UiEvent::Action("animation-tick".into(), String::new()));
                 },

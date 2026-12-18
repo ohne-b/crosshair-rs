@@ -600,6 +600,22 @@ fn failed_flush_keeps_the_edited_draft_unsaved() -> Result<()> {
 }
 
 #[test]
+fn overdue_preview_yields_once_without_adding_a_frame_of_latency() {
+    let ui = window();
+    let mut app = app(&ui);
+    app.playing = true;
+    app.playback_next = Some(0);
+    app.schedule_playback();
+    assert_eq!(
+        app.playback_timer.interval(),
+        std::time::Duration::from_millis(1)
+    );
+    assert!(app.playback_next.is_none());
+    app.stop_playback();
+    assert!(!app.playback_timer.running());
+}
+
+#[test]
 fn preview_frames_never_edit_the_document_and_stale_bitmaps_are_ignored() -> Result<()> {
     let ui = window();
     let mut app = app(&ui);
