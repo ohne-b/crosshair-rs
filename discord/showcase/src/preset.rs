@@ -48,8 +48,8 @@ pub struct ValidatedPreset {
     pub(crate) metadata: PresetMetadata,
     pub(crate) original: Arc<[u8]>,
     pub(crate) raster: Arc<Raster>,
-    /// High-resolution preview rendered by the same application renderer.
-    pub(crate) preview_raster: Arc<Raster>,
+    pub(crate) preview: Option<crosshair_renderer::CanvasFrame>,
+    pub(crate) zoom: f32,
 }
 
 impl std::fmt::Debug for ValidatedPreset {
