@@ -107,20 +107,110 @@ async fn publish(
         json.len() <= limit,
         "The preset exceeds Discord's upload limit."
     );
-    let payload = showcase_message(&filename, codes);
-    let files = vec![
-        CreateAttachment::bytes(png, "showcase.png"),
-        CreateAttachment::bytes(json, filename),
-    ];
-    let message = ctx
-        .http
-        .send_message(cmd.channel_id, files, &payload)
+    let form = showcase_upload(filename, png, json, codes)?;
+    let channel = cmd.channel_id;
+    let uncertain = "Could not confirm the post. Check the showcase channel before trying again.";
+    let response = http
+        .post(format!(
+            "https://discord.com/api/v10/channels/{channel_id}/messages",
+            channel_id = channel.get()
+        ))
+        .header(reqwest::header::AUTHORIZATION, ctx.http.token())
+        .header(
+            reqwest::header::USER_AGENT,
+            "DiscordBot (https://github.com/ohne-b/crosshair-rs, 0.1.0)",
+        )
+        .timeout(std::time::Duration::from_secs(35))
+        .multipart(form)
+        .send()
         .await
-        .context("Could not confirm the post. Check the showcase channel before trying again.")?;
+        .context(uncertain)?;
+    if response.status().is_client_error() {
+        let status = response.status();
+        let body = response
+            .json::<serde_json::Value>()
+            .await
+            .unwrap_or_default();
+        let code = body["code"].as_u64().unwrap_or_default();
+        eprintln!("Discord rejected showcase upload: {status}, code {code}");
+        match status.as_u16() {
+            403 => bail!("The bot needs permission to send messages and attach files here."),
+            413 => bail!("The showcase upload is too large for Discord."),
+            429 => bail!("Discord is rate limiting uploads. Try again shortly."),
+            _ => bail!(
+                "Discord rejected the showcase upload (HTTP {}, code {code}).",
+                status.as_u16()
+            ),
+        }
+    }
+    #[derive(serde::Deserialize)]
+    struct Posted {
+        id: MessageId,
+    }
+    let message = response
+        .error_for_status()
+        .context(uncertain)?
+        .json::<Posted>()
+        .await
+        .context(uncertain)?;
     Ok(format!(
         "Published your preset: {}",
-        message.id.link(cmd.channel_id, cmd.guild_id)
+        message.id.link(channel, cmd.guild_id)
     ))
+}
+
+// Serenity's raw send_message leaves both attachment IDs at zero for custom payloads.
+fn showcase_upload(
+    filename: String,
+    png: Vec<u8>,
+    json: Vec<u8>,
+    codes: [Option<String>; 2],
+) -> Result<reqwest::multipart::Form> {
+    use reqwest::multipart::{Form, Part};
+    let payload = showcase_message(&filename, codes);
+    Ok(Form::new()
+        .text("payload_json", payload.to_string())
+        .part(
+            "files[0]",
+            Part::bytes(png)
+                .file_name("showcase.png")
+                .mime_str("image/png")?,
+        )
+        .part(
+            "files[1]",
+            Part::bytes(json)
+                .file_name(filename)
+                .mime_str("application/json")?,
+        ))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn upload_uses_distinct_file_indices_matching_the_payload() {
+    use futures_util::StreamExt;
+    let form = showcase_upload(
+        "mint.json".into(),
+        b"preview".to_vec(),
+        b"{}".to_vec(),
+        [None, None],
+    )
+    .unwrap();
+    let mut stream = form.into_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        bytes.extend_from_slice(&chunk.unwrap());
+    }
+    let body = String::from_utf8(bytes).unwrap();
+    for (index, name) in ["showcase.png", "mint.json"].iter().enumerate() {
+        let field = format!(r#"name="files[{index}]"; filename="{name}""#);
+        assert_eq!(body.matches(&field).count(), 1);
+    }
+    let payload: serde_json::Value =
+        serde_json::from_str(body.lines().find(|line| line.starts_with('{')).unwrap()).unwrap();
+    assert_eq!(
+        payload["attachments"],
+        serde_json::json!([{"id":0,"filename":"showcase.png"},{"id":1,"filename":"mint.json"}])
+    );
 }
 
 // Components V2 keeps the copyable code blocks below the downloadable file.
