@@ -89,3 +89,64 @@ fn long_names_and_optional_attribution_are_handled_without_overflow() {
             .is_err()
     );
 }
+
+fn small_green(thickness: f32) -> image::RgbaImage {
+    use crosshair_core::{AppState, Content, Profile, browse};
+    let mut design = browse::presets()
+        .into_iter()
+        .find(|p| p.name == "Small green")
+        .unwrap();
+    let Content::Crosshair(cross) = &mut design.layers[0].content else {
+        unreachable!()
+    };
+    cross.thickness = thickness;
+    let profile = Profile::new("Default", design.id);
+    let state = AppState {
+        presets: vec![design],
+        active_profile: profile.id,
+        profiles: vec![profile],
+        ..Default::default()
+    };
+    let source = serde_json::json!({
+        "format": "crosshair-rs", "kind": "preset", "version": state.schema_version,
+        "state": state, "assets": []
+    });
+    let preset = PresetValidator::default()
+        .validate(&serde_json::to_vec(&source).unwrap())
+        .unwrap();
+    let png = ShowcaseRenderer::new(FONT)
+        .unwrap()
+        .render_png(ShowcaseCard {
+            preset: &preset,
+            author: Some("OhneB"),
+        })
+        .unwrap();
+    image::load_from_memory(&png).unwrap().to_rgba8()
+}
+
+#[test]
+fn small_green_spans_six_grid_cells() {
+    let image = small_green(2.0);
+    let cell = 38;
+    for x in 380u32..645 {
+        let dx = x.abs_diff(512);
+        assert_eq!(image.get_pixel(x, 160)[0] > 16, dx % cell == 0);
+        let green = image::Rgba([4, 255, 25, 255]);
+        assert_eq!(
+            *image.get_pixel(x, 313) == green,
+            (512 - 3 * cell..512 + 3 * cell).contains(&x)
+        );
+        assert_eq!(
+            *image.get_pixel(x, 313 - cell - 1) == green,
+            (512 - cell..512 + cell).contains(&x)
+        );
+    }
+}
+
+#[test]
+fn one_pixel_arm_snaps_to_one_side_of_the_axis() {
+    let image = small_green(1.0);
+    for x in 474..589 {
+        assert_eq!(image.get_pixel(x, 260)[1] == 255, (512..550).contains(&x));
+    }
+}

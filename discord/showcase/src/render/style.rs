@@ -5,7 +5,7 @@ pub const HEIGHT: u32 = 512;
 pub(super) const BACKGROUND: [u8; 4] = [0x10, 0x11, 0x12, 255];
 pub(super) const INK: [u8; 4] = [0xf1, 0xf1, 0xef, 255];
 pub(super) const MUTED: [u8; 4] = [0xa3, 0xa5, 0xa8, 255];
-pub(super) const GRID: [u8; 4] = [0x56, 0x5d, 0x66, 45];
+pub(super) const GRID: [u8; 4] = [255, 255, 255, 12];
 pub(super) const AXIS: [u8; 4] = [0x9c, 0xa2, 0xab, 120];
 
 pub(super) const LEFT: f32 = 32.0;
@@ -28,6 +28,5 @@ pub(super) const PREVIEW_X: f32 = 24.0;
 pub(super) const PREVIEW_Y: f32 = 138.0;
 pub(super) const PREVIEW_W: f32 = 976.0;
 pub(super) const PREVIEW_H: f32 = 350.0;
-pub(super) const GRID_STEP: f32 = 28.0;
 
 pub(super) const MAX_FONT_BYTES: usize = 8 * 1024 * 1024;

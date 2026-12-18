@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use crosshair_core::{AppState, Id, migrate_state};
 #[cfg(not(windows))]
 use crosshair_core::{ArmShape, Content};
-use crosshair_renderer::{AssetData, MAX_DIMENSION, Raster, Renderer};
+use crosshair_renderer::{AssetData, Renderer};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -126,16 +126,20 @@ impl PresetValidator {
         if !raster.pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
             return Err(Error::EmptyPreset);
         }
-        // Re-render vector assets and procedural layers at the resolution the
-        // card needs, rather than enlarging the native 32px raster. The app's
-        // own scale and physical-output caps remain in force.
-        let preview_multiplier = preview_scale(&raster);
-        let preview_raster = if preview_multiplier > 1.0 {
+        // The editor snaps geometry at native size before magnifying it.
+        let view = crate::render::preview_view(&raster);
+        let preview = if view.scale > 1.0 {
             renderer
-                .render(preset, preview_multiplier, &source)
-                .unwrap_or_else(|_| raster.clone())
+                .render_canvas(preset, view, &source, || false)
+                .ok()
+                .filter(|frame| {
+                    frame
+                        .tiles
+                        .iter()
+                        .any(|tile| tile.pixels.chunks_exact(4).any(|p| p[3] != 0))
+                })
         } else {
-            raster.clone()
+            None
         };
         let mut warnings = Vec::new();
         if document.version == 1 {
@@ -187,7 +191,8 @@ impl PresetValidator {
             metadata,
             original: Arc::from(bytes),
             raster,
-            preview_raster,
+            preview,
+            zoom: view.scale,
         })
     }
 }
@@ -205,60 +210,4 @@ fn check_native_text(preset: &crosshair_core::Preset) -> Result<()> {
     #[cfg(windows)]
     let _ = preset;
     Ok(())
-}
-
-/// Try to show roughly a 170px visible crosshair in the card without exceeding
-/// the application's 16x scale or 1024px physical raster limit. Transparent
-/// padding in SVG assets must NOT count as visible drawing when sizing.
-fn preview_scale(raster: &Raster) -> f32 {
-    let mut min_x = raster.width;
-    let mut min_y = raster.height;
-    let mut max_x = 0u32;
-    let mut max_y = 0u32;
-    for (index, pixel) in raster.pixels.chunks_exact(4).enumerate() {
-        if pixel[3] < 5 {
-            continue;
-        }
-        let x = (index as u32) % raster.width;
-        let y = (index as u32) / raster.width;
-        min_x = min_x.min(x);
-        min_y = min_y.min(y);
-        max_x = max_x.max(x);
-        max_y = max_y.max(y);
-    }
-    if min_x > max_x || min_y > max_y {
-        return 1.0;
-    }
-    let visible = (max_x - min_x + 1).max(max_y - min_y + 1);
-    let max_native = raster.width.max(raster.height).max(1);
-    let max_by_dimensions = (MAX_DIMENSION / max_native).clamp(1, 16);
-    let desired = (170.0 / visible as f32).ceil() as u32;
-    desired.clamp(1, max_by_dimensions) as f32
-}
-
-#[cfg(test)]
-mod preview_tests {
-    use super::*;
-    #[test]
-    fn preview_is_vector_sized_from_visible_ink_not_transparent_padding() {
-        let mut raster = Raster {
-            width: 32,
-            height: 32,
-            origin: [-16, -16],
-            pixels: vec![0; 32 * 32 * 4],
-        };
-        for y in 10..23usize {
-            for x in 10..23usize {
-                raster.pixels[(y * 32 + x) * 4 + 3] = 255;
-            }
-        }
-        assert!(preview_scale(&raster) >= 12.0);
-        let large = Raster {
-            width: 1000,
-            height: 1000,
-            origin: [-500, -500],
-            pixels: vec![255; 1000 * 1000 * 4],
-        };
-        assert_eq!(preview_scale(&large), 1.0);
-    }
 }
