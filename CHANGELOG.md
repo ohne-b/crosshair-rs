@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.9.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.9.0-rc.1) 2026-12-19
+
+- feat: Preview and rename a crosshair before importing it from a file or game code. ([#106](https://github.com/ohne-b/crosshair-rs/pull/106))
+- feat: Open a preset from a new Discord showcase post with **Try in Crosshair-RS**. Only you see the reply with the launch button. ([#106](https://github.com/ohne-b/crosshair-rs/pull/106))
+- fix: Prevent Windows file dialogs from getting stuck on “Working on it” when importing or exporting. ([#105](https://github.com/ohne-b/crosshair-rs/pull/105))
+- feat: Share CS2 and VALORANT codes with `/showcase` and copy compatible game codes directly from posts. ([#102](https://github.com/ohne-b/crosshair-rs/pull/102))
+- fix: Send the showcase preview and preset file together reliably. ([#103](https://github.com/ohne-b/crosshair-rs/pull/103))
+- fix: Align Discord previews with the editor’s pixel grid so small crosshairs are easier to see. ([#104](https://github.com/ohne-b/crosshair-rs/pull/104))
+
 ## [v0.8.0-rc.2](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.8.0-rc.2) 2026-12-18
 
 - feat: Turn on **Hardware acceleration** in Settings and reopen the editor to use the GPU. The editor falls back to software rendering if acceleration is unavailable. ([#96](https://github.com/ohne-b/crosshair-rs/pull/96))
