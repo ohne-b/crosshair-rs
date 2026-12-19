@@ -2,6 +2,76 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serenity::all::*;
 use tokio::sync::Semaphore;
 
+pub const TRY: &str = "showcase:try";
+
+fn launch_link(url: &str, channel: ChannelId, id: AttachmentId, filename: &str) -> Option<String> {
+    let prefix = format!("https://cdn.discordapp.com/attachments/{channel}/{id}/{filename}?");
+    let query = url.strip_prefix(&prefix)?;
+    if !filename.ends_with(".json")
+        || !filename
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+        || !query.starts_with("ex=")
+        || !query
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b'&'))
+    {
+        return None;
+    }
+    let link = format!("https://ohne-b.github.io/crosshair-rs/try.html#{url}");
+    (link.len() <= 512).then_some(link)
+}
+
+pub async fn open(ctx: &Context, click: &ComponentInteraction) -> Result<()> {
+    click.defer_ephemeral(&ctx.http).await?;
+    // Bypass cached messages so Discord renews the signed CDN URL.
+    let link = ctx
+        .http
+        .get_message(click.channel_id, click.message.id)
+        .await
+        .ok()
+        .filter(|m| {
+            m.author.id == click.message.author.id
+                && m.channel_id == click.channel_id
+                && m.id == click.message.id
+        })
+        .and_then(|m| {
+            m.attachments
+                .iter()
+                .find_map(|file| launch_link(&file.url, m.channel_id, file.id, &file.filename))
+        });
+    let reply = EditInteractionResponse::new();
+    let reply = match link {
+        Some(url) => reply.components(vec![CreateActionRow::Buttons(vec![
+            CreateButton::new_link(url).label("Open Crosshair-RS"),
+        ])]),
+        None => reply
+            .content("Could not open this preset. Download the JSON file from the post instead."),
+    };
+    click.edit_response(&ctx.http, reply).await?;
+    Ok(())
+}
+
+#[test]
+fn private_link_binds_the_attachment_and_fits_a_button() {
+    let link = |url: &str| {
+        launch_link(
+            url,
+            ChannelId::new(1),
+            AttachmentId::new(2),
+            "a-shared-b.json",
+        )
+    };
+    let url = format!(
+        "https://cdn.discordapp.com/attachments/1/2/a-shared-b.json?ex=65d903de&is=65c68ede&hm={}&",
+        "b".repeat(64)
+    );
+    assert!(link(&url).unwrap().ends_with(&format!("#{url}")));
+    assert!(link(&url.replace("/1/", "/3/")).is_none());
+    assert!(link(&url.replace(".com/", ".com.evil/")).is_none());
+    assert!(link(&format!("{url}{}", "a".repeat(512))).is_none());
+}
+
 pub fn command() -> CreateCommand {
     CreateCommand::new("showcase")
         .description("Share a preset JSON file or a CS2 or VALORANT crosshair code.")
@@ -226,6 +296,7 @@ fn showcase_message(filename: &str, codes: [Option<String>; 2]) -> serde_json::V
                 .push(json!({"type": 10, "content": format!("**{label}**\n```\n{code}\n```")}));
         }
     }
+    components.push(json!({"type":1,"components":[{"type":2,"style":1,"custom_id":TRY,"label":"Try in Crosshair-RS"}]}));
     json!({"flags": 1 << 15, "allowed_mentions":{"parse":[]}, "components":components,
         "attachments":[{"id":0,"filename":"showcase.png"},{"id":1,"filename":filename}]})
 }
@@ -235,7 +306,8 @@ fn showcase_message(filename: &str, codes: [Option<String>; 2]) -> serde_json::V
 fn only_compatible_codes_follow_the_file() {
     let payload = showcase_message("mint.json", [None, Some("0;P;c;5".into())]);
     let parts = payload["components"].as_array().unwrap();
-    assert_eq!(parts.len(), 3);
+    assert_eq!(parts.len(), 4);
+    assert_eq!(parts[3]["components"][0]["custom_id"], TRY);
     assert_eq!(parts[1]["file"]["url"], "attachment://mint.json");
     assert_eq!(parts[2]["content"], "**VALORANT**\n```\n0;P;c;5\n```");
 }
