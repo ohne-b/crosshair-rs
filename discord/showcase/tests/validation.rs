@@ -362,7 +362,7 @@ fn profile_positions_and_runtime_settings_never_control_the_card() {
 }
 
 #[test]
-fn animation_is_explicitly_a_base_state_preview() {
+fn animation_targets_get_a_showcase_preview() {
     let mut value = document();
     value["version"] = 2.into();
     value["state"]["schema_version"] = 2.into();
@@ -370,7 +370,7 @@ fn animation_is_explicitly_a_base_state_preview() {
         json!({"enabled":true,"target":{"opacity":0.5}});
     let preset = validate(&value).unwrap();
     assert!(
-        preset
+        !preset
             .metadata()
             .warnings
             .contains(&Warning::AnimationBaseStateOnly)

@@ -10,7 +10,7 @@ use crate::{Error, Result};
 pub enum Warning {
     /// Migration is in memory only. The attached JSON remains at version 1.
     LegacyVersionMigrated,
-    /// Animation definitions are checked but only the base/rest pose is drawn.
+    /// A trigger could not be rendered, so the card falls back to the base pose.
     AnimationBaseStateOnly,
     /// The app's static image renderer uses the first GIF frame.
     GifFirstFrameOnly,
@@ -48,8 +48,7 @@ pub struct ValidatedPreset {
     pub(crate) metadata: PresetMetadata,
     pub(crate) original: Arc<[u8]>,
     pub(crate) raster: Arc<Raster>,
-    pub(crate) preview: Option<crosshair_renderer::CanvasFrame>,
-    pub(crate) zoom: f32,
+    pub(crate) panels: Vec<crate::render::Panel>,
 }
 
 impl std::fmt::Debug for ValidatedPreset {

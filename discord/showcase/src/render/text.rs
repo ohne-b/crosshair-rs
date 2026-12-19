@@ -81,12 +81,25 @@ impl<'font> Typography<'font> {
         baseline: f32,
         width: f32,
         size: f32,
-        color: [u8; 4],
     ) -> Result<()> {
         let text = self.supported(&normalize(text)?, &self.body);
         let (line, size) = fit(&self.body, &text, width, size, size);
-        draw(canvas, &self.body, &line, size, (x, baseline), color);
+        draw(canvas, &self.body, &line, size, (x, baseline), style::MUTED);
         Ok(())
+    }
+
+    pub(super) fn trigger(&self, canvas: &mut Pixmap, label: &str, center: f32) {
+        let line = shape(&self.title, label);
+        let size = 26.0;
+        let width = line.width * size / self.title.units_per_em() as f32;
+        draw(
+            canvas,
+            &self.title,
+            &line,
+            size,
+            (center - width / 2.0, 467.0),
+            style::INK,
+        );
     }
 
     fn supported(&self, text: &str, face: &Face<'_>) -> String {
@@ -201,18 +214,17 @@ fn draw(
         if face
             .outline_glyph(GlyphId(info.glyph_id as u16), &mut outline)
             .is_some()
+            && let Some(path) = outline.0.finish()
         {
-            if let Some(path) = outline.0.finish() {
-                let x = base_x + (pen_x + position.x_offset as f32) * scale;
-                let y = at.1 - (pen_y + position.y_offset as f32) * scale;
-                canvas.fill_path(
-                    &path,
-                    &ink,
-                    FillRule::Winding,
-                    Transform::from_row(scale, 0.0, 0.0, -scale, x, y),
-                    None,
-                );
-            }
+            let x = base_x + (pen_x + position.x_offset as f32) * scale;
+            let y = at.1 - (pen_y + position.y_offset as f32) * scale;
+            canvas.fill_path(
+                &path,
+                &ink,
+                FillRule::Winding,
+                Transform::from_row(scale, 0.0, 0.0, -scale, x, y),
+                None,
+            );
         }
         pen_x += position.x_advance as f32;
         pen_y += position.y_advance as f32;
