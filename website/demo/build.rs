@@ -11,7 +11,7 @@ fn main() {
     // The desktop binaries don't expose libraries. Adapt only their platform
     // boundaries in OUT_DIR so their controllers can run on the browser thread.
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let mut editor = source("editor/src/app.rs");
+    let mut editor = source("editor/src/app.rs").replace("mod renderer;", "");
     replace_between(
         &mut editor,
         "use windows::Win32",
@@ -28,10 +28,10 @@ fn main() {
     replace_between(
         &mut editor,
         "pub fn run()",
-        "let client = Client::start",
+        "let preview = preview::Preview::start",
         r#"
         pub fn connect(ui: &AppWindow) -> Result<Rc<RefCell<App>>> {
-            let options = Options;
+            let client = Client::start(Options, Arc::new(|epoch, event| post(Event::Engine(epoch, event))));
     "#,
     );
     replace_between(
