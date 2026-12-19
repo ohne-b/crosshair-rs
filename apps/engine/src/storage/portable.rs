@@ -54,6 +54,19 @@ struct Embedded {
 struct StagedAssets {
     files: BTreeMap<Id, (PathBuf, Asset)>,
 }
+impl StagedAssets {
+    fn read(&self, id: Id) -> Result<AssetData> {
+        let (path, metadata) = self
+            .files
+            .get(&id)
+            .context("Imported asset bytes are missing")?;
+        Ok(AssetData {
+            kind: metadata.kind.clone(),
+            bytes: Arc::from(read_bounded(open_read(path)?, MAX_ASSET_BYTES)?),
+        })
+    }
+}
+
 impl Drop for StagedAssets {
     fn drop(&mut self) {
         for (path, _) in self.files.values() {
@@ -235,8 +248,44 @@ pub(super) fn import(
     file: File,
     current: &AppState,
     replace: bool,
+    import_name: Option<String>,
     renderer: &mut Renderer,
 ) -> Result<AppState> {
+    let (mut imported, staged) = decode(store, file, replace, renderer)?;
+    if let Some(name) = import_name {
+        ensure!(
+            matches!(imported.kind, Kind::Preset),
+            "Only a single crosshair can be renamed"
+        );
+        imported.state.presets[0].name = name;
+    }
+    merge_import(store, current, imported, staged, replace, renderer)
+}
+
+pub(super) fn preview(
+    store: &Store,
+    file: File,
+    preset_only: bool,
+    renderer: &mut Renderer,
+) -> Result<Option<(String, crosshair_renderer::Raster)>> {
+    let (imported, staged) = decode(store, file, false, renderer)?;
+    if !matches!(imported.kind, Kind::Preset) {
+        ensure!(!preset_only, "The attachment is not a crosshair preset");
+        return Ok(None);
+    }
+    let preset = &imported.state.presets[0];
+    let raster = Renderer::new()?
+        .render(preset, 1.0, &|id| staged.read(id))?
+        .thumbnail(96, 1.0)?;
+    Ok(Some((preset.name.clone(), raster)))
+}
+
+fn decode(
+    store: &Store,
+    file: File,
+    replace: bool,
+    renderer: &mut Renderer,
+) -> Result<(Imported, StagedAssets)> {
     ensure!(
         file.metadata()?.len() <= MAX_PORTABLE_BYTES,
         "Portable JSON exceeds 512 MiB"
@@ -287,6 +336,17 @@ pub(super) fn import(
             "Embedded image metadata or checksum does not match its content"
         );
     }
+    Ok((imported, staged))
+}
+
+fn merge_import(
+    store: &Store,
+    current: &AppState,
+    imported: Imported,
+    staged: StagedAssets,
+    replace: bool,
+    renderer: &mut Renderer,
+) -> Result<AppState> {
     let (candidate, mappings) = merge(current, imported.state, imported.kind, replace)?;
     validate_state(&candidate)?;
     // Check each reachable scale: floor/ceil pixel bounds can differ even for
@@ -309,14 +369,7 @@ pub(super) fn import(
             .iter()
             .find_map(|(old, new)| (*new == id).then_some(old))
             .context("Imported asset mapping is missing")?;
-        let (path, metadata) = staged
-            .files
-            .get(original)
-            .context("Imported asset bytes are missing")?;
-        Ok(AssetData {
-            kind: metadata.kind.clone(),
-            bytes: Arc::from(read_bounded(open_read(path)?, MAX_ASSET_BYTES)?),
-        })
+        staged.read(*original)
     };
     for preset in &candidate.presets {
         for scale in &scales {
@@ -339,14 +392,7 @@ pub(super) fn import(
                 store.read_asset(current, new)?;
                 continue;
             }
-            let (path, metadata) = staged
-                .files
-                .get(&old)
-                .context("Imported asset bytes are missing")?;
-            let data = AssetData {
-                kind: metadata.kind.clone(),
-                bytes: Arc::from(read_bounded(open_read(path)?, MAX_ASSET_BYTES)?),
-            };
+            let data = staged.read(old)?;
             store.adopt(new, &data)?;
             adopted.push(new);
         }

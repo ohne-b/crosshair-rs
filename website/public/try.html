@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Open Crosshair-RS</title>
+<style>
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center; background: #131416; color: #eee; font: 16px system-ui; }
+  a { color: #18191c; background: #fafafa; font-weight: 600; padding: 12px 20px; border-radius: 8px; text-decoration: none; }
+</style>
+<main>Open this preset from its Discord post.</main>
+<script>
+  const link = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname);
+  const match = /^https:\/\/cdn\.discordapp\.com\/attachments\/(\d{1,20}\/\d{1,20}\/[a-z0-9-]{1,48}-shared-[a-z0-9-]{1,48}\.json\?ex=[a-f0-9]{8}&is=[a-f0-9]{8}&hm=[a-f0-9]{64}&?)$/.exec(link);
+  if (match) {
+    const open = document.createElement('a');
+    open.href = 'crosshair-rs://try/' + match[1];
+    open.textContent = 'Open Crosshair-RS';
+    document.querySelector('main').replaceChildren(open);
+    location.assign(open.href);
+  }
+</script>
+</html>

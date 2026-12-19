@@ -1180,12 +1180,92 @@ fn designer_image_popover_highlights_supported_drops_and_keeps_the_prompt() -> R
 }
 
 #[test]
-fn pasted_code_previews_before_saving_and_discards_cancelled_results() -> Result<()> {
+fn file_preview_only_commits_on_import() -> Result<()> {
     let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
     let mut app = super::gesture_tests::app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
+    let store = ui.global::<Store>();
+    store.set_connected(true);
+    for action in ["modal-cancel", "modal-confirm", "rename", "capture"] {
+        let token = Id::new_v4();
+        if action == "capture" {
+            app.capture = Some((Capture::New(token), InputSource::Controller));
+        }
+        let result = app.event(Event::Engine(
+            0,
+            client::Event::Completed {
+                tag: "import".into(),
+                revision: 0,
+                reply: Reply::ImportPreview {
+                    token,
+                    name: "Mint".into(),
+                    width: 1,
+                    height: 1,
+                    pixels: vec![0, 255, 0, 255],
+                },
+            },
+        ));
+        if action == "capture" {
+            assert!(result.is_err());
+            assert!(app.capture.is_some());
+            assert_eq!(store.get_modal_kind(), 0);
+            assert!(
+                matches!(&commands()[..], [Command::DiscardStaging {token:id}] if *id == token)
+            );
+            continue;
+        }
+        result?;
+        assert_eq!(store.get_modal_text(), "Mint");
+        assert_eq!(store.get_modal_confirm(), "Import");
+        assert_eq!(store.get_code_preview().size().width, 1);
+        assert!(commands().is_empty());
+        if action == "rename" {
+            for invalid in ["", "   ", "a\tb", &"x".repeat(81)] {
+                app.action("modal-confirm", invalid)?;
+                assert_eq!(store.get_modal_kind(), 7);
+                assert!(!store.get_modal_message().is_empty());
+                assert!(commands().is_empty());
+            }
+            app.action("modal-confirm", "  New Mint  ")?;
+        } else {
+            if action == "modal-cancel" {
+                store.set_modal_text("Discard me".into());
+            }
+            app.action(action, &store.get_modal_text())?;
+        }
+        let sent = commands();
+        match &sent[..] {
+            [
+                Command::CommitStaging {
+                    token: id,
+                    import_name,
+                },
+            ] if *id == token => {
+                assert_ne!(action, "modal-cancel");
+                assert_eq!(
+                    import_name.as_deref(),
+                    (action == "rename").then_some("New Mint")
+                );
+            }
+            [Command::DiscardStaging { token: id }] if *id == token => {
+                assert_eq!(action, "modal-cancel")
+            }
+            _ => panic!("unexpected import action"),
+        }
+        assert_eq!(store.get_modal_kind(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn pasted_code_previews_before_saving_and_discards_cancelled_results() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let mut app = super::gesture_tests::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
     ui.global::<Store>().set_connected(true);
+    ui.show()?;
     assert!(app.preview_game_code("unrelated clipboard text").is_err());
     app.preview_game_code("0;P;0b;0;1b;0;d;1;z;3;c;5")?;
     let Modal::ImportCode(first) = &app.modal else {
@@ -1212,9 +1292,15 @@ fn pasted_code_previews_before_saving_and_discards_cancelled_results() -> Result
             id == second_id
         );
     }
-    app.action("modal-confirm", "")?;
+    let store = ui.global::<Store>();
+    assert_eq!(store.get_modal_text(), "CS2 crosshair");
+    snapshot(&window, "import-rename.png")?;
+    click(&ui, 736., 304.);
+    key(&ui, "!");
+    assert_eq!(store.get_modal_text(), "CS2 crosshair!");
+    app.action("modal-confirm", &store.get_modal_text())?;
     assert!(
-        matches!(&commands()[..], [Command::AddPreset { preset }] if preset.name == "CS2 crosshair" && preset.layers.len() == 2)
+        matches!(&commands()[..], [Command::AddPreset { preset }] if preset.name == "CS2 crosshair!" && preset.layers.len() == 2)
     );
     Ok(())
 }

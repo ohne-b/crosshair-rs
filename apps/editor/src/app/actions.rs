@@ -1000,6 +1000,9 @@ impl App {
                 }
                 self.profile_edit(profile)?;
             }
+            "modal-cancel" if matches!(self.modal, Modal::ImportCode(_) | Modal::ImportFile(_)) => {
+                self.hide_modal()
+            }
             "modal-cancel" => {
                 self.install_requested = false;
                 self.open_after_save = None;

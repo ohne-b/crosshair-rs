@@ -863,6 +863,9 @@ impl App {
         }
     }
     pub(super) fn hide_modal(&mut self) {
+        if let Modal::ImportFile(token) = self.modal {
+            let _ = self.send("discard-import", Command::DiscardStaging { token });
+        }
         self.modal = Modal::None;
         if let Some(ui) = self.ui.upgrade() {
             let store = ui.global::<Store>();

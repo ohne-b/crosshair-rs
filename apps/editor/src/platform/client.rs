@@ -29,12 +29,31 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn parse() -> Result<Self> {
+    pub fn parse() -> Result<(Self, Option<String>)> {
+        Self::from_args(std::env::args_os().skip(1))
+    }
+
+    fn from_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<(Self, Option<String>)> {
         let mut options = Self {
             scope: "app".into(),
             ..Default::default()
         };
-        let mut arguments = std::env::args_os().skip(1);
+        let mut arguments = args.peekable();
+        if arguments.peek().map(|arg| arg.as_os_str()) == Some(std::ffi::OsStr::new("--protocol")) {
+            arguments.next();
+            let uri = arguments
+                .next()
+                .and_then(|v| v.into_string().ok())
+                .context("Missing crosshair link")?;
+            options.software_rendering = arguments
+                .next_if_eq(&std::ffi::OsString::from("--software-rendering"))
+                .is_some();
+            ensure!(
+                arguments.next().is_none(),
+                "Unexpected crosshair link arguments"
+            );
+            return Ok((options, super::showcase::parse(&uri)?));
+        }
         while let Some(argument) = arguments.next() {
             match argument.to_str() {
                 Some("--ipc-scope") => {
@@ -66,8 +85,24 @@ impl Options {
             "--no-input requires isolated test storage"
         );
         control_pipe_name(&options.scope)?;
-        Ok(options)
+        Ok((options, None))
     }
+}
+
+#[test]
+fn protocol_arguments_are_isolated_from_editor_flags() {
+    let parse = |values: &[&str]| Options::from_args(values.iter().map(std::ffi::OsString::from));
+    assert!(parse(&["--protocol", "crosshair-rs://open"]).is_ok());
+    assert!(
+        parse(&["--protocol", "crosshair-rs://open", "--software-rendering"])
+            .unwrap()
+            .0
+            .software_rendering
+    );
+    assert!(parse(&["--protocol", "crosshair-rs://open", "--ipc-scope", "other"]).is_err());
+    assert!(parse(&["--protocol", "--no-input"]).is_err());
+    assert!(parse(&["--protocol", "file:///test.json"]).is_err());
+    assert!(parse(&["--protocol"]).is_err());
 }
 
 pub enum Event {
@@ -94,6 +129,7 @@ type Events = Arc<dyn Fn(u64, Event) + Send + Sync>;
 enum Job {
     Command(String, Command),
     Document(String, Preset, u64, bool),
+    Showcase(Vec<u8>),
     StageFile {
         path: PathBuf,
         purpose: StagingPurpose,
@@ -198,6 +234,9 @@ impl Client {
     pub fn preview(&self, preset: Preset) -> Result<()> {
         let revision = preset.revision;
         self.send(Job::Document("preview".into(), preset, revision, true))
+    }
+    pub fn showcase(&self, bytes: Vec<u8>) -> Result<()> {
+        self.send(Job::Showcase(bytes))
     }
     pub fn stage_file(
         &self,
@@ -469,8 +508,18 @@ impl Connection {
         )
     }
     fn stage(&mut self, path: PathBuf, purpose: StagingPurpose) -> Result<Response> {
-        let mut source = std::fs::File::open(path)?;
+        let source = std::fs::File::open(path)?;
         let length = source.metadata()?.len();
+        self.transfer(source, length, purpose, false)
+    }
+    fn transfer(
+        &mut self,
+        source: impl Read,
+        length: u64,
+        purpose: StagingPurpose,
+        preset_only: bool,
+    ) -> Result<Response> {
+        let preview = matches!(purpose, StagingPurpose::Import { replace: false });
         let Reply::Staging {
             token,
             path,
@@ -481,8 +530,22 @@ impl Connection {
         };
         let result = (|| {
             ensure!(length <= max_bytes, "This file exceeds the import limit");
-            write_staged(Path::new(&path), &mut source, max_bytes)?;
-            self.request(Command::CommitStaging { token })
+            write_staged(Path::new(&path), source, max_bytes)?;
+            if preview {
+                let response = self.request(Command::PreviewImport { token, preset_only })?;
+                match &response.result {
+                    Ok(Reply::Ack { .. }) if !preset_only => (), // Profile or all-data merge
+                    Ok(Reply::ImportPreview { .. }) => return Ok(response),
+                    _ => {
+                        let _ = self.reply(Command::DiscardStaging { token });
+                        return Ok(response);
+                    }
+                }
+            }
+            self.request(Command::CommitStaging {
+                token,
+                import_name: None,
+            })
         })();
         if result.is_err() {
             let _ = self.reply(Command::DiscardStaging { token });
@@ -503,26 +566,7 @@ impl Connection {
         self.stage_bytes(&bytes, purpose)
     }
     fn stage_bytes(&mut self, bytes: &[u8], purpose: StagingPurpose) -> Result<Response> {
-        let Reply::Staging {
-            token,
-            path,
-            max_bytes,
-        } = self.reply(Command::BeginStaging { purpose })?
-        else {
-            bail!("The engine could not stage this transfer");
-        };
-        let result = (|| {
-            ensure!(
-                bytes.len() as u64 <= max_bytes,
-                "The draft exceeds the document limit"
-            );
-            write_staged(Path::new(&path), bytes, max_bytes)?;
-            self.request(Command::CommitStaging { token })
-        })();
-        if result.is_err() {
-            let _ = self.reply(Command::DiscardStaging { token });
-        }
-        result
+        self.transfer(bytes, bytes.len() as u64, purpose, false)
     }
     fn asset(&mut self, id: Id, metadata: Asset) -> Result<AssetData> {
         ensure!(
@@ -634,6 +678,15 @@ fn worker(options: Options, jobs: Receiver<Job>, client: Client, events: Events)
             Job::Document(tag, preset, revision, preview) => {
                 (tag, current.document(preset, revision, preview))
             }
+            Job::Showcase(bytes) => (
+                "import".into(),
+                current.transfer(
+                    bytes.as_slice(),
+                    bytes.len() as u64,
+                    StagingPurpose::Import { replace: false },
+                    true,
+                ),
+            ),
             Job::StageFile { path, purpose, tag } => {
                 let result = current.stage(path, purpose);
                 if let Ok(Response {
@@ -745,7 +798,8 @@ fn worker(options: Options, jobs: Receiver<Job>, client: Client, events: Events)
 fn response_deadline(command: &Command) -> Duration {
     if matches!(
         command,
-        Command::CommitStaging { .. }
+        Command::PreviewImport { .. }
+            | Command::CommitStaging { .. }
             | Command::Export { .. }
             | Command::RecoverBackup
             | Command::ResetSettings
@@ -891,7 +945,17 @@ mod tests {
     #[test]
     fn portable_io_has_time_to_finish_without_weakening_control_deadlines() {
         assert_eq!(
-            response_deadline(&Command::CommitStaging { token: Id::nil() }),
+            response_deadline(&Command::PreviewImport {
+                token: Id::nil(),
+                preset_only: false
+            }),
+            Duration::from_secs(600)
+        );
+        assert_eq!(
+            response_deadline(&Command::CommitStaging {
+                token: Id::nil(),
+                import_name: None
+            }),
             Duration::from_secs(600)
         );
         assert_eq!(

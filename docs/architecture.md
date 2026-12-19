@@ -597,6 +597,20 @@ All Share exports use the current draft without saving it. Imports validate the 
 graph, create/remap IDs and merge once; all-data Replace requires explicit backup
 and confirmation. No partially applied imports or executable content.
 
+For a single preset the storage worker validates the staged export and renders
+a thumbnail from its embedded assets. The staging lease keeps the file locked
+against writes and deletion. Import commits the same bytes through the usual
+merge. An edited name applies only to the new copy. Cancel discards the lease. Local profile and all-data merges retain
+their existing behavior. Pasted codes use the same dialog.
+
+The showcase bot fetches the original post on each button click and returns a
+private Pages link with the signed Discord attachment URL in its fragment.
+The static page clears the fragment and offers the registered editor protocol.
+The editor accepts Game Bar's open action or a bounded showcase attachment path.
+A second launch forwards the path over an authenticated session pipe. The editor
+worker downloads only from Discord's attachment CDN, without redirects, within
+15 seconds and 16 MiB. Only a single preset may reach the import dialog.
+
 The editor converts between native layers and each game's static crosshair settings.
 The independent sharecode crate handles the game formats offline. Paste previews
 the converted layers on the rendering worker. Saving uses the engine's AddPreset
@@ -836,8 +850,8 @@ peer identity. Names include user/session but are not the security boundary.
 The first listener reserves its name. Desktop peers verify their executable names,
 shared install directory, user and logon session. Source builds, installed releases
 and installed previews have separate instance names.
-Handshake verifies build/protocol before accepting commands. Control protocol v13
-includes app-filter settings and status, an on-demand startup-state read, both input
+Handshake verifies build/protocol before accepting commands. Control protocol v14
+includes staged import previews, app-filter settings and status, an on-demand startup-state read, both input
 assignments in atomic SetBindings commands, source-specific capture tokens and
 independently ordered engine status.
 Connection epochs are checked when queued events reach the editor, so a retired connection cannot change

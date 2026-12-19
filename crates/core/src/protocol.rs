@@ -126,8 +126,13 @@ pub enum Command {
     BeginStaging {
         purpose: StagingPurpose,
     },
+    PreviewImport {
+        token: Id,
+        preset_only: bool,
+    },
     CommitStaging {
         token: Id,
+        import_name: Option<String>,
     },
     DiscardStaging {
         token: Id,
@@ -223,6 +228,13 @@ pub enum Reply {
     },
     Created {
         id: Id,
+    },
+    ImportPreview {
+        token: Id,
+        name: String,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
     },
     Staging {
         token: Id,
