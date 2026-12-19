@@ -17,8 +17,9 @@ use windows::{
                 DwmDefWindowProc, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
             },
             Gdi::{
-                CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
-                MONITORINFO, MonitorFromWindow, ScreenToClient, SetWindowRgn,
+                CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, InvalidateRect,
+                MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
+                SetWindowRgn,
             },
         },
         System::Threading::CreateMutexW,
@@ -26,8 +27,8 @@ use windows::{
             Controls::MARGINS,
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             Input::KeyboardAndMouse::{
-                ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
-                TrackMouseEvent,
+                IsWindowEnabled, ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT,
+                TRACKMOUSEEVENT, TrackMouseEvent,
             },
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
@@ -285,6 +286,14 @@ unsafe extern "system" fn procedure(
     use_corner_region: usize,
 ) -> LRESULT {
     unsafe {
+        // Winit requeues WM_PAINT while its event handler is inside a modal
+        // dialog. Consume those paints so the shell can run its folder timers.
+        if message == WM_PAINT && !IsWindowEnabled(hwnd).as_bool() {
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        }
+        if message == WM_ENABLE && wparam.0 != 0 {
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
         // Keep Winit's activation bookkeeping without painting a native caption over Slint.
         if message == WM_NCACTIVATE && !IsIconic(hwnd).as_bool() {
             return DefSubclassProc(hwnd, message, wparam, LPARAM(-1));
@@ -612,7 +621,10 @@ mod tests {
         }
     }
     #[test]
-    fn custom_frame_removes_native_insets_and_activation_painting() {
+    fn custom_frame_handles_native_insets_activation_and_modal_painting() {
+        use windows::Win32::{
+            Graphics::Gdi::GetUpdateRect, UI::Input::KeyboardAndMouse::EnableWindow,
+        };
         unsafe extern "system" fn observe_native_paint(
             hwnd: HWND,
             message: u32,
@@ -622,11 +634,13 @@ mod tests {
             data: usize,
         ) -> LRESULT {
             unsafe {
-                let observed = &mut *(data as *mut [isize; 2]);
+                let observed = &mut *(data as *mut [isize; 3]);
                 if message == WM_NCACTIVATE {
                     observed[0] = lparam.0;
                 } else if message == WM_NCPAINT {
                     observed[1] += 1;
+                } else if message == WM_PAINT {
+                    observed[2] += 1;
                 }
                 DefSubclassProc(hwnd, message, wparam, lparam)
             }
@@ -637,8 +651,8 @@ mod tests {
                 windows::core::w!("STATIC"),
                 windows::core::w!("Frame regression"),
                 WS_OVERLAPPEDWINDOW & !WS_CAPTION,
-                100,
-                100,
+                -32000,
+                -32000,
                 1280,
                 800,
                 None,
@@ -647,13 +661,13 @@ mod tests {
                 None,
             )
             .unwrap();
-            let mut observed = [0isize; 2];
+            let mut observed = [0isize; 3];
             assert!(
                 SetWindowSubclass(
                     hwnd,
                     Some(observe_native_paint),
                     1,
-                    (&mut observed as *mut [isize; 2]) as usize,
+                    (&mut observed as *mut [isize; 3]) as usize,
                 )
                 .as_bool()
             );
@@ -684,13 +698,25 @@ mod tests {
             let deactivate_result = SendMessageW(hwnd, WM_NCACTIVATE, Some(WPARAM(0)), None);
             SendMessageW(hwnd, WM_NCPAINT, Some(WPARAM(1)), None);
             let paint_observation = observed;
+            // Hidden windows do not keep an update region.
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = EnableWindow(hwnd, false);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            assert!(GetUpdateRect(hwnd, None, false).as_bool());
+            SendMessageW(hwnd, WM_PAINT, None, None);
+            assert!(!GetUpdateRect(hwnd, None, false).as_bool());
+            assert_eq!(observed[2], 0);
+            let _ = EnableWindow(hwnd, true);
+            assert!(GetUpdateRect(hwnd, None, false).as_bool());
+            SendMessageW(hwnd, WM_PAINT, None, None);
+            assert_eq!(observed[2], 1);
             DestroyWindow(hwnd).unwrap();
             assert_eq!(simple_result, LRESULT(0));
             assert_eq!(extended_result, LRESULT(0));
             assert_eq!(simple, expected);
             assert_eq!(extended.rgrc[0], expected);
             assert_ne!(deactivate_result, LRESULT(0));
-            assert_eq!(paint_observation, [-1, 0]);
+            assert_eq!(paint_observation, [-1, 0, 0]);
         }
     }
     #[test]
