@@ -318,16 +318,16 @@ fn complete_preview(app: &mut App, adjusted: Option<Preset>) -> Result<()> {
         frame: test_frame(app.canvas_view(), 0.0, 0.0),
         generation: app.preview_generation,
         id: app.document.draft.as_ref().unwrap().id,
-        thumbnail: crosshair_renderer::Raster {
+        thumbnail: Some(crosshair_renderer::Raster {
             width: 1,
             height: 1,
             origin: [0, 0],
             pixels: vec![0; 4],
-        },
+        }),
         bounds: app.bounds.clone(),
         inverses: app.inverses.clone(),
         anchors: app.anchors.clone(),
-        adjusted,
+        snapshot: adjusted,
     }))?;
     while let Some(event) = EVENTS.with(|events| events.borrow_mut().pop_front()) {
         app.event(event)?;
@@ -1595,6 +1595,70 @@ fn canvas_crosshair_corner_drags_reopen_a_closed_gap_in_whole_pixels() -> Result
         complete_preview(&mut app, None)?;
     }
     ui.hide()?;
+    Ok(())
+}
+
+#[test]
+fn resize_keeps_frames_moving_and_validates_the_latest_draft_on_release() -> Result<()> {
+    let ui = window();
+    let mut app = app(&ui);
+    let mut preset = app.state.presets[0].clone();
+    let layer = &mut preset.layers[0];
+    layer.content = Content::Crosshair(Crosshair {
+        gap: 400.0,
+        length: 10.0,
+        ..Default::default()
+    });
+    let mut renderer = crosshair_renderer::Renderer::new()?;
+    app.bounds = vec![(layer.id, renderer.canvas_layer_bounds(layer)?)];
+    app.document.open(preset.clone())?;
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
+    ui.global::<Store>().set_connected(true);
+    ui.global::<Store>().set_zoom(0.5);
+    let corner = |x| Point { x, y: x };
+    app.canvas_event(0, corner(410.0), 1, false)?;
+    app.canvas_event(1, corner(420.0), 1, false)?;
+    let first = app.preview_generation;
+    let rendered = app.document.draft.clone();
+    for x in 421..440 {
+        app.canvas_event(1, corner(x as f32), 1, false)?;
+    }
+    assert_eq!(app.preview_generation, first);
+    let latest = app.document.draft.clone();
+    complete_preview(&mut app, rendered.clone())?;
+    assert_eq!(app.last_valid, rendered);
+    assert_eq!(app.preview_inflight, rendered);
+    assert!(app.canvas_coverage.is_some());
+    assert_eq!(app.document.draft, latest);
+    assert!(app.preview_pending);
+    assert_eq!(app.preview_generation, first + 1);
+
+    // An obsolete failure must not roll back a newer pointer position.
+    app.canvas_event(1, corner(450.0), 1, false)?;
+    app.event(Event::Preview(preview::Event::DocumentFailed {
+        generation: app.preview_generation,
+        id: preset.id,
+        message: "obsolete".into(),
+    }))?;
+    assert_eq!(app.preview_generation, first + 2);
+    assert!(app.drag.is_some());
+    app.canvas_event(1, corner(460.0), 1, false)?;
+    app.canvas_event(1, corner(520.0), 1, false)?;
+    app.canvas_event(2, corner(520.0), 1, false)?;
+    assert_eq!(app.preview_generation, first + 3);
+    assert!(app.preview_pending);
+    app.event(Event::Preview(preview::Event::DocumentFailed {
+        generation: app.preview_generation,
+        id: preset.id,
+        message: "Too large".into(),
+    }))?;
+    assert_eq!(app.document.draft, rendered);
+    complete_preview(&mut app, None)?;
+    assert_eq!(app.last_valid, rendered);
+    assert!(!app.preview_pending);
+    app.action("undo", "")?;
+    assert_eq!(app.document.draft, Some(preset));
     Ok(())
 }
 

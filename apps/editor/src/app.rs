@@ -166,11 +166,19 @@ enum ImageTarget {
         layer: Id,
     },
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResizePreview {
+    Unchanged,
+    Current,
+    Queued,
+}
+
 enum Drag {
     Move {
         origin: Point,
     },
     Resize {
+        preview: ResizePreview,
         origin: Point,
         center: Point,
         span: f32,
@@ -666,7 +674,14 @@ impl App {
             })
             .cloned()
             .collect();
+        let resizing = if let Some(Drag::Resize { preview, .. }) = &mut self.drag {
+            *preview = ResizePreview::Current;
+            true
+        } else {
+            false
+        };
         self.preview_generation = self.preview.request(preview::Request {
+            resizing,
             code_preview: match &self.modal {
                 Modal::ImportCode(preset)
                     if self.ui.upgrade().is_some_and(|ui| {

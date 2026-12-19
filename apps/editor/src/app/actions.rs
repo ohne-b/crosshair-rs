@@ -520,7 +520,7 @@ impl App {
                 self.save_document()?
             }
             "undo" | "redo" if store.get_page() == 1 && self.document.draft.is_some() => {
-                if self.drag.take().is_some() {
+                if self.end_canvas_drag() {
                     self.finish_group = true;
                     self.finish_edit()?;
                     if self.finish_group || self.group_ending {

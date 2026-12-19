@@ -652,7 +652,7 @@ impl App {
                 bounds,
                 inverses,
                 anchors,
-                adjusted,
+                mut snapshot,
             }) => {
                 if generation != self.preview_generation
                     || self.document.draft.as_ref().map(|preset| preset.id) != Some(id)
@@ -660,21 +660,30 @@ impl App {
                     return Ok(());
                 }
                 self.bounds = bounds;
+                if let (Some(frame), Some(current)) = (&mut snapshot, &self.document.draft) {
+                    frame.revision = current.revision;
+                }
+                if self.render_queued_resize() {
+                    // The worker validated this frame, not the newer draft.
+                    self.show_canvas_frame(frame)?;
+                    self.refresh_bounds();
+                    self.last_valid = snapshot.clone();
+                    return self.send_validated(snapshot);
+                }
                 self.inverses = inverses;
                 self.anchors = anchors;
                 self.preview_pending = false;
-                if let Some(mut adjusted) = adjusted {
-                    if let Some(current) = &self.document.draft {
-                        adjusted.revision = current.revision;
-                    }
-                    self.document.draft = Some(adjusted);
+                if snapshot.is_some() {
+                    self.document.draft = snapshot;
                 }
                 self.last_valid = self.document.draft.clone();
                 self.send_document()?;
                 self.finish_edit()?;
                 let ui = self.window()?;
                 let store = ui.global::<Store>();
-                store.set_preview_thumbnail(preview::image(&thumbnail));
+                if let Some(thumbnail) = thumbnail {
+                    store.set_preview_thumbnail(preview::image(&thumbnail));
+                }
                 self.show_canvas_frame(frame)?;
                 self.refresh_bounds();
                 self.refresh_status();
@@ -727,6 +736,9 @@ impl App {
                 if generation != self.preview_generation
                     || self.document.draft.as_ref().map(|document| document.id) != Some(id)
                 {
+                    return Ok(());
+                }
+                if self.render_queued_resize() {
                     return Ok(());
                 }
                 self.preview_pending = false;
