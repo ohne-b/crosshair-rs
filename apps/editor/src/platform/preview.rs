@@ -14,6 +14,7 @@ use crosshair_renderer::{AssetData, CanvasBounds, CanvasFrame, CanvasView, Raste
 use super::client::Client;
 
 pub struct Request {
+    pub resizing: bool,
     pub code_preview: Option<Preset>,
     pub document: Option<Preset>,
     pub view: CanvasView,
@@ -42,11 +43,11 @@ pub enum Event {
         frame: CanvasFrame,
         generation: u64,
         id: Id,
-        thumbnail: Raster,
+        thumbnail: Option<Raster>,
         bounds: Vec<(Id, CanvasBounds)>,
         inverses: BTreeMap<Id, [Point; 3]>,
         anchors: BTreeMap<Id, Point>,
-        adjusted: Option<Preset>,
+        snapshot: Option<Preset>,
     },
     Thumbnail {
         id: Id,
@@ -360,7 +361,7 @@ fn worker(
                 });
             }
         }
-        let mut adjusted = None;
+        let mut adjusted = false;
         if let (Some(base), Some(document)) = (&request.pivot_base, &mut request.document)
             && let Some(layer) = document.layers.iter_mut().find(|layer| layer.id == base.id)
             && layer.transform.scale == base.transform.scale
@@ -386,21 +387,29 @@ fn worker(
             let y = current.y - previous.y;
             layer.transform.x += layer.transform.scale * (cos * x - sin * y);
             layer.transform.y += layer.transform.scale * (sin * x + cos * y);
-            adjusted = Some(document.clone());
+            adjusted = true;
         }
         if let Some(document) = &request.document {
             let rendered = renderer
                 .measure(document, request.max_output_scale)
                 .and_then(|_| {
-                    let thumbnail = renderer
-                        .render_cancellable(document, 1.0, &source, cancelled)?
-                        .thumbnail(24, 1.0)?;
+                    // A small viewport can be much cheaper than the full native raster.
+                    // Keep native validation for images, whose decoding depends on scale.
+                    let thumbnail = if request.resizing && pinned_assets.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            renderer
+                                .render_cancellable(document, 1.0, &source, cancelled)?
+                                .thumbnail(24, 1.0)?,
+                        )
+                    };
                     let frame = canvas_preview(
                         &mut renderer,
                         document,
                         request.view,
                         &source,
-                        true,
+                        !request.resizing,
                         cancelled,
                     )?;
                     Ok((frame, thumbnail))
@@ -451,7 +460,11 @@ fn worker(
                         bounds,
                         inverses,
                         anchors,
-                        adjusted,
+                        snapshot: if adjusted || request.resizing {
+                            request.document.take()
+                        } else {
+                            None
+                        },
                     });
                 }
                 Err(error) if !cancelled() => events(Event::DocumentFailed {

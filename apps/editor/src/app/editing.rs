@@ -130,25 +130,28 @@ impl App {
     }
 
     pub(super) fn send_document(&mut self) -> Result<()> {
+        self.send_validated(None)
+    }
+
+    pub(super) fn send_validated(&mut self, resize_frame: Option<Preset>) -> Result<()> {
         if self.inflight.is_some()
             || self.document.conflict
             || self.document.save_paused
             || self.cancel_group
             || self.group_ending
-            || self.preview_pending
+            || (self.preview_pending && resize_frame.is_none())
         {
             return Ok(());
         }
         if !self.window()?.global::<Store>().get_connected() {
             return Ok(());
         }
-        let document = self
-            .document
-            .draft
-            .as_ref()
-            .context("Open a crosshair first")?
-            .clone();
-        if !self.save_requested {
+        // An intermediate frame may update the overlay, but only the final draft can be saved.
+        let preview_only = resize_frame.is_some() || !self.save_requested;
+        let document = resize_frame
+            .or_else(|| self.document.draft.clone())
+            .context("Open a crosshair first")?;
+        if preview_only {
             let scale = self
                 .state
                 .active_profile()
@@ -664,7 +667,7 @@ impl App {
                     || matches!(text, "[" | "]")
             };
             if recognized {
-                if text != SharedString::from(Key::Escape).as_str() && self.drag.take().is_some() {
+                if text != SharedString::from(Key::Escape).as_str() && self.end_canvas_drag() {
                     self.finish_group = true;
                     self.finish_edit()?;
                 }

@@ -132,7 +132,7 @@ impl App {
         match kind {
             0 if self.drag.is_none() => self.press_on_canvas(point, button, shift)?,
             1 => self.move_on_canvas(point, shift)?,
-            2 if self.drag.take().is_some() => {
+            2 if self.end_canvas_drag() => {
                 self.finish_group = true;
                 self.finish_edit()?;
                 self.refresh_document();
@@ -150,6 +150,33 @@ impl App {
             _ => {}
         }
         Ok(())
+    }
+
+    pub(super) fn render_queued_resize(&mut self) -> bool {
+        if matches!(
+            self.drag,
+            Some(Drag::Resize {
+                preview: ResizePreview::Queued,
+                ..
+            })
+        ) {
+            self.render();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn end_canvas_drag(&mut self) -> bool {
+        let Some(drag) = self.drag.take() else {
+            return false;
+        };
+        if let Drag::Resize { preview, .. } = drag
+            && preview != ResizePreview::Unchanged
+        {
+            // Validate the final draft and rebuild its thumbnail and hit map.
+            self.render();
+        }
+        true
     }
 
     fn press_on_canvas(&mut self, point: Point, button: i32, shift: bool) -> Result<()> {
@@ -223,6 +250,7 @@ impl App {
             if handle.sx != 0.0 {
                 self.begin_edit()?;
                 self.drag = Some(Drag::Resize {
+                    preview: ResizePreview::Unchanged,
                     origin: point,
                     center,
                     handle_center,
@@ -277,6 +305,7 @@ impl App {
                 span,
                 handle_center,
                 corner,
+                ..
             } => {
                 let mut selected = changed
                     .layers
@@ -372,7 +401,16 @@ impl App {
             let store = ui.global::<Store>();
             store.set_dirty(true);
             store.set_moving_layer(matches!(self.drag, Some(Drag::Move { .. })));
-            self.render();
+            // Let the worker complete a frame even when pointer events arrive faster.
+            // The draft already holds the latest position, so no queue of moves is needed.
+            if let Some(Drag::Resize { preview, .. }) = &mut self.drag
+                && self.preview_pending
+                && *preview != ResizePreview::Unchanged
+            {
+                *preview = ResizePreview::Queued;
+            } else {
+                self.render();
+            }
         }
 
         Ok(())
