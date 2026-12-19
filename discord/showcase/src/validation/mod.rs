@@ -41,7 +41,7 @@ impl PresetValidator {
     }
 
     /// Checks a standalone `kind: "preset"` export, including embedded assets,
-    /// then renders its base state. Never applies settings, bindings, profiles,
+    /// then renders its base and showcase poses. Never applies settings, bindings, profiles,
     /// monitor positions, startup flags, or any other app state to this process.
     pub fn validate(&self, bytes: &[u8]) -> Result<ValidatedPreset> {
         if bytes.len() > self.limits.max_json_bytes {
@@ -126,33 +126,11 @@ impl PresetValidator {
         if !raster.pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
             return Err(Error::EmptyPreset);
         }
-        // The editor snaps geometry at native size before magnifying it.
-        let view = crate::render::preview_view(&raster);
-        let preview = if view.scale > 1.0 {
-            renderer
-                .render_canvas(preset, view, &source, || false)
-                .ok()
-                .filter(|frame| {
-                    frame
-                        .tiles
-                        .iter()
-                        .any(|tile| tile.pixels.chunks_exact(4).any(|p| p[3] != 0))
-                })
-        } else {
-            None
-        };
         let mut warnings = Vec::new();
         if document.version == 1 {
             warnings.push(Warning::LegacyVersionMigrated);
         }
-        if preset.layers.iter().any(|layer| {
-            layer
-                .animations
-                .iter()
-                .any(|animation| animation.effective_for(layer))
-        }) {
-            warnings.push(Warning::AnimationBaseStateOnly);
-        }
+        let panels = crate::render::panels(preset, &raster, &mut renderer, &source, &mut warnings);
         if checked.contains_gif {
             warnings.push(Warning::GifFirstFrameOnly);
         }
@@ -191,8 +169,7 @@ impl PresetValidator {
             metadata,
             original: Arc::from(bytes),
             raster,
-            preview,
-            zoom: view.scale,
+            panels,
         })
     }
 }

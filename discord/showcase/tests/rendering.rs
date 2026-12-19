@@ -91,6 +91,10 @@ fn long_names_and_optional_attribution_are_handled_without_overflow() {
 }
 
 fn small_green(thickness: f32) -> image::RgbaImage {
+    green_card(thickness, Vec::new())
+}
+
+fn green_card(thickness: f32, animations: Vec<crosshair_core::Animation>) -> image::RgbaImage {
     use crosshair_core::{AppState, Content, Profile, browse};
     let mut design = browse::presets()
         .into_iter()
@@ -100,6 +104,7 @@ fn small_green(thickness: f32) -> image::RgbaImage {
         unreachable!()
     };
     cross.thickness = thickness;
+    design.layers[0].animations = animations;
     let profile = Profile::new("Default", design.id);
     let state = AppState {
         presets: vec![design],
@@ -148,5 +153,37 @@ fn one_pixel_arm_snaps_to_one_side_of_the_axis() {
     let image = small_green(1.0);
     for x in 474..589 {
         assert_eq!(image.get_pixel(x, 260)[1] == 255, (512..550).contains(&x));
+    }
+}
+
+#[test]
+fn trigger_panels_share_zoom_and_skip_inactive_targets() {
+    use crosshair_core::{Animation, AnimationTarget, AnimationTrigger::*};
+    let arm = |trigger, length| Animation {
+        trigger,
+        target: AnimationTarget {
+            length: Some(length),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let disabled = Animation {
+        enabled: false,
+        ..arm(Fire, 12.0)
+    };
+    assert_eq!(
+        green_card(2.0, vec![arm(Aim, 3.0), disabled.clone()]),
+        small_green(2.0)
+    );
+
+    // Unsorted input, two effective triggers. A six-pixel radius sets 20x zoom for both.
+    let card = green_card(2.0, vec![arm(Movement, 6.0), disabled, arm(Aim, 2.0)]);
+    for (center, radius) in [(266, 40), (758, 120)] {
+        for x in center - 122..center + 122 {
+            assert_eq!(
+                card.get_pixel(x, 280)[1] == 255,
+                (center - radius..center + radius).contains(&x)
+            );
+        }
     }
 }

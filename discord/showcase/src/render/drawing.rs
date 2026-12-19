@@ -1,6 +1,6 @@
 use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
-use super::style;
+use super::{Area, style};
 use crate::{Error, Result};
 
 pub(super) fn paint(color: [u8; 4]) -> Paint<'static> {
@@ -38,13 +38,15 @@ pub(super) fn background() -> Result<Pixmap> {
     Ok(output)
 }
 
-pub(super) fn grid(output: &mut Pixmap, step: f32) {
-    let x0 = style::PREVIEW_X;
-    let y0 = style::PREVIEW_Y;
-    let x1 = x0 + style::PREVIEW_W;
-    let y1 = y0 + style::PREVIEW_H;
-    let cx = (x0 + x1) / 2.0;
-    let cy = (y0 + y1) / 2.0;
+pub(super) fn grid(output: &mut Pixmap, step: f32, area: Area) {
+    let Area {
+        cx,
+        cy,
+        width,
+        height,
+    } = area;
+    let (x0, x1) = (cx - width / 2.0, cx + width / 2.0);
+    let (y0, y1) = (cy - height / 2.0, cy + height / 2.0);
     if step >= 8.0 {
         let mut dx = step;
         while cx + dx < x1 - 16.0 {
@@ -73,7 +75,7 @@ mod tests {
     #[test]
     fn central_axes_are_visible_over_grid() {
         let mut image = background().unwrap();
-        grid(&mut image, 38.0);
+        grid(&mut image, 38.0, Area::BASE);
         let cx = (style::PREVIEW_X + style::PREVIEW_W / 2.0) as u32;
         let cy = (style::PREVIEW_Y + style::PREVIEW_H / 2.0) as u32;
         assert_ne!(image.pixel(cx, cy - 10), image.pixel(cx + 10, cy - 10));
