@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.9.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.9.0) 2026-12-19
+
+- feat: Preview and rename crosshairs before importing them from files, CS2 or VALORANT codes, or Discord showcase posts. Discord sends the launch button in a private reply. ([#106](https://github.com/ohne-b/crosshair-rs/pull/106), [#108](https://github.com/ohne-b/crosshair-rs/pull/108))
+- feat: Turn on **Hardware acceleration** in Settings and reopen the editor to use the GPU. The editor falls back to software rendering when acceleration is unavailable. ([#96](https://github.com/ohne-b/crosshair-rs/pull/96))
+- feat: Choose the **OhneB** or **OLED** theme in Settings. ([#92](https://github.com/ohne-b/crosshair-rs/pull/92))
+- feat: Find answers in the offline **Help Center** and review local diagnostics before sharing them. The app does not save or upload the report. ([#88](https://github.com/ohne-b/crosshair-rs/pull/88), [#93](https://github.com/ohne-b/crosshair-rs/pull/93), [#94](https://github.com/ohne-b/crosshair-rs/pull/94), [#97](https://github.com/ohne-b/crosshair-rs/pull/97))
+- feat: See a check mark after copying diagnostics or duplicating selected layers. ([#97](https://github.com/ohne-b/crosshair-rs/pull/97))
+- fix: Keep large crosshair previews responsive while resizing at low zoom, and keep animation previews closer to their intended speed. ([#109](https://github.com/ohne-b/crosshair-rs/pull/109), [#100](https://github.com/ohne-b/crosshair-rs/pull/100))
+- fix: Prevent Windows file dialogs from stalling when importing or exporting. ([#105](https://github.com/ohne-b/crosshair-rs/pull/105))
+- feat: Share and copy compatible game codes on Discord. Showcase posts include clearer previews and more reliable preset attachments. ([#102](https://github.com/ohne-b/crosshair-rs/pull/102), [#103](https://github.com/ohne-b/crosshair-rs/pull/103), [#104](https://github.com/ohne-b/crosshair-rs/pull/104))
+- feat: The Discord bot can post Clipp-RS and Crosshair-RS installers in the same downloads channel. ([#98](https://github.com/ohne-b/crosshair-rs/pull/98))
+- feat: Try the crosshair editor in your browser on the project website. ([#87](https://github.com/ohne-b/crosshair-rs/pull/87))
+
 ## [v0.9.0-rc.2](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.9.0-rc.2) 2026-12-19
 
 - fix: Keep the editor preview responsive while resizing large crosshairs at low zoom. ([#109](https://github.com/ohne-b/crosshair-rs/pull/109))
