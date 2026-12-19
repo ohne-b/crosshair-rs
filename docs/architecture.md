@@ -603,8 +603,10 @@ against writes and deletion. Import commits the same bytes through the usual
 merge. An edited name applies only to the new copy. Cancel discards the lease. Local profile and all-data merges retain
 their existing behavior. Pasted codes use the same dialog.
 
-The showcase bot fetches the original post on each button click and returns a
-private Pages link with the signed Discord attachment URL in its fragment.
+The showcase bot first checks the signed JSON attachment URL Discord sends
+with the button click. If the URL is missing, expired or invalid, the bot
+fetches the original post for a fresh URL. It replies privately with a Pages
+link that carries the signed URL in its fragment.
 The static page clears the fragment and offers the registered editor protocol.
 The editor accepts Game Bar's open action or a bounded showcase attachment path.
 A second launch forwards the path over an authenticated session pipe. The editor

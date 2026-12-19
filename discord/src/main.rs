@@ -64,9 +64,10 @@ impl EventHandler for Bot {
         if let Interaction::Component(click) = &interaction {
             if click.guild_id == Some(self.guild)
                 && click.channel_id == self.showcase_channel
+                && click.message.channel_id == self.showcase_channel
                 && click.data.custom_id == showcase::TRY
                 && click.message.author.id == ctx.cache.current_user().id
-                && showcase::open(&ctx, click).await.is_err()
+                && showcase::open(&ctx.http, click).await.is_err()
             {
                 eprintln!("Could not reply to a showcase button.");
             }

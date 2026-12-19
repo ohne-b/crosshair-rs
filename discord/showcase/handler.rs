@@ -2,75 +2,9 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serenity::all::*;
 use tokio::sync::Semaphore;
 
-pub const TRY: &str = "showcase:try";
-
-fn launch_link(url: &str, channel: ChannelId, id: AttachmentId, filename: &str) -> Option<String> {
-    let prefix = format!("https://cdn.discordapp.com/attachments/{channel}/{id}/{filename}?");
-    let query = url.strip_prefix(&prefix)?;
-    if !filename.ends_with(".json")
-        || !filename
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
-        || !query.starts_with("ex=")
-        || !query
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b'&'))
-    {
-        return None;
-    }
-    let link = format!("https://ohne-b.github.io/crosshair-rs/try.html#{url}");
-    (link.len() <= 512).then_some(link)
-}
-
-pub async fn open(ctx: &Context, click: &ComponentInteraction) -> Result<()> {
-    click.defer_ephemeral(&ctx.http).await?;
-    // Bypass cached messages so Discord renews the signed CDN URL.
-    let link = ctx
-        .http
-        .get_message(click.channel_id, click.message.id)
-        .await
-        .ok()
-        .filter(|m| {
-            m.author.id == click.message.author.id
-                && m.channel_id == click.channel_id
-                && m.id == click.message.id
-        })
-        .and_then(|m| {
-            m.attachments
-                .iter()
-                .find_map(|file| launch_link(&file.url, m.channel_id, file.id, &file.filename))
-        });
-    let reply = EditInteractionResponse::new();
-    let reply = match link {
-        Some(url) => reply.components(vec![CreateActionRow::Buttons(vec![
-            CreateButton::new_link(url).label("Open Crosshair-RS"),
-        ])]),
-        None => reply
-            .content("Could not open this preset. Download the JSON file from the post instead."),
-    };
-    click.edit_response(&ctx.http, reply).await?;
-    Ok(())
-}
-
-#[test]
-fn private_link_binds_the_attachment_and_fits_a_button() {
-    let link = |url: &str| {
-        launch_link(
-            url,
-            ChannelId::new(1),
-            AttachmentId::new(2),
-            "a-shared-b.json",
-        )
-    };
-    let url = format!(
-        "https://cdn.discordapp.com/attachments/1/2/a-shared-b.json?ex=65d903de&is=65c68ede&hm={}&",
-        "b".repeat(64)
-    );
-    assert!(link(&url).unwrap().ends_with(&format!("#{url}")));
-    assert!(link(&url.replace("/1/", "/3/")).is_none());
-    assert!(link(&url.replace(".com/", ".com.evil/")).is_none());
-    assert!(link(&format!("{url}{}", "a".repeat(512))).is_none());
-}
+#[path = "links.rs"]
+mod links;
+pub use links::{TRY, open};
 
 pub fn command() -> CreateCommand {
     CreateCommand::new("showcase")
