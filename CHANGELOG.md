@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.9.0-rc.2](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.9.0-rc.2) 2026-12-19
+
+- fix: Keep the editor preview responsive while resizing large crosshairs at low zoom. ([#109](https://github.com/ohne-b/crosshair-rs/pull/109))
+- fix: The Discord showcase bot now uses the preset link from your click when available and refreshes it when needed. ([#108](https://github.com/ohne-b/crosshair-rs/pull/108))
+
 ## [v0.9.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.9.0-rc.1) 2026-12-19
 
 - feat: Preview and rename a crosshair before importing it from a file or game code. ([#106](https://github.com/ohne-b/crosshair-rs/pull/106))
