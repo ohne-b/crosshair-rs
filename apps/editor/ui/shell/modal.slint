@@ -16,11 +16,16 @@ export component Modal inherits Rectangle {
     TouchArea { clicked => { if Store.modal-kind == 4 { Store.action("modal-cancel", ""); } } }
     Rectangle {
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        width: min(500px * Theme.text-scale, parent.width - 48px); height: min(root.height - 48px, content.preferred-height);
+        width: min((Store.modal-kind == 7 ? 340px : 500px) * Theme.text-scale, parent.width - 48px); height: min(root.height - 48px, content.preferred-height);
         background: Theme.surface; border-width: 1px; border-color: Theme.border; border-radius: 12px;
         content := VerticalLayout {
             padding: 20px; spacing: 16px;
-            Text { text: Store.modal-title; color: Theme.text; font-size: 16px * Theme.text-scale; font-weight: 600; height: 24px * Theme.text-scale; vertical-stretch: 0; }
+            if Store.modal-kind != 7: Text { text: Store.modal-title; overflow: elide; color: Theme.text; font-size: 16px * Theme.text-scale; font-weight: 600; height: 24px * Theme.text-scale; vertical-stretch: 0; }
+            if Store.modal-kind == 7: EditField {
+                enabled: true; text: Store.modal-text; placeholder: "Crosshair name";
+                edited(value) => { Store.modal-text = value; Store.modal-message = ""; }
+                accepted(value) => { Store.action("modal-confirm", value); }
+            }
             if Store.modal-message != "": message-scroll := ScrollView { horizontal-scrollbar-policy: always-off; content-width: self.visible-width; height: min(message.preferred-height + 4px, root.height - 240px); message := Text { width: message-scroll.visible-width - 12px; text: Store.modal-message; color: Theme.muted; font-size: 12px * Theme.text-scale; wrap: word-wrap; } }
             if Store.modal-kind == 2: EditField { enabled: true; text: Store.modal-text; label: Store.modal-title; edited(value) => { Store.modal-text = value; } accepted(value) => { Store.action("modal-confirm", value); } }
             if Store.modal-kind == 7: Rectangle {

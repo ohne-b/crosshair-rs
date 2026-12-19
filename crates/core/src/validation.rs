@@ -242,6 +242,10 @@ fn validate_layer_inner(layer: &Layer, assets: Option<&BTreeMap<Id, Asset>>) -> 
     Ok(())
 }
 
+pub fn validate_preset_name(value: &str) -> Result {
+    name(value, "preset.name")
+}
+
 pub fn validate_preset(preset: &Preset, assets: &BTreeMap<Id, Asset>) -> Result {
     validate_preset_inner(preset, Some(assets))
 }
@@ -252,7 +256,7 @@ pub fn validate_preset_geometry(preset: &Preset) -> Result {
 
 fn validate_preset_inner(preset: &Preset, assets: Option<&BTreeMap<Id, Asset>>) -> Result {
     require(!preset.id.is_nil(), "preset.id", "ID cannot be empty")?;
-    name(&preset.name, "preset.name")?;
+    validate_preset_name(&preset.name)?;
     require(
         preset.layers.len() <= MAX_LAYERS,
         "preset.layers",

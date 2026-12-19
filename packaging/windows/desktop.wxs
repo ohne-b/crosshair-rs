@@ -63,7 +63,7 @@
           <RegistryValue Value="URL:$(var.ProductName)" Type="string"/>
           <RegistryValue Name="URL Protocol" Value="" Type="string"/>
           <RegistryValue Key="DefaultIcon" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot;,0" Type="string"/>
-          <RegistryValue Key="shell\open\command" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot;" Type="string"/>
+          <RegistryValue Key="shell\open\command" Value="&quot;[INSTALLFOLDER]crosshair-editor.exe&quot; --protocol &quot;%1&quot;" Type="string"/>
         </RegistryKey>
         <RegistryKey Root="HKMU" Key="Software\Classes\$(var.Protocol)-engine">
           <RegistryValue Value="URL:$(var.ProductName) engine" Type="string"/>

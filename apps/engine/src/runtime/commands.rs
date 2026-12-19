@@ -310,11 +310,23 @@ impl Runtime {
                 self.queue(Job::BeginStage { owner, purpose }, pending)?;
                 return Ok(None);
             }
-            Command::CommitStaging { token } => {
+            Command::PreviewImport { token, preset_only } => {
+                self.queue(
+                    Job::PreviewImport {
+                        owner,
+                        token,
+                        preset_only,
+                    },
+                    pending,
+                )?;
+                return Ok(None);
+            }
+            Command::CommitStaging { token, import_name } => {
                 pending.after = After::Staged;
                 self.queue(
                     Job::CommitStage {
                         owner,
+                        import_name,
                         token,
                         state: Box::new(self.app.state.clone()),
                     },

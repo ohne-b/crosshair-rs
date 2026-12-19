@@ -143,6 +143,20 @@ impl Runtime {
                     }
                 }
             }
+            WorkReply::ImportPreview(token, Some((name, raster))) => {
+                return Ok(Some(Reply::ImportPreview {
+                    token,
+                    name,
+                    width: raster.width,
+                    height: raster.height,
+                    pixels: raster.pixels,
+                }));
+            }
+            WorkReply::ImportPreview(_, None) => {
+                return Ok(Some(Reply::Ack {
+                    document_revision: None,
+                }));
+            }
             WorkReply::Stage(stage) => {
                 return Ok(Some(Reply::Staging {
                     token: stage.token,

@@ -33,8 +33,14 @@ pub enum Job {
         owner: Id,
         purpose: StagingPurpose,
     },
+    PreviewImport {
+        owner: Id,
+        token: Id,
+        preset_only: bool,
+    },
     CommitStage {
         owner: Id,
+        import_name: Option<String>,
         token: Id,
         state: Box<AppState>,
     },
@@ -84,6 +90,7 @@ pub enum WorkReply {
         revision: u64,
         cleanup_error: Option<String>,
     },
+    ImportPreview(Id, Option<(String, crosshair_renderer::Raster)>),
     Stage(Stage),
     Staged(Staged),
     Discarded {
@@ -219,13 +226,23 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
                     .map(|error| error.to_string()),
             }
         }
+        Job::PreviewImport {
+            owner,
+            token,
+            preset_only,
+        } => WorkReply::ImportPreview(
+            token,
+            store.preview_import(owner, token, preset_only, rendering(renderer)?)?,
+        ),
         Job::BeginStage { owner, purpose } => WorkReply::Stage(store.stage_begin(owner, purpose)?),
         Job::CommitStage {
             owner,
+            import_name,
             token,
             state,
         } => {
-            let staged = store.stage_commit(owner, token, &state, rendering(renderer)?)?;
+            let staged =
+                store.stage_commit(owner, token, import_name, &state, rendering(renderer)?)?;
             if let Staged::Document { preset, .. } = &staged {
                 validate_preset_scales(store, rendering(renderer)?, &state, preset)?;
             }
@@ -498,6 +515,7 @@ mod tests {
                 &mut None,
                 Job::CommitStage {
                     owner,
+                    import_name: None,
                     token: stage.token,
                     state: Box::new(state.clone())
                 }

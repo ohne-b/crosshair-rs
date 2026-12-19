@@ -6,23 +6,39 @@ impl App {
         let ui = self.window()?;
         ui.global::<Store>()
             .set_code_preview(slint::Image::default());
-        self.show_modal(7, &preset.name, "", "Save to library", "", "");
+        self.show_modal(7, &preset.name, "", "Import", "", &preset.name);
         self.modal = Modal::ImportCode(Box::new(preset));
         self.render();
         Ok(())
     }
 
     pub(super) fn confirm_modal(&mut self, value: &str, alternate: bool) -> Result<()> {
-        if matches!(self.modal, Modal::ImportCode(_)) {
+        let mut import_name = None;
+        if matches!(self.modal, Modal::ImportCode(_) | Modal::ImportFile(_)) {
             let ui = self.window()?;
-            if !ui.global::<Store>().get_can_save_code() {
+            let store = ui.global::<Store>();
+            if !store.get_can_save_code() {
                 return Ok(());
+            }
+            if value != store.get_modal_title().as_str() {
+                let name = value.trim();
+                if let Err(error) = validation::validate_preset_name(name) {
+                    store.set_modal_message(format!("Name {}", error.message).into());
+                    return Ok(());
+                }
+                import_name = Some(name.to_owned());
             }
         }
         let modal = std::mem::replace(&mut self.modal, Modal::None);
         self.hide_modal();
         match modal {
-            Modal::ImportCode(preset) => {
+            Modal::ImportFile(token) => {
+                self.send("import", Command::CommitStaging { token, import_name })?
+            }
+            Modal::ImportCode(mut preset) => {
+                if let Some(name) = import_name {
+                    preset.name = name;
+                }
                 self.send("import-code", Command::AddPreset { preset: *preset })?;
             }
             Modal::RenamePreset(id) => {

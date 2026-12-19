@@ -41,6 +41,8 @@ use windows::Win32::{
 thread_local! { static APPLICATION: RefCell<Weak<RefCell<App>>> = const { RefCell::new(Weak::new()) }; }
 thread_local! { static EVENTS: RefCell<VecDeque<Event>> = const { RefCell::new(VecDeque::new()) }; }
 enum Event {
+    #[cfg(windows)]
+    Showcase(Result<Vec<u8>>),
     ViewportChanged,
     Engine(u64, client::Event),
     Preview(preview::Event),
@@ -132,6 +134,7 @@ enum Capture {
 enum Modal {
     None,
     ImportCode(Box<Preset>),
+    ImportFile(Id),
     Menu(Vec<(String, String)>),
     RenamePreset(Id),
     RenameLayer(Id),
@@ -258,11 +261,15 @@ pub(crate) struct App {
 }
 
 pub fn run() -> Result<()> {
-    let options = Options::parse()?;
+    let (options, link) = Options::parse()?;
+    let normal = options.scope == "app";
     let scope = crosshair_platform::identity::instance_scope(&options.scope)?;
     let Some(instance) =
         frame::Instance::acquire(&scope).context("Could not initialize the editor instance")?
     else {
+        if let Some(link) = link {
+            crate::platform::showcase::forward(&link)?;
+        }
         return Ok(());
     };
     unsafe {
@@ -283,7 +290,13 @@ pub fn run() -> Result<()> {
     let renderer = startup.renderer;
     let ready = Rc::new(std::cell::Cell::new(false));
     let result = renderer.run(&ready, || {
-        run_window(scope, client.clone(), startup, ready.clone())
+        run_window(
+            scope,
+            client.clone(),
+            startup,
+            ready.clone(),
+            normal.then_some(link),
+        )
     });
     client.stop();
     if let Err(error) = &result
@@ -308,6 +321,7 @@ fn run_window(
     client: Client,
     startup: renderer::Startup,
     ready: Rc<std::cell::Cell<bool>>,
+    activation: Option<Option<String>>,
 ) -> Result<()> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -557,6 +571,9 @@ fn run_window(
         EventResult::Propagate
     });
     ui.show().context("Could not show the editor window")?;
+    if let Some(link) = activation {
+        crate::platform::showcase::listen(link, |result| post(Event::Showcase(result)))?;
+    }
     let result = slint::run_event_loop();
     app.borrow().preview.stop();
     result?;
@@ -677,6 +694,9 @@ impl App {
         });
     }
     fn request_close(&mut self) -> Result<()> {
+        if matches!(self.modal, Modal::ImportFile(_) | Modal::ImportCode(_)) {
+            self.hide_modal();
+        }
         self.stop_playback();
         self.show_animated_target()?;
         self.cancel_capture()?;

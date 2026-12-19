@@ -20,6 +20,15 @@ impl App {
             }
         }
         match event {
+            #[cfg(windows)]
+            Event::Showcase(result) => {
+                let bytes = result?;
+                anyhow::ensure!(
+                    matches!(self.modal, Modal::None) && !self.closing,
+                    "Close the current dialog and try again."
+                );
+                self.client.showcase(bytes)?;
+            }
             Event::Maximized(value) => self.window()?.global::<Store>().set_window_maximized(value),
             Event::CaptionHover(value) => {
                 let ui = self.window()?;
@@ -367,6 +376,33 @@ impl App {
                 } else if tag == "install-flush" {
                     self.install_requested = false;
                     self.send("update", Command::InstallUpdate)?;
+                } else if let Reply::ImportPreview {
+                    token,
+                    name,
+                    width,
+                    height,
+                    pixels,
+                } = reply
+                {
+                    if self.window()?.global::<Store>().get_modal_kind() != 0
+                        || self.closing
+                        || self.capture.is_some()
+                    {
+                        self.send("discard-import", Command::DiscardStaging { token })?;
+                        anyhow::bail!("Finish the current action and try again.")
+                    }
+                    let raster = crosshair_renderer::Raster {
+                        width,
+                        height,
+                        pixels,
+                        origin: [0, 0],
+                    };
+                    self.window()?
+                        .global::<Store>()
+                        .set_code_preview(preview::image(&raster));
+                    self.show_modal(7, &name, "", "Import", "", &name);
+                    self.modal = Modal::ImportFile(token);
+                } else if tag == "discard-import" {
                 } else if tag == "image" {
                     if let Reply::Asset { id, width, height } = reply {
                         self.image_ready = Some((id, width, height));
@@ -524,6 +560,10 @@ impl App {
                 self.refresh_document();
             }
             Event::Engine(_, client::Event::Disconnected(message)) => {
+                if matches!(self.modal, Modal::ImportFile(_)) {
+                    self.modal = Modal::None;
+                    self.hide_modal();
+                }
                 self.window()?
                     .global::<Store>()
                     .set_startup_read(StartupRead::Unavailable);

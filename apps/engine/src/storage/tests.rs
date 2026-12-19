@@ -39,7 +39,8 @@ fn add_image(
             "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='6'><rect width='8' height='6' fill='{color}'/></svg>"
         ),
     )?;
-    let Staged::Image { id, asset } = store.stage_commit(owner, stage.token, state, renderer)?
+    let Staged::Image { id, asset } =
+        store.stage_commit(owner, stage.token, None, state, renderer)?
     else {
         panic!("Expected image");
     };
@@ -58,7 +59,7 @@ fn import_file(
     let stage = store.stage_begin(owner, StagingPurpose::Import { replace })?;
     fs::copy(path, &stage.path)?;
     let Staged::Import { candidate, .. } =
-        store.stage_commit(owner, stage.token, state, renderer)?
+        store.stage_commit(owner, stage.token, None, state, renderer)?
     else {
         panic!("Expected import");
     };
@@ -281,14 +282,14 @@ fn staging_is_owned_bounded_and_removed_on_disconnect_or_failure() -> Result<()>
     assert!(store.discard_staging(Id::new_v4(), stage.token).is_err());
     assert!(
         store
-            .stage_commit(Id::new_v4(), stage.token, &state, &mut renderer)
+            .stage_commit(Id::new_v4(), stage.token, None, &state, &mut renderer)
             .is_err()
     );
     assert!(stage.path.exists());
     fs::write(&stage.path, b"invalid image")?;
     assert!(
         store
-            .stage_commit(owner, stage.token, &state, &mut renderer)
+            .stage_commit(owner, stage.token, None, &state, &mut renderer)
             .is_err()
     );
     assert!(!stage.path.exists());
@@ -305,7 +306,7 @@ fn staging_is_owned_bounded_and_removed_on_disconnect_or_failure() -> Result<()>
         .set_len(MAX_PORTABLE_BYTES + 1)?;
     assert!(
         store
-            .stage_commit(owner, stage.token, &state, &mut renderer)
+            .stage_commit(owner, stage.token, None, &state, &mut renderer)
             .is_err()
     );
     assert!(!stage.path.exists());
@@ -328,6 +329,88 @@ fn image_content_is_deduplicated_verified_and_never_overwritten() -> Result<()> 
     fs::write(store.asset_path(id), b"tampered")?;
     assert!(store.read_asset(&state, id).is_err());
     assert!(store.load().is_err());
+    Ok(())
+}
+
+#[test]
+fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
+    let source_dir = tempfile::tempdir()?;
+    let target_dir = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut source = Store::open(source_dir.path())?;
+    let mut target = Store::open(target_dir.path())?;
+    let mut renderer = Renderer::new()?;
+    let mut state = AppState::default();
+    let image = add_image(&mut source, &mut state, &mut renderer, "red")?;
+    state.presets[0].layers[0].content = Content::Image(Image::new(image, 8.0, 6.0));
+    let preset = &state.presets[0];
+    let path = exports.path().join("preset.json");
+    source.export(
+        &state,
+        ExportKind::Preset { preset: preset.id },
+        &path,
+        &mut renderer,
+    )?;
+    let owner = Id::new_v4();
+    let original = fs::read(&path)?;
+    for confirm in [false, true] {
+        let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
+        fs::copy(&path, &stage.path)?;
+        assert!(
+            target
+                .preview_import(Id::new_v4(), stage.token, true, &mut renderer)
+                .is_err()
+        );
+        let (name, preview) = target
+            .preview_import(owner, stage.token, true, &mut renderer)?
+            .unwrap();
+        assert_eq!(name, preset.name);
+        let expected = renderer
+            .render(preset, 1.0, &|id| source.read_asset(&state, id))?
+            .thumbnail(96, 1.0)?;
+        assert_eq!(preview.pixels, expected.pixels);
+        assert!(target.pending_assets.borrow().is_empty());
+        #[cfg(windows)]
+        assert!(fs::write(&stage.path, b"changed").is_err());
+        if confirm {
+            let current = AppState::default();
+            let Staged::Import {
+                candidate,
+                replace: false,
+            } = target.stage_commit(
+                owner,
+                stage.token,
+                Some("Mint".into()),
+                &current,
+                &mut renderer,
+            )?
+            else {
+                panic!("expected import")
+            };
+            assert_eq!(candidate.presets[..current.presets.len()], current.presets);
+            assert_eq!(candidate.presets.last().unwrap().name, "Mint");
+            assert_ne!(candidate.presets.last().unwrap().id, preset.id);
+            assert_eq!(fs::read(&path)?, original);
+        } else {
+            assert!(target.discard_staging(owner, stage.token)?);
+        }
+        assert!(!stage.path.exists());
+    }
+    let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
+    let all = exports.path().join("all.json");
+    source.export(&state, ExportKind::All, &all, &mut renderer)?;
+    fs::copy(all, &stage.path)?;
+    assert!(
+        target
+            .preview_import(owner, stage.token, true, &mut renderer)
+            .is_err()
+    );
+    assert!(
+        target
+            .preview_import(owner, stage.token, false, &mut renderer)?
+            .is_none()
+    );
+    target.discard_staging(owner, stage.token)?;
     Ok(())
 }
 
@@ -550,7 +633,7 @@ fn staged_document_rejects_wrong_target_or_revision_without_replacing_state() ->
     fs::write(&stage.path, serde_json::to_vec(&state.presets[0])?)?;
     assert!(
         store
-            .stage_commit(owner, stage.token, &state, &mut renderer)
+            .stage_commit(owner, stage.token, None, &state, &mut renderer)
             .is_err()
     );
     let stage = store.stage_begin(
@@ -564,7 +647,7 @@ fn staged_document_rejects_wrong_target_or_revision_without_replacing_state() ->
     fs::write(&stage.path, serde_json::to_vec(&state.presets[1])?)?;
     assert!(
         store
-            .stage_commit(owner, stage.token, &state, &mut renderer)
+            .stage_commit(owner, stage.token, None, &state, &mut renderer)
             .is_err()
     );
     Ok(())
@@ -622,7 +705,7 @@ fn portable_component_limits_apply_before_unbounded_string_allocation() -> Resul
     drop(file);
     assert!(
         store
-            .stage_commit(owner, stage.token, &state, &mut renderer)
+            .stage_commit(owner, stage.token, None, &state, &mut renderer)
             .is_err()
     );
     assert!(!stage.path.exists());
@@ -667,7 +750,7 @@ fn exporting_unsent_draft_never_mutates_authoritative_state() -> Result<()> {
         )?;
         fs::write(&stage.path, serde_json::to_vec(&draft)?)?;
         assert!(matches!(
-            store.stage_commit(owner, stage.token, &state, &mut renderer)?,
+            store.stage_commit(owner, stage.token, None, &state, &mut renderer)?,
             Staged::Exported
         ));
         assert!(destination.exists());
@@ -715,7 +798,7 @@ fn save_queued_before_asset_publication_cannot_collect_new_adoptions() -> Result
     let stage = store.stage_begin(owner, StagingPurpose::Image)?;
     fs::write(&stage.path, b"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><rect width='4' height='4'/></svg>")?;
     let Staged::Image { id, asset } =
-        store.stage_commit(owner, stage.token, &state, &mut renderer)?
+        store.stage_commit(owner, stage.token, None, &state, &mut renderer)?
     else {
         panic!("Expected image");
     };
