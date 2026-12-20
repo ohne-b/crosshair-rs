@@ -125,9 +125,22 @@ mod tests {
     #[test]
     fn designs_are_valid_editable_and_copies_are_independent() -> anyhow::Result<()> {
         let designs = presets();
-        assert_eq!(designs.len(), 10);
+        assert_eq!(designs.len(), 102);
+        let ids = designs
+            .iter()
+            .map(|p| p.id)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids.len(), designs.len());
         let mut renderer = crosshair_renderer::Renderer::new()?;
+        assert!(crosshair_core::browse::preset(Id::nil()).is_none());
         for preset in &designs {
+            let equipped = crosshair_core::browse::preset(preset.id).unwrap();
+            assert_eq!(equipped.name, preset.name);
+            assert_eq!(equipped.layers.len(), preset.layers.len());
+            for (a, b) in equipped.layers.iter().zip(&preset.layers) {
+                assert_eq!(a.content, b.content);
+                assert_eq!(a.effects, b.effects);
+            }
             crosshair_core::validation::validate_preset_geometry(preset)?;
             assert!(
                 preset
@@ -148,6 +161,28 @@ mod tests {
             designs.iter().map(|p| p.id).collect::<Vec<_>>(),
             presets().iter().map(|p| p.id).collect::<Vec<_>>()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn layered_player_presets_match_primary_game_codes() -> anyhow::Result<()> {
+        let mut renderer = crosshair_renderer::Renderer::new()?;
+        let catalog = presets();
+        let players = crosshair_core::browse::section(&catalog, 2);
+        for (name, code) in [
+            (
+                "Jinggg",
+                "0;s;1;P;c;5;o;1;f;0;m;1;0t;3;0l;0;0v;1;0g;1;0o;0;0a;1;0f;0;1t;1;1l;4;1g;1;1o;0;1a;1;1m;0;1f;0",
+            ),
+            ("ZmjjKK", "0;P;h;0;d;1;f;0;0l;2;0v;2;0g;1;0o;1;0f;0;1b;0"),
+            (
+                "Sacy",
+                "0;P;c;5;o;1;0t;1;0l;4;0o;1;0a;1;0f;0;1t;3;1o;2;1a;1;1m;0;1f;0",
+            ),
+        ] {
+            let preset = players.iter().find(|p| p.name == name).unwrap();
+            crate::features::game_codes::verify_export(&mut renderer, preset, code)?;
+        }
         Ok(())
     }
 }

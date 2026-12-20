@@ -1672,7 +1672,8 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     slint::platform::update_timers_and_animations();
 
     let mut renderer = crosshair_renderer::Renderer::new()?;
-    let rows = crate::features::browse::presets()
+    let catalog = crate::features::browse::presets();
+    let rows = crosshair_core::browse::section(&catalog, 0)
         .iter()
         .map(|p| {
             let raster = renderer.render(p, 1.0, &|_| anyhow::bail!("Unexpected image"))?;
@@ -1702,7 +1703,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         .into(),
     );
     events.borrow_mut().clear();
-    click(&ui, 270.0, 246.0);
+    click(&ui, 378.0, 246.0);
     assert_eq!(
         *events.borrow(),
         [("equip-browse".into(), rows[0].id.to_string())]
@@ -1724,7 +1725,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     );
     store.set_browse_saving(false);
     store.set_connected(false);
-    click(&ui, 270.0, 246.0);
+    click(&ui, 378.0, 246.0);
     key(&ui, Key::Return);
     assert!(
         events.borrow().is_empty(),
@@ -1737,7 +1738,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         events.borrow().is_empty(),
         "Built-ins cannot be renamed or deleted"
     );
-    click(&ui, 277.0, 213.0);
+    click(&ui, 465.0, 213.0);
     assert_eq!(
         *events.borrow(),
         [("save-browse".into(), rows[0].id.to_string())]
@@ -1778,13 +1779,13 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     assert_eq!(store.get_browse_saved(), id);
     assert!(!store.get_browse_saving());
     events.borrow_mut().clear();
-    click(&ui, 277.0, 213.0);
+    click(&ui, 465.0, 213.0);
     assert!(
         events.borrow().is_empty(),
         "The checkmark only confirms the save"
     );
 
-    let position = slint::LogicalPosition::new(277.0, 213.0);
+    let position = slint::LogicalPosition::new(465.0, 213.0);
     let button = slint::platform::PointerEventButton::Left;
     ui.window()
         .dispatch_event(WindowEvent::PointerPressed { position, button });
@@ -1798,9 +1799,33 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         "A click that began on the checkmark must not save"
     );
 
-    click(&ui, 277.0, 213.0);
+    click(&ui, 465.0, 213.0);
     assert_eq!(*events.borrow(), [("save-browse".into(), id.into())]);
     snapshot(&window, "browse.png")?;
+    events.borrow_mut().clear();
+    click(&ui, 150.0, 245.0);
+    click(&ui, 150.0, 287.0);
+    assert_eq!(
+        *events.borrow(),
+        [
+            ("browse-section".into(), "1".into()),
+            ("browse-section".into(), "2".into()),
+        ]
+    );
+    assert_eq!(app.browse_previews().count(), 10);
+    app.status.selected_preset = Some(rows[0].id.parse()?);
+    for (index, query, count) in [("1", "m0NESY", 44), ("2", "TenZ", 48), ("0", "Shotgun", 10)] {
+        app.action("browse-section", index)?;
+        assert_eq!(
+            app.browse_previews().count(),
+            count + usize::from(index != "0")
+        );
+        assert_eq!(store.get_presets().row_count(), count);
+        app.action("search", &query.to_lowercase())?;
+        assert_eq!(store.get_presets().row_count(), 1);
+        assert_eq!(store.get_presets().row_data(0).unwrap().name, query);
+    }
+    assert!(app.action("browse-section", "3").is_err());
     click(&ui, 220.0, 80.0);
     assert!(!store.get_browsing());
     slint::platform::update_timers_and_animations();

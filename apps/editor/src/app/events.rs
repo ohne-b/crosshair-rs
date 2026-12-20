@@ -201,6 +201,7 @@ impl App {
                     }
                     self.refresh_status();
                     if selection_changed {
+                        self.request_missing_browse_previews();
                         self.refresh_library();
                     }
                     if revision > self.state.revision && self.inflight.is_none() {
@@ -284,6 +285,7 @@ impl App {
                     let store = ui.global::<Store>();
                     if let Reply::Status { status } = reply {
                         accept_status(&mut self.status, status);
+                        self.request_missing_browse_previews();
                         store.set_startup_read(StartupRead::Ready);
                         self.refresh_status();
                     } else {

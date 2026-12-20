@@ -4,6 +4,26 @@ use crate::{
 
 /// Built-in designs use native geometry, so saved copies need no image assets.
 pub fn presets() -> Vec<Preset> {
+    defaults()
+        .chain(CS2.iter().chain(VALORANT).map(player_preset))
+        .collect()
+}
+
+const BASE: u128 = 0x43524200000000000000000000000000;
+
+/// Equipping one player should not construct the entire collection in the engine.
+pub fn preset(id: Id) -> Option<Preset> {
+    let suffix = id.as_u128().checked_sub(BASE)?;
+    if suffix <= DEFAULT_COUNT as u128 {
+        return defaults().find(|p| p.id == id);
+    }
+    CS2.iter()
+        .chain(VALORANT)
+        .find(|p| p.0 == suffix)
+        .map(player_preset)
+}
+
+fn defaults() -> impl Iterator<Item = Preset> {
     let red = Color::rgba(255, 0, 0, 255);
     let white = Color::rgba(255, 255, 255, 255);
     let cross = |name: &str, color, length, gap| {
@@ -169,7 +189,7 @@ pub fn presets() -> Vec<Preset> {
         layer.transform.rotation = rotation;
         nine_reg.push(layer);
     }
-    let designs = [
+    let designs: [(&str, Vec<Layer>); DEFAULT_COUNT] = [
         ("Shotgun", shotgun),
         ("Blue outline", outlined(Color::rgba(0, 0, 255, 204))),
         (
@@ -208,12 +228,193 @@ pub fn presets() -> Vec<Preset> {
         .into_iter()
         .enumerate()
         .map(|(index, (name, layers))| Preset {
-            id: Id::from_u128(0x43524200000000000000000000000000 + index as u128 + 1),
+            id: Id::from_u128(BASE + index as u128 + 1),
             name: name.into(),
             layers,
             revision: 0,
             modified_order: 0,
             favorite: false,
         })
-        .collect()
 }
+
+const DEFAULT_COUNT: usize = 10;
+pub const COUNTS: [i32; 3] = [
+    DEFAULT_COUNT as i32,
+    CS2.len() as i32,
+    VALORANT.len() as i32,
+];
+
+pub fn section(catalog: &[Preset], index: i32) -> &[Preset] {
+    let end = DEFAULT_COUNT + CS2.len();
+    let range = match index {
+        0 => 0..DEFAULT_COUNT,
+        1 => DEFAULT_COUNT..end,
+        2 => end..end + VALORANT.len(),
+        _ => return &[],
+    };
+    catalog.get(range).unwrap_or_default()
+}
+
+// Keep the ID suffix stable when reordering. Each layer stores horizontal and
+// vertical length, thickness, gap and opacity. Zero lengths denote a square dot.
+type Arms = [u8; 5];
+type Player = (u128, &'static str, [u8; 3], &'static [Arms], (f32, u8));
+
+fn player_preset(&(id, name, [r, g, b], parts, (outline, opacity)): &Player) -> Preset {
+    let mut layers = Vec::new();
+    for &[horizontal, vertical, thickness, gap, alpha] in parts {
+        let color = Color::rgba(r, g, b, alpha);
+        let mut add = |name, length: u8, enabled_arms| {
+            let mut layer = Layer::new(
+                name,
+                Content::Crosshair(Crosshair {
+                    color,
+                    length: length.into(),
+                    thickness: thickness.into(),
+                    gap: gap.into(),
+                    enabled_arms,
+                    dot: Dot {
+                        enabled: length == 0,
+                        shape: crate::DotShape::Square,
+                        diameter: thickness.into(),
+                        color,
+                        blur: 0.0,
+                    },
+                    ..Default::default()
+                }),
+            );
+            if outline > 0.0 {
+                layer.effects.outline.enabled = true;
+                layer.effects.outline.thickness = outline;
+                layer.effects.outline.color.a = opacity;
+            }
+            layers.push(layer);
+        };
+        if horizontal == vertical {
+            add(
+                if horizontal == 0 {
+                    "Center dot"
+                } else {
+                    "Crosshair"
+                },
+                horizontal,
+                vec![true; 4],
+            );
+        } else {
+            if horizontal > 0 {
+                add("Horizontal", horizontal, vec![true, false, true, false]);
+            }
+            if vertical > 0 {
+                add("Vertical", vertical, vec![false, true, false, true]);
+            }
+        }
+    }
+    Preset {
+        id: Id::from_u128(BASE + id),
+        name: name.into(),
+        layers,
+        revision: 0,
+        modified_order: 0,
+        favorite: false,
+    }
+}
+
+#[rustfmt::skip]
+const CS2: &[Player] = &[
+    (1006, "910", [255, 255, 255], &[[2, 2, 2, 1, 200]], (0.0, 255)),
+    (1023, "apEX", [255, 255, 0], &[[3, 3, 2, 2, 200]], (0.0, 255)),
+    (1018, "Ax1Le", [0, 255, 255], &[[2, 2, 2, 1, 255]], (1.0, 255)),
+    (1014, "b1t", [0, 255, 0], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1036, "Boombl4", [0, 255, 255], &[[2, 2, 2, 1, 200]], (0.0, 255)),
+    (1011, "broky", [255, 255, 0], &[[4, 4, 2, 2, 200]], (0.0, 255)),
+    (1035, "degster", [0, 255, 255], &[[2, 2, 2, 2, 255]], (0.0, 255)),
+    (1009, "device", [0, 255, 155], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1001, "donk", [255, 255, 0], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1044, "electronic", [0, 255, 0], &[[4, 4, 1, 2, 255]], (0.0, 255)),
+    (1013, "EliGE", [0, 255, 0], &[[6, 6, 2, 0, 255]], (1.0, 255)),
+    (1020, "FalleN", [255, 255, 0], &[[4, 4, 2, 0, 255]], (0.0, 255)),
+    (1040, "flameZ", [0, 255, 255], &[[3, 3, 1, 3, 255], [0, 0, 1, 0, 255]], (0.0, 255)),
+    (1010, "frozen", [0, 255, 0], &[[2, 2, 2, 1, 255]], (0.5, 150)),
+    (1021, "gla1ve", [0, 255, 0], &[[4, 4, 2, 2, 255]], (0.0, 255)),
+    (1033, "hades", [0, 255, 0], &[[2, 2, 2, 2, 255]], (0.0, 255)),
+    (1026, "iM", [0, 255, 255], &[[4, 4, 1, 3, 250]], (0.0, 255)),
+    (1031, "jabbi", [255, 255, 255], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1024, "Jame", [250, 250, 250], &[[0, 0, 1, 0, 255]], (1.0, 255)),
+    (1027, "Jimpphat", [0, 255, 145], &[[2, 2, 3, 1, 255]], (0.0, 255)),
+    (1015, "jL", [0, 255, 135], &[[3, 3, 1, 2, 255]], (0.0, 255)),
+    (1017, "karrigan", [0, 255, 0], &[[4, 4, 2, 1, 255]], (0.0, 255)),
+    (1041, "kennyS", [0, 255, 0], &[[2, 2, 1, 1, 200]], (0.0, 255)),
+    (1039, "kyousuke", [255, 255, 0], &[[2, 2, 3, 1, 255]], (0.0, 255)),
+    (1004, "m0NESY", [0, 255, 255], &[[2, 2, 1, 1, 255]], (0.0, 255)),
+    (1025, "Magisk", [0, 255, 135], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1037, "malbsMd", [0, 255, 0], &[[2, 2, 1, 3, 255]], (0.5, 255)),
+    (1029, "matys", [0, 255, 255], &[[10, 10, 1, 7, 255]], (0.0, 255)),
+    (1038, "molodoy", [255, 255, 255], &[[3, 3, 1, 2, 255]], (0.0, 255)),
+    (1016, "NAF", [0, 255, 145], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1003, "NiKo", [0, 255, 145], &[[2, 2, 3, 2, 255]], (0.0, 255)),
+    (1008, "ropz", [0, 255, 0], &[[4, 4, 1, 2, 255]], (0.0, 255)),
+    (1005, "s1mple", [0, 255, 255], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1043, "ScreaM", [0, 255, 0], &[[0, 0, 2, 0, 255]], (1.0, 255)),
+    (1007, "sh1ro", [0, 255, 0], &[[3, 3, 1, 2, 200]], (0.0, 255)),
+    (1030, "siuhy", [0, 255, 255], &[[4, 4, 1, 2, 200]], (0.0, 255)),
+    (1032, "tabseN", [255, 255, 0], &[[4, 4, 1, 2, 255]], (0.0, 255)),
+    (1012, "Twistzz", [0, 255, 255], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1042, "w0nderful", [0, 255, 57], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (1034, "Wicadia", [0, 255, 53], &[[4, 4, 1, 2, 255]], (0.0, 255)),
+    (1022, "XANTARES", [50, 250, 50], &[[5, 5, 1, 5, 255]], (0.0, 255)),
+    (1028, "xertioN", [0, 0, 255], &[[4, 4, 2, 3, 255]], (1.0, 255)),
+    (1019, "yuurih", [0, 255, 0], &[[2, 2, 3, 2, 255]], (0.0, 255)),
+    (1002, "ZywOo", [218, 234, 123], &[[2, 2, 2, 2, 220]], (0.0, 255)),
+];
+
+#[rustfmt::skip]
+const VALORANT: &[Player] = &[
+    (2014, "Alfajer", [255, 255, 255], &[[2, 2, 2, 2, 255]], (0.0, 255)),
+    (2002, "aspas", [255, 255, 255], &[[4, 4, 2, 0, 255]], (0.0, 255)),
+    (2020, "Asuna", [255, 255, 255], &[[2, 2, 1, 3, 255]], (1.0, 255)),
+    (2031, "AvovA", [0, 255, 255], &[[4, 4, 2, 2, 255]], (0.0, 255)),
+    (2048, "benjyfishy", [255, 0, 0], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (2012, "Boaster", [0, 255, 255], &[[0, 0, 4, 0, 255]], (1.0, 255)),
+    (2034, "BONECOLD", [255, 255, 255], &[[3, 3, 2, 3, 255]], (1.0, 255)),
+    (2025, "Boostio", [255, 255, 255], &[[1, 1, 6, 3, 255]], (0.0, 255)),
+    (2036, "BuZz", [0, 255, 255], &[[2, 2, 1, 2, 255]], (1.0, 255)),
+    (2032, "ceNder", [255, 255, 0], &[[2, 2, 1, 3, 255]], (1.0, 255)),
+    (2026, "Chronicle", [255, 0, 0], &[[2, 2, 1, 2, 255]], (1.0, 255)),
+    (2007, "cNed", [255, 255, 255], &[[5, 5, 2, 0, 255]], (0.0, 255)),
+    (2018, "crashies", [0, 255, 0], &[[4, 4, 2, 2, 255]], (0.0, 255)),
+    (2039, "crow", [255, 255, 255], &[[1, 1, 1, 1, 255]], (1.0, 255)),
+    (2003, "Demon1", [255, 255, 255], &[[3, 3, 1, 2, 255]], (1.0, 255)),
+    (2040, "dephh", [255, 255, 255], &[[5, 5, 2, 2, 255]], (0.0, 255)),
+    (2013, "Derke", [255, 255, 255], &[[4, 4, 1, 2, 255]], (1.0, 255)),
+    (2028, "Enzo", [0, 255, 255], &[[6, 6, 1, 1, 255]], (0.0, 255)),
+    (2024, "Ethan", [255, 255, 255], &[[6, 6, 1, 1, 255]], (1.0, 255)),
+    (2005, "f0rsakeN", [255, 255, 255], &[[3, 3, 2, 0, 255]], (0.0, 255)),
+    (2017, "FNS", [0, 255, 0], &[[3, 3, 2, 5, 255]], (1.0, 255)),
+    (2037, "foxz", [0, 255, 0], &[[5, 5, 2, 2, 255]], (0.0, 255)),
+    (2023, "jawgemo", [255, 255, 255], &[[1, 1, 4, 2, 255]], (0.0, 255)),
+    (2043, "Jinggg", [0, 255, 255], &[[4, 2, 1, 0, 255], [0, 1, 3, 0, 255]], (1.0, 255)),
+    (2046, "johnqt", [0, 255, 255], &[[4, 4, 2, 1, 255]], (0.0, 255)),
+    (2029, "keloqz", [255, 255, 255], &[[6, 6, 2, 0, 255]], (0.0, 255)),
+    (2010, "kiNgg", [255, 0, 0], &[[3, 3, 2, 2, 255]], (0.0, 255)),
+    (2021, "Less", [255, 255, 255], &[[2, 2, 2, 0, 255], [0, 0, 2, 0, 255]], (1.0, 255)),
+    (2006, "MaKo", [0, 255, 0], &[[4, 4, 2, 3, 255]], (1.0, 255)),
+    (2027, "Mistic", [255, 255, 255], &[[2, 2, 1, 2, 255]], (1.0, 255)),
+    (2016, "pANcada", [255, 255, 255], &[[3, 3, 2, 2, 255]], (0.0, 255)),
+    (2009, "s0m", [255, 255, 255], &[[4, 4, 2, 3, 255]], (0.0, 255)),
+    (2022, "Saadhak", [0, 255, 0], &[[4, 4, 2, 2, 255]], (1.0, 255)),
+    (2047, "Sacy", [0, 255, 255], &[[2, 2, 3, 2, 255], [4, 4, 1, 1, 255]], (1.0, 255)),
+    (2015, "ScreaM", [0, 255, 255], &[[0, 0, 3, 0, 255]], (1.0, 255)),
+    (2019, "ShahZaM", [0, 255, 0], &[[5, 5, 2, 3, 128]], (1.0, 255)),
+    (2042, "something", [255, 255, 255], &[[2, 2, 2, 1, 255]], (0.0, 255)),
+    (2008, "stax", [255, 255, 0], &[[4, 4, 2, 2, 255]], (0.0, 255)),
+    (2011, "SugarZ3ro", [0, 255, 0], &[[2, 2, 1, 2, 255]], (1.0, 255)),
+    (2038, "sushiboys", [0, 255, 255], &[[5, 5, 2, 2, 255]], (0.0, 255)),
+    (2045, "t3xture", [255, 255, 255], &[[3, 3, 2, 2, 255]], (0.0, 255)),
+    (2001, "TenZ", [0, 255, 255], &[[4, 4, 2, 0, 255]], (0.0, 255)),
+    (2033, "Twisten", [0, 255, 255], &[[5, 5, 2, 0, 255]], (0.0, 255)),
+    (2035, "xms", [0, 255, 0], &[[10, 10, 2, 2, 255]], (0.0, 255)),
+    (2004, "yay", [255, 255, 255], &[[0, 0, 1, 0, 255]], (1.0, 255)),
+    (2030, "zeek", [255, 255, 255], &[[0, 0, 2, 0, 255]], (1.0, 255)),
+    (2041, "zekken", [0, 255, 0], &[[0, 0, 2, 0, 255]], (2.0, 255)),
+    (2044, "ZmjjKK", [255, 255, 255], &[[2, 2, 2, 1, 204], [0, 0, 2, 0, 255]], (0.0, 255)),
+];

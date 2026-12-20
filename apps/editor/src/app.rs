@@ -651,6 +651,29 @@ impl App {
             },
         )
     }
+    fn browse_previews(&self) -> impl Iterator<Item = &Preset> {
+        let index = self
+            .ui
+            .upgrade()
+            .map_or(0, |ui| ui.global::<Store>().get_browse_section());
+        let section = crosshair_core::browse::section(&self.browse, index);
+        let active = self.status.selected_preset.and_then(|id| {
+            self.browse
+                .iter()
+                .find(|p| p.id == id && !section.iter().any(|item| item.id == id))
+        });
+        section.iter().chain(active)
+    }
+
+    fn request_missing_browse_previews(&mut self) {
+        if self
+            .browse_previews()
+            .any(|p| !self.thumbnails.contains_key(&p.id))
+        {
+            self.render();
+        }
+    }
+
     fn render(&mut self) {
         if self.animate {
             self.stop_playback();
@@ -666,7 +689,7 @@ impl App {
             .presets
             .iter()
             .chain(self.palette.iter())
-            .chain(self.browse.iter())
+            .chain(self.browse_previews())
             .filter(|preset| {
                 self.thumbnails
                     .get(&preset.id)

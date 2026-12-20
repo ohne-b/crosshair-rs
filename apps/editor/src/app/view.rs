@@ -144,6 +144,9 @@ impl App {
             return;
         };
         let store = ui.global::<Store>();
+        if store.get_browse_counts().row_count() == 0 {
+            store.set_browse_counts(model(crosshair_core::browse::COUNTS.to_vec()));
+        }
         store.set_selector_total(self.state.presets.len() as i32);
         store.set_selector_favorite_count(
             self.state
@@ -209,7 +212,7 @@ impl App {
         }
         let rows: Vec<_> = library::filtered_presets(
             if store.get_browsing() {
-                &self.browse
+                crosshair_core::browse::section(&self.browse, store.get_browse_section())
             } else {
                 &self.state.presets
             },
