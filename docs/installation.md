@@ -1,77 +1,80 @@
 # Installation
 
-Requires Windows 11, x64. Xbox Game Bar is needed only for Game Bar display mode.
+Requires **Windows 11 x64**. Desktop mode works with ordinary windows and
+borderless games. For fullscreen games, try [Xbox Game Bar](#fullscreen-with-game-bar).
 
 ## Install a release
 
-1. Download `crosshair-rs-VERSION-windows-x64-setup.exe` from [Releases](https://github.com/ohne-b/crosshair-rs/releases).
-2. Choose the components you want. **Xbox Game Bar widget** adds fullscreen support and is selected by default. It needs administrator approval from the same Windows account. The desktop shortcut and launch at sign-in are optional.
-3. Choose where to install the desktop app. The default is `%LOCALAPPDATA%\Programs\crosshair-rs`. Use **Browse** to select a new or empty folder on a local drive where only you and administrators can change the files.
+1. Download `crosshair-rs-VERSION-windows-x64-setup.exe` from [Releases](https://github.com/ohne-b/crosshair-rs/releases) and open it normally.
+2. Choose your components. **Xbox Game Bar widget** is selected by default.
+   Clear it for a desktop-only install. The desktop shortcut and launch at sign-in are optional.
+3. Keep `%LOCALAPPDATA%\Programs\crosshair-rs` or choose a new or empty local
+   folder that only you and administrators can change.
 4. Select **Install**, then open **crosshair-rs** from Start.
 
-Setup includes the widget and its runtime dependency, so installation works
-offline. Open setup normally, even if UAC is disabled. Clear **Xbox Game Bar
-widget** to install and update the desktop app for your account without an
-administrator prompt. Updating an older all-users installation can still
-require approval. Windows shows an unknown
-publisher because setup has no Authenticode signature. The in-app updater
-verifies the project's release signature before running setup.
+Setup includes the widget and runtime, so it works offline. The widget needs
+administrator approval from the same account. A personal desktop-only install
+needs no elevation. Upgrading a shared installation may still require approval.
 
-When you run setup again, **Choose Install Location** shows the current folder.
-Keep it to update in place, or choose a new or empty folder to move the app
-for your Windows account. Setup asks for confirmation before moving an
-all-users installation because other accounts will lose access to the app.
-Each account keeps its saved crosshairs and settings. In-app updates always
-use the current folder.
+> [!NOTE]
+> Windows may show **Unknown publisher** because setup has no Authenticode
+> signature. The in-app updater checks the project's own signature before running setup.
 
-To upgrade from the older WindowsApps installation, save your edits, choose
-**Quit** from the tray and run the new desktop setup once. Setup copies the
-current account's saved library, assets and backups before removing its old
-package. A conflict keeps both copies and stops migration. Preview installs
-use separate settings and appear as **crosshair-rs Preview**.
+<details>
+<summary>Move the app or upgrade from WindowsApps</summary>
 
-For a source build, see [Contributing](CONTRIBUTING.md#development).
+Run setup again. **Choose Install Location** shows the current folder.
+Keep it to upgrade in place or pick a new or empty folder to move the app.
+Moving an all-users install makes it personal. Setup asks first because other
+accounts lose access to the app. Each account keeps its library.
+
+For the old WindowsApps package, save your work, choose **Quit** in the tray
+and run desktop setup once. Setup copies your library, assets and backups
+before removing the old package. A conflict stops migration and keeps both copies.
+
+**crosshair-rs Preview** has separate settings. Use a [backup](data-and-privacy.md#back-up-and-restore)
+to move a library between versions.
+
+</details>
+
+Building from source? See [Development](CONTRIBUTING.md#development).
 
 ## Fullscreen with Game Bar
 
-1. In **Settings > Display**, choose **Game Bar**. If you skipped the widget during
-   installation, quit crosshair-rs from the tray and rerun the same setup with **Xbox Game Bar widget** selected. Clearing the option removes this account's widget and keeps your saved crosshairs. App updates remember your choice.
-2. Click **Open widget**. If the toolbar is hidden, press **Win+G**. You can
-   also open **crosshair-rs** (or **crosshair-rs Preview**) from **Widgets**.
-   Pin it on your target display and turn on **Enable click-through**.
-3. Press **Win+G** again. When the editor shows **Ready to switch to Game Bar**,
-   click **Use Game Bar**. To switch back, choose **Desktop** in Display mode.
-   You can leave the widget pinned for next time.
+1. In **Settings → Display**, choose **Game Bar** and click **Open widget**.
+2. Press <kbd>Win</kbd> + <kbd>G</kbd> if the toolbar is hidden. Find **crosshair-rs**
+   under **Widgets**, pin it on the target display and turn on **Enable click-through**.
+3. Press <kbd>Win</kbd> + <kbd>G</kbd> again. When the editor says **Ready to switch to Game Bar**,
+   select **Use Game Bar**. Choose **Desktop** to switch back. The widget can stay pinned.
 
-Desktop mode covers normal windows and borderless games. Fullscreen support
-depends on Game Bar and the game; Vulkan/OpenGL fullscreen can be restricted.
-Games and anti-cheat systems may block overlays. crosshair-rs does not inject
-into games or bypass those restrictions.
+**Missing widget?** Quit from the tray and rerun setup with **Xbox Game Bar widget**
+selected. Clearing it removes your widget and keeps your library. Updates remember your choice.
+
+Some games and anti-cheat systems block overlays. Game Bar can also have trouble
+with Vulkan or OpenGL fullscreen. Try borderless mode if the widget stays hidden.
+Crosshair-RS never injects code into games or bypasses these restrictions.
 
 ## Updates
 
-Open **Settings > Updates**, check for updates, then choose **Download**.
-After verification, choose **Install and restart**. Approve the Windows prompt if one appears.
-The overlay and editor close during installation. Your settings are retained.
+Open **Settings → Updates**, check for updates and choose **Download**.
+After verification, select **Install and restart** and approve any Windows prompt.
+The editor and overlay close during setup. Updates keep your folder and settings.
 
-Checks use the latest stable release by default. Enable **Include prereleases**
-to also receive alpha, beta and release-candidate versions. Their full version
-names appear in the updater. Turning it off never downgrades your installation;
-check again to see the available stable version. Automatic checks can be disabled
-in Settings; downloads and installation always require your action.
+- **Automatic checks** can be turned off. You always start downloads and installs yourself.
+- **Include prereleases** adds alpha, beta and release candidates. Turning it off
+  keeps your installed version. Check again to see available stable updates.
 
 ## Uninstall
 
-In crosshair-rs, open **Settings > General > Installation** and choose **Uninstall…**. You can also
-open Windows **Settings > Apps > Installed apps**, find **crosshair-rs**, and choose
-**Uninstall**. Windows may also list the Game Bar widget separately. Uninstalling
-**crosshair-rs** removes the desktop app and this account's widget. Leave
-**Delete my crosshairs and settings** unchecked to
-keep your library for a later reinstall. Setup clears temporary transfers and
-downloaded updates either way. Check the box to delete this account's
-crosshairs, profiles, settings, imported images and local backups permanently.
-[Export a backup](data-and-privacy.md) first if you want a copy elsewhere.
+Choose **Settings → General → Installation → Uninstall…** in the editor or
+remove **crosshair-rs** from **Windows Settings → Apps → Installed apps**.
+This removes the app, your widget, temporary transfers and downloaded updates.
+Windows may list the widget separately.
 
-If cleanup is interrupted after the desktop app has been removed, run the same
-setup EXE with `/UNINSTALL` to finish. The wizard remembers the data choice
-you made before the interruption.
+> [!WARNING]
+> Leave **Delete my crosshairs and settings** unchecked to keep your library.
+> Checking it permanently removes your profiles, settings, images and local backups
+> along with your crosshairs. [Export a backup](data-and-privacy.md#back-up-and-restore) first.
+
+If cleanup stops after the app is removed, run the same setup EXE with
+`/UNINSTALL`. The wizard remembers your choice about saved data.

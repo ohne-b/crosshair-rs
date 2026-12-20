@@ -1,61 +1,63 @@
 # Data and privacy
 
-crosshair-rs stores crosshairs, profiles, shortcuts and settings locally for each Windows account.
-Open **Settings > Data > Open folder** to see the folder this copy uses.
+Each Windows account has its own library. Open **Settings → Data → Open folder**
+to find yours. Installing on another drive leaves your data in place.
 
-The installed app keeps its library in `%LOCALAPPDATA%\crosshair-rs\Desktop`,
-even if you install the program on another drive. Windows supplies the location
-of Local AppData. Preview uses `Desktop.Preview`. Running from source uses
-`%LOCALAPPDATA%\crosshair-rs` directly.
+| Build | Data folder |
+| --- | --- |
+| Installed | `%LOCALAPPDATA%\crosshair-rs\Desktop` |
+| Preview | `%LOCALAPPDATA%\crosshair-rs\Desktop.Preview` |
+| Source | `%LOCALAPPDATA%\crosshair-rs` |
 
-`state.json` holds your library and settings. Imported images live in `assets`.
-The app keeps the previous saved snapshot in `state.backup.json`. Reopening
-an unchanged library preserves that snapshot. Replacing a collection makes
-a full backup in `backups`. Temporary import files use `staging`,
-and downloaded installers use `updates`. The Game Bar widget reads the overlay
-from the engine and uses its Windows package folder for temporary widget state.
+`state.json` holds the library and settings. `state.backup.json` keeps the
+previous save. Reopening an unchanged library leaves that backup intact.
+
+- `assets` contains imported images. `backups` holds recovery copies.
+- `staging` holds temporary imports. `updates` holds downloaded installers.
+- The Game Bar widget receives pixels from the engine and keeps temporary
+  state in its own package folder.
 
 ## Back up and restore
 
-Use **Settings > Data > Export all** to save a backup outside the app's data folder.
-Use **Import** to add crosshairs or profiles. **Replace all** restores an all-data
-export over the current collection and settings.
+In **Settings → Data**, choose the action that matches what you want to keep.
 
-**Reset all app data…** saves a recovery copy, then replaces your crosshairs,
-profiles, shortcuts and settings with the defaults.
+| Action | Result |
+| --- | --- |
+| Export all | Saves a portable backup. Pick a location outside the app's data folder. |
+| Import | Adds crosshairs or profiles to your library. |
+| Replace all | Backs up the current collection, then restores a full export over it. |
+| Reset all app data… | Saves a recovery copy and restores defaults. |
 
-Updates and default uninstalls keep your data. To remove local data, select
-**Delete my crosshairs and settings** during uninstall. This clears the current
-account's data for this installation, including its local backups. Other users
-keep their own libraries. Files you exported elsewhere stay where you saved them.
-Quit through the tray before copying or editing the data folder. Keep backups
-private because they can contain names and imported images.
+> [!IMPORTANT]
+> Keep backups private. They can include names, images and your app filter list.
+> Quit from the tray before copying or editing the data folder manually.
+
+Updates and [ordinary uninstalls](installation.md#uninstall) keep your data.
+Choosing to delete it removes local backups for that installation and account.
+Other accounts and files exported elsewhere are unaffected.
 
 ## Network and input
 
-There are no accounts, cloud sync or telemetry. Automatic update checks contact
-GitHub and can be disabled in Settings. You can also check manually. Downloads
-start only when requested. Game Bar support installs from the files included
-in setup. Opening external links uses your browser.
+Crosshair-RS has no accounts, cloud sync or telemetry.
 
-Discord Rich Presence is optional and on by default. Disable it in Settings >
-General > Show activity on Discord. When enabled, the engine
-sends the overlay's visible/hidden status or the fixed Soldier: 76 quote to the
-local Discord desktop client, which shares it according to your Discord Activity
-Sharing settings. It includes the app logo and the Free Download and Join Discord links.
-Crosshair names, designs, profiles and input are never sent. There are no image
-uploads, accounts, tokens or additional network services in this integration.
+| Feature | What leaves the app |
+| --- | --- |
+| Updates | Automatic and manual checks contact GitHub. Disable automatic checks in Settings. Downloads need your approval. |
+| Sharing | Game codes convert locally. Opening a showcase import link lets the editor download the preset from Discord's attachment CDN. External links open in your browser. |
+| Discord Rich Presence | The local Discord client receives overlay visibility or a fixed Soldier: 76 quote, the logo and links to the project website and community invite. Discord's Activity Sharing settings control who sees it. |
+| Game Bar | Setup includes the widget and runtime. Xbox Game Bar has its own Microsoft privacy settings. |
 
-The app filter defaults to **Show everywhere**. In this mode the engine does not
-watch foreground apps. A nonempty app filter reads the focused executable name
-when Windows reports a focus change. The engine keeps only the current name in
-memory. It does not record window titles, executable paths or focus history.
-Opening **Add app** reads icons from the running apps’ executables. Only the
-filenames you select are saved.
-Full backups include the list of filenames you selected. Shared crosshairs,
-shared profiles and Discord activity omit the list.
+**Discord activity is on by default.** Turn it off under **Settings → General →
+Show activity on Discord** or quit from the tray to clear it. Closing the editor
+keeps it running. Presence never includes designs, personal names, profiles or inputs.
 
-The engine observes keyboard, mouse and configured controller shortcuts globally.
-Controller bindings store the control (such as the left trigger) and apply to
-any mapped gamepad. The engine does not keep input history. Xbox Game Bar is a
-separate Microsoft application with its own privacy settings.
+### What stays local
+
+- **Shortcuts** work globally. The engine tracks keys, mouse buttons and configured
+  gamepad controls without keeping input history. A binding identifies a control
+  and works across mapped gamepads.
+- **App filters** default to **Show everywhere**, which leaves focus monitoring off.
+  With a nonempty filter, the engine keeps only the current executable name in
+  memory. It records no titles, paths or focus history.
+- **Add app** reads icons from running executables. Only selected filenames are
+  saved. Full backups include them. Shared profiles, presets and Discord activity omit them.
