@@ -4,17 +4,17 @@
 
 1. Start from the latest [`main`](https://github.com/ohne-b/crosshair-rs) (`upstream/main` on a fork).
    We prefer descriptive `feat/` or `fix/` branches, such as `fix/held-key-repeats`.
-2. Keep commits focused and address one problem per PR. Discuss large features
-   or refactors before starting.
-3. [Check your work](#validation) and open a PR against `main`. Explain what
-   changed and why, link any related issue, and say what you tried and what
-   you saw. Mention anything you couldn't check.
+2. Address **one problem per PR**. Keep commits focused and discuss large
+   features or refactors before starting.
+3. Use **Conventional Commits** for every commit and PR title. Start with a
+   type such as `feat`, `fix` or `docs`. The scope is optional.
+   For example, `fix(input): ignore held-key repeats`.
+4. [Check your work](#validation) and open a PR against `main`. Explain what
+   changed and why, and link any related issue. Describe **what you tested
+   and what you observed**. Mention anything you couldn't check.
 
-We prefer **Conventional Commits** for commit messages and PR titles.
-Use a short description with a type such as `feat`, `fix` or `docs`.
-The scope is optional. For example, `fix(input): ignore held-key repeats`.
-
-For a visual change, a before-and-after screenshot helps.
+For visible UI changes, attach **before and after screenshots** of the same
+view to the PR. Use sample designs and hide personal details.
 
 Use a draft for work in progress. You can ask for review while CI runs.
 If `main` changes affect your work or cause conflicts, update your branch

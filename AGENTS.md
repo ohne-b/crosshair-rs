@@ -11,7 +11,7 @@ Discuss substantial changes first unless already authorized. Use measurements to
 Prefer existing code and platform features. Avoid speculative features or crates.
 
 Prefer `feat/` or `fix/` branches and use Conventional Commits for commits and
-PR titles by default. Check the diff before staging and preserve unrelated work.
+PR titles. Check the diff before staging and preserve unrelated work.
 Follow the [release guide](docs/CONTRIBUTING.md#releases) for changelog entries.
 Only edit `CHANGELOG.md` when requested.
 
