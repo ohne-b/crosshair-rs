@@ -1821,6 +1821,20 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
             count + usize::from(index != "0")
         );
         assert_eq!(store.get_presets().row_count(), count);
+        if index == "1" {
+            // The selected row should keep the sidebar's 12px inset on both sides.
+            let frame = ui.window().take_snapshot()?;
+            let pixel = |x: usize| frame.as_slice()[239 * frame.width() as usize + x];
+            let sidebar = pixel(60);
+            let selected = pixel(74);
+            assert_ne!(sidebar, selected);
+            assert_eq!(
+                [pixel(68), pixel(69), pixel(224), pixel(225)],
+                [sidebar, selected, selected, sidebar]
+            );
+            window.window().request_redraw();
+            snapshot(&window, "browse-counter-strike.png")?;
+        }
         app.action("search", &query.to_lowercase())?;
         assert_eq!(store.get_presets().row_count(), 1);
         assert_eq!(store.get_presets().row_data(0).unwrap().name, query);
