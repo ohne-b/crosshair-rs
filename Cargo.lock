@@ -931,10 +931,12 @@ version = "0.9.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "base64 0.22.1",
  "crosshair-core",
  "crosshair-platform",
  "crosshair-renderer",
  "crosshair-sharecodes",
+ "flate2",
  "futures-channel",
  "raw-window-handle",
  "serde",

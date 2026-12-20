@@ -6,4 +6,5 @@ pub mod keybinds;
 pub mod library;
 pub mod presets;
 pub mod profiles;
+pub mod scenes;
 pub mod settings;

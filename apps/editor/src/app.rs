@@ -43,6 +43,7 @@ thread_local! { static EVENTS: RefCell<VecDeque<Event>> = const { RefCell::new(V
 enum Event {
     #[cfg(windows)]
     Showcase(Result<Vec<u8>>),
+    Background(Id, String, Result<crosshair_renderer::Raster>),
     ViewportChanged,
     Engine(u64, client::Event),
     Preview(preview::Event),

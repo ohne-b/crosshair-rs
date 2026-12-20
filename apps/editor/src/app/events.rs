@@ -29,6 +29,21 @@ impl App {
                 );
                 self.client.showcase(bytes)?;
             }
+            Event::Background(document, name, result) => {
+                let ui = self.window()?;
+                let store = ui.global::<Store>();
+                store.set_scene_loading(false);
+                if store.get_page() == 1
+                    && self
+                        .document
+                        .draft
+                        .as_ref()
+                        .is_some_and(|p| p.id == document)
+                {
+                    store.set_scene_image(preview::image(&result?));
+                    store.set_scene_name(name.into());
+                }
+            }
             Event::Maximized(value) => self.window()?.global::<Store>().set_window_maximized(value),
             Event::CaptionHover(value) => {
                 let ui = self.window()?;

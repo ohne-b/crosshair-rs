@@ -87,6 +87,7 @@ pub enum RecoveryAction {
 enum DraftJob {
     Recover(RecoveryAction),
     CheckSharecode(String, u32),
+    NativeCode(u32),
 }
 
 #[derive(Default)]
@@ -177,6 +178,10 @@ impl Preview {
         self.queue_draft(document, DraftJob::CheckSharecode(code, sequence))
     }
 
+    pub fn native_code(&self, document: Preset, sequence: u32) -> Result<()> {
+        self.queue_draft(document, DraftJob::NativeCode(sequence))
+    }
+
     fn queue_draft(&self, document: Preset, action: DraftJob) -> Result<()> {
         let _request = self
             .pending
@@ -255,6 +260,12 @@ fn worker(
         let job = pending.draft_job.lock().ok().and_then(|mut job| job.take());
         if let Some((original, job)) = job {
             let event = match job {
+                DraftJob::NativeCode(clipboard_sequence) => Event::Sharecode {
+                    result: crate::features::game_codes::native::encode(&original)
+                        .map_err(|error| error.to_string()),
+                    original,
+                    clipboard_sequence,
+                },
                 DraftJob::CheckSharecode(code, clipboard_sequence) => {
                     let result =
                         crate::features::game_codes::verify_export(&mut renderer, &original, &code)

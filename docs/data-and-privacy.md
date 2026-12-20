@@ -17,6 +17,10 @@ previous save. Reopening an unchanged library leaves that backup intact.
 - The Game Bar widget receives pixels from the engine and keeps temporary
   state in its own package folder.
 
+Preview backgrounds stay in editor memory. Screenshots opened through Preview
+stay out of the asset library and exports. Crosshair-RS codes are generated
+and decoded locally. They include the design name, hidden layers and text.
+
 ## Back up and restore
 
 In **Settings → Data**, choose the action that matches what you want to keep.

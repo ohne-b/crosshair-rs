@@ -713,6 +713,51 @@ fn designer_file_import_accepts_presets_and_pasted_codes() -> Result<()> {
 }
 
 #[test]
+fn preview_menu_precedes_use_and_remains_available_when_equipped() -> Result<()> {
+    let (ui, window) = pixel_test_window()?;
+    let store = ui.global::<Store>();
+    store.set_page(1);
+    store.set_document_open(true);
+    store.set_document_active(false);
+    store.set_document_name("Classic green".into());
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    store.on_action(move |action, argument| recorded.borrow_mut().push((action, argument)));
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    ui.show()?;
+    snapshot(&window, "preview-toolbar.png")?;
+    click(&ui, 880., 70.);
+    snapshot(&window, "preview-picker.png")?;
+    click(&ui, 860., 119.);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(("background".into(), "Mirage".into()))
+    );
+    click(&ui, 946., 70.);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(("use-document".into(), "".into()))
+    );
+    store.set_document_active(true);
+    click(&ui, 936., 70.);
+    click(&ui, 916., 119.);
+    assert_eq!(
+        events.borrow_mut().pop(),
+        Some(("background".into(), "Mirage".into()))
+    );
+    store.set_document_active(false);
+    ui.window().set_size(slint::LogicalSize::new(960.0, 640.0));
+    ui.global::<crate::Theme>().set_text_scale(2.);
+    store.set_scene_name("Screenshot".into());
+    store.set_scene_image(preview::image(&crate::features::scenes::load(
+        "Mirage", None,
+    )?));
+    snapshot(&window, "preview-compact.png")?;
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
 fn share_menu_dispatches_each_draft_export_at_both_text_sizes() -> Result<()> {
     let (ui, _window) = pixel_test_window()?;
     ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
@@ -730,6 +775,7 @@ fn share_menu_dispatches_each_draft_export_at_both_text_sizes() -> Result<()> {
             ("export-png", ""),
             ("export-svg", ""),
             ("export-draft", "draft"),
+            ("copy-native-code", ""),
             ("copy-cs2-code", ""),
             ("copy-valorant-code", ""),
         ]
@@ -983,6 +1029,97 @@ fn canvas_highlights_the_hovered_corner_and_keeps_it_during_resize() -> Result<(
     let grip = tiny.as_slice()[origin - stride - 1];
     // A grip centered between physical pixels blends its accent with the dark edge.
     assert!(grip.r.saturating_sub(grip.g) > 50 && grip.g.saturating_sub(grip.b) > 25);
+    ui.hide()?;
+    Ok(())
+}
+
+#[test]
+fn preview_background_discards_late_screenshots_on_document_switch() -> Result<()> {
+    let (ui, _) = pixel_test_window()?;
+    let mut app = super::gesture_tests::app(&ui);
+    let store = ui.global::<Store>();
+    store.set_page(1);
+    let draft = Preset::new("New document");
+    store.set_document_id(draft.id.to_string().into());
+    app.document.draft = Some(draft);
+    store.set_scene_loading(true);
+    app.event(Event::Background(
+        Id::new_v4(),
+        "Screenshot".into(),
+        Err(anyhow::anyhow!("stale")),
+    ))?;
+    assert!(!store.get_scene_loading());
+    assert!(store.get_scene_name().is_empty());
+    slint::platform::update_timers_and_animations();
+    store.set_scene_name("White".into());
+    store.set_document_id(Id::new_v4().to_string().into());
+    slint::platform::update_timers_and_animations();
+    assert!(store.get_scene_name().is_empty());
+    Ok(())
+}
+
+#[test]
+fn preview_background_centers_at_native_size_and_preserves_edit_view() -> Result<()> {
+    let (ui, window) = pixel_test_window()?;
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    let store = ui.global::<Store>();
+    store.set_page(1);
+    store.set_document_open(true);
+    store.set_zoom(8.0);
+    store.set_pan_x(41.0);
+    mark_canvas_origin(&store);
+    ui.show()?;
+    slint::platform::update_timers_and_animations();
+    let before = store.get_canvas_view();
+    store.set_scene_name("White".into());
+    slint::platform::update_timers_and_animations();
+    let frame = ui.window().take_snapshot()?;
+    let pixels = frame.as_slice();
+    let index = pixels
+        .iter()
+        .position(|p| p.r == 255 && p.g == 0 && p.b == 255)
+        .unwrap();
+    assert_eq!(
+        pixels[index + 1],
+        slint::Rgba8Pixel::new(255, 255, 255, 255)
+    );
+    let view = store.get_canvas_view();
+    assert_eq!(view.scale, 1.0);
+    assert!((view.left + view.right).abs() <= 2.0);
+    for name in ["Mirage", "Inferno", "Ancient", "Anubis"] {
+        store.set_scene_name(name.into());
+        store.set_scene_image(preview::image(&crate::features::scenes::load(name, None)?));
+        slint::platform::update_timers_and_animations();
+        snapshot(&window, &format!("{}.png", name.to_lowercase()))?;
+        assert_eq!(
+            ui.window().take_snapshot()?.as_slice()[index],
+            pixels[index]
+        );
+    }
+    let scene = ui.window().take_snapshot()?;
+    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(500., 400.),
+        delta_x: 0.,
+        delta_y: 120.,
+    });
+    let zoomed = ui.window().take_snapshot()?;
+    assert_ne!(
+        &scene.as_slice()[index + 20..index + 23],
+        &zoomed.as_slice()[index + 20..index + 23]
+    );
+    for (kind, x) in [(0, 500.), (1, 550.), (2, 550.)] {
+        super::gesture_tests::pointer(&ui, kind, x, 400.);
+    }
+    let dragged = ui.window().take_snapshot()?;
+    assert_ne!(
+        &dragged.as_slice()[index + 20..index + 23],
+        &zoomed.as_slice()[index + 20..index + 23]
+    );
+    assert_eq!(dragged.as_slice()[index], pixels[index]);
+    store.set_scene_name("".into());
+    slint::platform::update_timers_and_animations();
+    assert_eq!(store.get_canvas_view().scale, before.scale);
+    assert_eq!(store.get_canvas_view().left, before.left);
     ui.hide()?;
     Ok(())
 }

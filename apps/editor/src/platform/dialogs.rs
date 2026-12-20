@@ -24,6 +24,7 @@ use windows::{
 
 pub enum FileKind {
     Document,
+    Background,
     Image,
     Png,
     Svg,
@@ -34,6 +35,7 @@ impl FileKind {
     fn filter(&self) -> (&'static str, &'static [&'static str]) {
         match self {
             Self::Document => ("crosshair-rs files", &["json", "crosshair"]),
+            Self::Background => ("Preview backgrounds", &["png", "jpg", "jpeg"]),
             Self::Image => ("Images", &["png", "jpg", "jpeg", "gif", "svg"]),
             Self::Png => ("PNG image", &["png"]),
             Self::Svg => ("SVG image", &["svg"]),
@@ -140,7 +142,7 @@ pub fn copy_if_current(owner: HWND, text: &str, sequence: Option<u32>) -> Result
         let _clipboard = Clipboard;
         ensure!(
             sequence.is_none_or(|s| s == clipboard_sequence()),
-            "The clipboard changed. Copy the game code again."
+            "The clipboard changed. Copy the crosshair code again."
         );
         let data = wide(text);
         let memory = GlobalAlloc(GMEM_MOVEABLE, data.len() * 2)?;
