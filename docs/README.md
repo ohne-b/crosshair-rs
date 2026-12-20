@@ -1,10 +1,15 @@
-# Documentation
+# Crosshair-RS guides
 
-- [Installation](installation.md)
-- [Editor and shortcuts](usage.md)
-- [Data and privacy](data-and-privacy.md)
-- [Troubleshooting](troubleshooting.md)
+[Install on Windows 11](installation.md) · [Download a release](https://github.com/ohne-b/crosshair-rs/releases) · [Troubleshooting](troubleshooting.md)
 
-For development, see [Contributing](CONTRIBUTING.md) and [Architecture](architecture.md).
+| I want to… | Guide |
+| --- | --- |
+| Pick or make a crosshair | [Browse and edit](usage.md#crosshairs) · [Import and share](usage.md#import-and-share) |
+| Control when it appears | [Shortcuts](usage.md#shortcuts) · [App filters](usage.md#show-only-in-certain-apps) · [Fullscreen](installation.md#fullscreen-with-game-bar) |
+| Change it as I play | [Aim actions](usage.md#aim) · [Animations](usage.md#animations) |
+| Manage my installation | [Updates](installation.md#updates) · [Backups](data-and-privacy.md#back-up-and-restore) · [Uninstall](installation.md#uninstall) |
+| Check what the app collects | [Data and privacy](data-and-privacy.md) · [Diagnostics](troubleshooting.md#optional-diagnostics) |
 
-[Releases](https://github.com/ohne-b/crosshair-rs/releases) | [Report a bug](https://github.com/ohne-b/crosshair-rs/issues)
+## Development
+
+[Build and contribute](CONTRIBUTING.md) · [Architecture](architecture.md) · [Report a bug](https://github.com/ohne-b/crosshair-rs/issues)

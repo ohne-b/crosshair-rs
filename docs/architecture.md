@@ -1,1134 +1,567 @@
-# Application design and implementation plan
+# Architecture
 
-This defines the application architecture and its complete acceptance contract.
-Source implementation does not establish compatibility or performance: native
-acceptance, installation and update qualification remain separate gates.
-Contributor and release policy lives in [CONTRIBUTING.md](CONTRIBUTING.md).
-The [design preview](design-preview.html) illustrates the proposed interface;
-its interactions are illustrative, not an implementation of the application.
+Crosshair-RS runs on Windows 11 x64. The engine can run alone. Closing the
+editor leaves shortcuts, animations and the overlay working.
 
-## Decisions and scope
-
-| Area | Decision |
-| --- | --- |
-| Platform | Windows 11, x64. |
-| Editor | Rust + compiled Slint, Winit backend, software by default with optional FemtoVG (OpenGL). No browser runtime. |
-| Engine | Independent Rust process: state, input, tray, persistence, rendering, presentation and updates. |
-| Desktop overlay | Compact, nonactivating, click-through Win32 layered window. |
-| Fullscreen overlay | Pinned Xbox Game Bar widget, where Game Bar supports widget presentation. |
-| Widget host | Thin C++/WinRT UWP XAML executable using Microsoft's Game Bar SDK. It displays engine-produced pixels. |
-| Crosshair rendering | Shared Rust renderer: tiny-skia, Windows DirectWrite text outlines, bounded image/SVG decoding. |
-| Communication | Local authenticated named pipes; versioned JSON control and bounded binary widget frames. |
-| Storage | Engine-owned versioned JSON and managed local image assets. |
-| Installation | Native Windows setup installs the editor and engine in a user-selected directory. The same installer includes optional Game Bar support. |
-| Updates | Settings downloads the desktop installer and verifies its version-bound project signature before updating. |
-| Input | Global keyboard, mouse and controller shortcuts, Aim actions, Hold to hide, and Fire, Movement and Reload animation triggers. |
-| Appearance | Orange placeholder logo, Tabler outline icons, Manrope interface font. |
-| License | GPL-3.0-only with a Game Bar SDK linking exception; third-party components retain their licenses. |
-
-The complete scope includes layered editing and input-driven animations,
-crosshair arms, primitive shapes, images, freehand drawing, outlines, blur, local presets, manual
-profiles, global visibility, keybindings, tray lifecycle, fullscreen integration,
-import/export, updates, recovery, accessibility and packaging. The milestones
-sequence this work; they do not make required features optional.
-
-Exclude animation stages/timelines, autoplay, game detection, automatic
-profile switching, cursor replacement, randomizer,
-community feeds, workshop, shop, accounts, cloud sync, telemetry and streaming
-servers. These are exclusions, not empty navigation
-entries or a future-feature backlog.
-
-### Changes from the original baseline
-
-The editor selects one Slint renderer per process. Settings > General can opt
-into FemtoVG on the next editor launch. The editor waits up to two seconds for
-the initial engine snapshot before selecting software if settings are unavailable.
-If accelerated startup returns an error before the native window is ready,
-the editor retries once with `--software-rendering`, leaving the preference intact.
-This switch affects only editor presentation. Crosshair rasterization, desktop
-overlay and Game Bar output are unchanged.
-[Slint documents the available Winit renderers][slint-renderers].
-
-A topmost window cannot promise fullscreen coverage. Game Bar adds a presentation
-path, but Microsoft documents fullscreen limitations, including Vulkan/OpenGL
-cases. Seeing the Game Bar shell is not sufficient: our pinned widget, position
-and input must also pass compatibility tests. Describe support as
-**Game-Bar-supported fullscreen**, never all exclusive-fullscreen applications.
-No game injection or anti-cheat bypasses. [Microsoft's limitations][gamebar-limits]
-define the boundary.
-
-The widget is the deliberate exception to Rust-only native code. Microsoft's
-documented widget model uses UWP XAML, with C++/WinRT samples. Its code only owns
-activation, connection, pixels and widget lifecycle, never a second editor,
-renderer, keybinding system or settings store. The optional package contains the widget
-and its SDK runtime. The widget can start the native desktop app through its
-registered URI scheme. [Microsoft's Game Bar guidance][gamebar-ipc] describes this arrangement.
-
-## Reference inspection and visual direction
-
-The running Crosshair X application was inspected directly: shell, saved library,
-designer, layer operations, crosshair inspector, primitive tools, freehand,
-straight/circular text, image-import dialog, action bindings, preset shortcuts,
-profiles, settings and animation/cursor/randomizer surfaces needed to establish
-exclusions. Temporary changes were discarded; the original saved crosshair and
-off state were restored. No reference artwork or personal preset names belong
-in this repository.
-
-Image import was inspected without importing a file. Ellipse/triangle-specific
-inspectors and every font/style variant were not exercised. The controls below
-are our product contract, not claims about unseen reference behavior or its
-internal representation. Its private file format is not an import target.
-
-TDM reference revision: `f3f3b88e13d52108a5176b828965ac86ab457594`.
-Sources: [settings updater][tdm-ui], [update state/provider][tdm-state],
-[shared controls][tdm-controls], [styles][tdm-styles], [verification][tdm-verify]
-and [release script][tdm-release]. Match its compact settings rhythm, help
-popovers and update states; adapt its backend to the native architecture.
-
-### Shell and styling
-
-- Default 1280 x 800 logical pixels; minimum 960 x 640. Use a fixed 56 px left
-  icon rail, with labels on hover/focus. On smaller available work areas, collapse
-  the layer list and scroll the inspector. Never force a window beyond the work area.
-- 48 px custom title bar: logo alone above the left rail; manual profile picker, active-preset
-  thumbnail, a visibility power button with the configured chord in its tooltip,
-  and custom minimize/maximize/close glyphs right. The Win32 frame adapter owns
-  native caption hit testing/actions and Snap integration; native acceptance
-  remains required. No On/Off text or profile
-  overflow button; profile management lives in Settings. The rail has no logo separator.
-- The navigation rail contains Crosshairs, Designer and Keybinds. Its footer contains
-  Settings, Help center, the Discord community invite and the GitHub repository, in that order.
-  Keep updater banners, news and promotional tiles out of the rail.
-- Designer: 44 px document toolbar, 210 px floating layer list, flexible canvas,
-  288 px inspector. The layer list sizes to its contents and scrolls when needed;
-  narrow mode retains layer access. Pair related numeric fields and keep section
-  headings left aligned. Inspector and preview use the same document model.
-- Default colors: canvas `#171717`, preview `#141414`, panels `#1E1E1E`, fields `#252525`, raised `#292929`,
-  hover `#333333`, divider `#303030`, text `#F4F4F5`, muted `#A1A1AA`, orange
-  `#F97316`. Theme previews, editor controls and the native frame use the same
-  palette. Windows contrast colors override the selected palette without changing
-  the saved choice. Theme-only changes use the engine's revisioned save path
-  and leave input and overlay rendering alone.
-- Manrope: 13 px controls, 12 px secondary values, 16 px section titles;
-  400/500/600 weights. Tabular numeric values. Spacing 4/8/12/16/24 px, 8 px control
-  corners, 10-12 px panel corners, 32-36 px controls, 16-18 px Tabler icons. No gradients, glow, giant
-  cards, decorative statistics or welcome copy.
-- One quiet selected state. Organize sections with spacing/dividers rather than
-  nested cards. No descriptive paragraphs in Designer, library or Keybinds.
-  Settings may have necessary short descriptions; long help uses a focusable
-  `i` popover with keyboard activation, Escape/outside dismissal and focus return.
-- Settings has Display, General, Data, Updates and About categories, with compact
-  aligned rows. The library uses the same narrow category column for All/Favorites.
-- Retain native drag/resize, double-click maximize, system menu, Alt+F4, Win+arrow
-  and Windows 11 Snap. Use Slint public native-window handle access and one small
-  Win32 frame adapter; no Slint fork. Test maximize hit-testing and DPI changes.
-- Keyboard navigation, visible focus through control backgrounds (outlines only in text fields), screen-reader roles/names/values, high
-  contrast and Windows text scaling are required. Icons have accessible names
-  and focus/hover tooltips. Color is never the only signal. Honor reduced motion;
-  no perpetual decorative animation.
-
-Bundle only used [Tabler MIT icons][tabler-license] and Manrope with its license;
-no runtime CDN requests. Use Slint's GPLv3 license and retain upstream notices
-and the official Slint attribution badge. The project's Game Bar SDK linking
-exception is limited to the separate widget host; it does not change Slint's
-license. [Slint's terms][slint-license] describe the available choices.
-
-## Screens and behavior
-
-### Crosshairs and profiles
-
-Saved and Browse tabs sit beside the Crosshairs heading and use bookmark and
-search icons. Saved contains the local
-thumbnail grid: search, All/Favorites with counts, a compact icon sort picker
-for Manual/Name/Recently edited, New and Import. Names rename in place on Enter or
-focus loss; Escape cancels. Favorite and trash appear on hover or keyboard focus;
-favorites use a filled gray star, without changing the card border. Both star
-states hide when neither hovered nor focused. Right-click/Shift+F10 opens the compact card menu:
-Edit, Rename, Duplicate, Export, Create keybind, order and Delete. Menus and help
-popovers anchor to their controls, dismiss outside/on Escape and return focus.
-Browse contains built-in designs made from editable native layers, based on
-the supplied references. Names are fixed; a bookmark appears on hover or keyboard
-focus. Clicking a Browse card (or pressing Enter/Space) equips it for the engine
-session without saving, changing visibility or opening Designer. The selection
-survives dashboard closure; selecting a saved crosshair, using its hotkey or
-switching profiles replaces it. Quitting the engine restores the saved selection
-on next launch. The engine and dashboard share the built-in catalog in core;
-temporary selection stays outside persisted state and undo history.
-Save adds an independent copy to Saved without activating it or removing
-the original. Saved copies use the existing edit, favorite and delete controls.
-The engine validates and adds each copy atomically with fresh preset/layer IDs;
-Undo removes the copy. There are no downloads or shared image assets.
-Single-click activates; double-click/Edit opens Designer. Manual order supports
-drag and keyboard alternatives. Move earlier/later switches the grid to Manual.
-Cache thumbnails and virtualize larger lists. Keep the Designer's shape palette
-separate from the Browse collection.
-
-New creates a selected four-arm preset. Duplicate creates independent IDs while
-sharing immutable assets. Delete offers Undo. If a preset has references, one
-confirmation identifies affected bindings/profiles and the replacement; apply
-atomically. Always retain one valid preset and profile.
-
-A preset is a design. A profile groups shortcuts, selected preset, output scale,
-offsets and saved positions. The preset library is shared: edits change that
-design wherever selected; Duplicate makes an independent variant. Output mode
-and monitor are app settings. The title-bar profile picker shows the active
-profile and a Profile Settings link to Settings > Data, where Manage offers
-Create/Rename/Duplicate/Import/Export/Delete. No game field.
-Switch profile atomically, rearm held triggers after release and preserve global visibility.
-
-The title switch, tray toggle and default remappable `Shift+Alt+Z` action operate
-the same master visibility state. Clearing
-the chord only removes its keyboard shortcut. Passive observation does
-not reserve OS/app shortcuts; explain collisions in keybinding help and never
-modify Windows shortcuts automatically.
-
-### Designer
-
-Toolbar: editable document name, File, undo/redo, Save and Share. Save or
-`Ctrl+S` commits the draft; ordinary edits never save automatically. The editor
-updates its canvas and sends a validated transient preview to the engine without
-changing the stored preset. File offers New, Open, Import, Duplicate and Export
-crosshair. Share exports the editable preset, PNG and SVG, and copies game sharecodes.
-
-The layer list has a collapse chevron, ordered names, visibility and per-row trash.
-Rename from the row; reorder by dragging, with neighboring rows moving aside. No footer menus
-or move-up/down buttons. Legacy locks remain accessible from the context menu. Context menu: Copy/Cut/Paste,
-Duplicate, Move up/down, Bring to front, Send to back, Delete. Locked layers stay
-selectable from the list but immutable. Multi-selection transforms/duplication
-do not require a nested group model.
-
-Canvas: middle-button pan and pointer-anchored scroll zoom. The dark background
-is fixed and the design-pixel grid appears automatically from 800% zoom.
-Panning uses screen-space deltas independent of the changing design transform.
-At 100% zoom one design pixel occupies one physical display pixel, independent
-of Windows text and display scaling. The preview aligns cardinal rectangles at
-native output size before magnifying their paths. Curves and diagonals rasterize
-at viewport resolution in tiles up to 1024 pixels wide and high. Large filters
-and viewport memory limits can reduce preview resolution. Magnified arc arms use
-cubic curves around the native pivot. Saved-preset validation, overlay and export
-retain the original arc geometry. The tile clip includes the filter support at
-the current zoom independently of the native selection dimensions.
-Canvas selection follows the painted pixels of the topmost unlocked layer.
-Transparent areas pass clicks through. A near miss picks the closest painted
-pixel within the handle tolerance. Drag moves a layer. Corner handles on rectangles, ellipses and triangles edit
-width and height along the layer axes and keep the opposite corner fixed. Shift
-preserves the aspect ratio. Crosshair handles resize an open gap proportionally
-in whole layer-pixel steps. An outward drag reopens a closed gap in the same
-steps. Arm length, thickness and layer scale stay fixed. A dot-only design
-resizes its diameter. Groups, images, text and drawings scale uniformly about
-the selection center. Arrow keys move one design pixel, Shift+arrow ten.
-Whole-pixel drag increments preserve fractional starting geometry and offsets.
-Shift snaps rotation to 15 degrees.
-Effects retain the renderer's discrete padding, so a blurred selection's measured
-bounds can still change by more than one pixel at a padding threshold.
-Exact fields cover every transform.
-
-Bottom tools: Crosshair, Shape (Rectangle/Ellipse/Triangle), Image and Draw.
-Text creation is removed. Existing/imported text remains readable, renderable
-and editable so the simplification never destroys saved documents.
-Design/Animate appears only in the fixed top-right inspector header, outside its
-scrolling content. There is no mode switch in the bottom tool palette. Design
-contains the selected type's normal controls; Animate edits one selected layer.
-Lines/Dot/Outline collapse independently; remember expansion during the session.
-
-| Layer/control | Static behavior |
-| --- | --- |
-| Common | Name, visible/locked, X/Y, uniform scale, rotation, opacity, nine-point transform anchor. Changing anchor preserves visual position. |
-| Crosshair arms | 1-32 equally spaced arms, individual arm enable toggles, length, thickness, gap, rotation, fill/opacity and line blur. Four-arm default can omit any arm. |
-| Arm shape | Rectangle, triangle, inward/outward chevron, arc, T-shape or image. Existing text arms retain their controls. Reuse asset controls and show only relevant geometry. |
-| Center dot | Enable, square/circle, diameter, fill/opacity and blur. |
-| Crosshair outline | Enable, color/opacity, thickness and blur. Include arms/dot without accidentally filling the gap. |
-| Rectangle | Width/height, corner radius, fill, outline, blur, common transform. |
-| Ellipse | Width/height, fill, outline, blur, common transform; transparent fill makes a ring. |
-| Triangle | Width/height, fill, outline, blur, common transform. |
-| Legacy text (existing/imported only) | Content, installed family, available weight/style, size, spacing, fill, outline, blur; straight/circular layout, radius, Repeat to fill. |
-| Image | Import, crop, dimensions/aspect lock, opacity, rotation, blur, alpha-silhouette outline; nondestructive crop retains source. |
-| Freehand | Color/opacity, brush size; left-button draw, right-button erase, Escape exits. Each stroke is one history step; layer transforms/outline/blur apply. |
-
-Arm-specific fields are chevron depth/direction, arc radius/sweep and T crossbar
-width/thickness; rectangle/triangle use arm length/thickness. Text/image arms
-repeat their resolved content around the selected arm positions. Circular text
-starts at a controllable angle with tangential glyph orientation; Repeat to fill
-computes a bounded repeat count from shaped advances and circumference, never an
-animation. Freehand retains vector strokes and eraser strokes; erasing affects
-only that layer, never lower layers. These use the same common effect order.
-
-A compact color row contains swatch, hex and opacity; its anchored popup provides
-HSV controls and a palette. Numeric fields support horizontal dragging, direct
-entry, stepping and keyboard input without inspector sliders. Pixel-size fields
-give small values more horizontal drag distance per step. Invalid/nonfinite
-values keep the last valid result; intermediate text never clamps prematurely.
-Zero-size components produce empty output predictably. The Image tool opens a
-compact import picker; imported images use the existing bounded asset pipeline.
-
-Designer undo/redo is local to the draft. A drag, color gesture, stroke or text
-edit is one history entry; cancel restores that gesture's starting state. Target
-100 entries within a 32 MiB budget, referencing immutable assets.
-`Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`, clipboard shortcuts, `Ctrl+D` and bracket
-ordering work. Text fields retain their own text shortcuts.
-
-Pin the editing document ID. A global key may switch the overlay while typing,
-but never redirect edits to another preset. Header shows the actually active
-preset; a compact Use action appears when editing an inactive one. Closing or
-opening another document with unsaved changes offers Save/Discard/Cancel.
-Save waits for acknowledgement before continuing; failure keeps the draft.
-Disconnect/reconnect preserves dirty drafts and never saves or overwrites them
-automatically. A changed saved revision requires explicit conflict resolution.
-Transient preview is session-owned and cleared on discard/disconnect; it never
-enters durable state or engine edit history.
-
-### Animation editing and behavior
-
-Each layer has independent optional Aim, Fire and Movement animations. Base is
-its ordinary design and each Animated target contains only explicitly changed values. Unchanged properties inherit
-Base, including later Base edits. Per-property Reset restores inheritance;
-Remove animation and definition edits use normal draft undo. Mode changes and
-playback never dirty the document. Empty, disabled or unchanged targets do no
-animation work. Multi-selection asks for one layer to configure.
-
-All layers can animate X/Y, uniform scale, rotation and opacity. Crosshairs also
-support arm length, thickness, gap, center-dot diameter and arm/dot fill colors.
-Rectangle, ellipse and triangle support fill color. A disabled dot stays disabled.
-Images, drawing and legacy text support only the common transforms/opacity.
-Topology, assets, crop, text, blur and outline structure remain Design properties.
-Targets use the existing field limits; intermediate geometry may be fractional.
-Rotation follows the entered numeric delta, so 0 to 360 makes a full turn.
-Color interpolation uses premultiplied alpha; layer opacity is a separate multiplier.
-
-Aim/Fire/Movement tabs, Enabled, Activation and Duration remain visible.
-Tabs use the Design/Animate segmented style; switching tabs does not edit the
-document. New definitions start disabled and each tab preserves its own settings. Easing, On release, Repeat,
-Direction and Delay live in the initially collapsed Timing section.
-
-| Control | Values and initial value |
-| --- | --- |
-| Trigger tab | Aim, Fire (initial) or Movement. |
-| Activation | Hold (initial) or Press. |
-| Duration | 0-10,000 ms per leg; initially 150 ms. Zero is instant. |
-| Easing | Linear or Smooth (initial), a fixed ease-in/out curve. |
-| On release | Hold only: Return (initial), Reset or Pause. |
-| Repeat | Off initially. |
-| Direction | One way (initial) or Back and forth. |
-| Delay | 0-10,000 ms before a fresh activation; initially 0 ms. |
-
-- Hold starts on a logical down edge. With Repeat Off, One way reaches Animated
-  and holds; Back and forth returns to Base and holds there. Duration applies to
-  each leg. Repeat runs only while held, without repeating the initial Delay.
-- Release Reset restores Base immediately. Pause freezes progress. Return blends
-  from the current pose to Base over Duration and never repeats. Release during
-  Delay cancels without a flash; Return already at Base finishes immediately.
-- A new Hold resumes Pause without Delay. During Return it blends from the
-  displayed pose to Animated over Duration without Delay. Other fresh activations
-  start at Base. A One way repeat resets at its boundary; Back and forth reverses.
-- Press with Repeat Off plays one configured movement then resets to Base. New
-  physical presses restart it; keyboard autorepeat does not. Press with Repeat On
-  toggles playback on/off; stopping restores Base.
-- At zero duration, each leg completes immediately after Delay. One-way Hold
-  jumps to Animated; Return and Reset release immediately to Base. A zero-time
-  Repeat settles at Animated for One way or Base for Back and forth, without a
-  frame timer. A nonrepeating Press completes at Base immediately.
-- Reload restores every animation on the effective crosshair, including paused
-  effects. It changes neither selection nor visibility. Held triggers must release
-  before restarting. It does not send input to a game or measure weapon state.
-- Resolve an Aim-selected target before delivering its Aim activation. A design
-  selected while Aim/Fire/Movement is held inherits matching Hold effects, never a new
-  Press event. Lifecycle resets require release and a fresh press instead.
-
-Simultaneous animations add numeric deltas relative to Base, then clamp the final
-values to existing property limits. Releasing one trigger leaves the others active.
-Colors blend in fixed Movement, Aim, Fire order, giving Fire the highest priority;
-activation order and serialized definition order do not change the result.
-Each layer/trigger has its own playback track. Legacy single definitions migrate
-to their matching trigger without changing their enabled state or settings.
-
-Aim, Fire, Move and Reset preview controls sit below the animation fields. Pointer/key
-down and release drive Hold; click or Space/Enter supplies Press. Local preview
-uses the same core evaluator in a separate session, without synthetic OS input.
-Animate keeps target values editable and displays the Base pose for a disabled
-trigger. A preview input is available when any visible layer has a matching
-enabled animation that changes its Base pose. During playback, Animate disables
-canvas transformations while allowing middle-mouse viewport panning. Stop,
-leaving Animate, changing documents and closing clear local playback. Global
-shortcuts remain global even while previewing.
-
-Preview uses the existing asynchronous bitmap worker and a timer only while
-values change; it does not rebuild inspector models, thumbnails or hit-test
-geometry per frame. Edited definitions use the transient-draft protocol once per
-edit, never a stream of sampled snapshots. Edits remain pinned to the document
-while global input changes the actual overlay.
-
-Thumbnails, pickers and PNG/SVG exports show Base. Native documents, clipboard,
-profile and all-data exports retain animation definitions. There is no animated
-image/video export, custom easing, game detection or recoil/ammunition tracking.
-
-### Keybinds
-
-The Action keybinds table contains Global toggle, Aim, Fire, Reload, Hold to hide
-and a Movement grid. Its keyboard and controller rows share Forward, Left, Back
-and Right columns. Empty bindings read **Unbound**. Global toggle records the
-shortcut for the title/tray master switch. Aim has an action dropdown and a target
-thumbnail when relevant. Fire triggers animation and Reload resets it. Initial
-chords are Shift+Alt+Z, Right mouse, Left mouse and R, respectively. Global toggle
-is application-wide. The other roles and preset shortcuts belong to the active
-profile. Hold to hide starts unbound, including in older profiles. The monitor
-and gamepad columns show independent assignments side by side for the other
-actions and saved shortcuts.
-
-| Aim action | Behavior |
-| --- | --- |
-| No action | No selection/visibility override; Aim animations may still respond. |
-| Toggle crosshair (Press) | Toggle master visibility on each fresh press. |
-| Hide crosshair (Hold) | Hide while held; remove this override on release. |
-| Show crosshair (Hold) | Hide until held, then show while held, subject to master enabled. |
-| Toggle saved crosshair (Press) | Alternate between a chosen saved design and the current base. |
-| Show saved crosshair (Hold) | Use a chosen saved design only while held. |
-
-Movement uses four configurable directions, initially W/A/S/D physical keys.
-The first accepted movement key starts the effect; additional held keys and
-keyboard repeat do not restart it. Releasing the last accepted key returns the
-effect according to its release setting. Opposing keys still count as held:
-this observes input, not game movement, velocity or accuracy. Existing shortcuts
-win conflicts during migration, leaving the conflicting movement key unbound.
-
-Choosing either saved action opens PresetPicker immediately. Choosing a card
-commits action and target together; Escape/outside/Close retains the previous
-configuration. The thumbnail reopens the picker, preselecting the existing target.
-Only Saved designs are eligible; names never identify targets. Capture uses tokens;
-both capture and the pending picker action are pinned to their initiating profile
-and cancelled when that profile changes.
-
-A separate full-width shortcut table has the crosshair, shortcut name, keyboard/mouse
-binding, controller binding and one trash button at the far right to remove the row.
-Clearing both assignments preserves the shortcut's name and target for rebinding.
-Headers and body share column borders. The first row always contains only the
-plus button and New; either opens the picker. Choosing a crosshair inserts a
-separate row below New with its thumbnail, name, key recording and cancellation.
-The completed shortcut stays in that row. Stopping recording leaves the pending
-row available to retry; its trash button discards it. Keep the row until the saved binding
-arrives, so asynchronous capture results cannot move another control under a click.
-The thumbnail opens a reusable picker with search, All/Favorites counts and
-named cards; clicking a card chooses immediately. Escape/outside dismisses and
-returns focus. Shortcut names edit inline and default to the target preset name;
-names never identify targets. Recording a disabled shortcut enables it.
-Preset shortcuts select the base on press. The legacy per-shortcut hold/toggle
-variants remain retired; loading old profiles drops them rather than reviving
-them as Aim actions. Presets, profiles and supported shortcuts are retained;
-malformed or unknown actions still fail.
-
-Click a binding to record from the selected input source. Escape cancels, Backspace
-clears that assignment, outside click cancels. Each capture has a unique token; delayed results
-from a cancelled capture cannot finish a newer one. Wait for already-held keys/buttons to release so
-the click opening capture is not assigned as Mouse 1. Support keyboard chords,
-mouse buttons 1-5, wheel up/down, and mapped gamepad controls. Aim, Fire and Hold to hide require inputs with
-a release. Reload and ordinary press shortcuts also accept Wheel and Pause.
-Roles participate in conflict checks even when the current design has no animation.
-
-The engine captures; shortcut dispatch is suspended during capture, but input
-continues reaching all other apps normally. Restore dispatch on commit/cancel,
-editor disconnect or a 30-second capture lease expiry; wait for captured keys to
-release before rearming. Identical effective chords show an inline conflict with
-Replace/Cancel, never two racing actions.
-
-### Settings
-
-Use one quiet surface, headings and separators rather than card stacks.
-
-| Group | Controls |
-| --- | --- |
-| Display | Desktop/Game Bar output, foreground app filter, monitor, scale, X/Y, center crosshair (zero X/Y), named saved positions; help behind i. |
-| Game Bar | Installed/connected/pinned state, Open Game Bar, setup help and repin recovery. Only show relevant controls in that mode. |
-| Startup | Launch at sign-in; Show crosshair on launch. Startup runs only the engine. |
-| Interface | Default, OhneB and OLED themes, Windows text scaling and reduced motion, reset editor layout. |
-| Discord | On by default; General has an enable switch and Simple/Quote selector. Simple shares only overlay visibility; Quote uses only the Soldier: 76 quote. |
-| Data | Import/export profiles/all data, open data folder, confirmed reset of crosshairs, profiles, shortcuts and settings with a recovery copy. |
-| Maintenance | Version, update check preference, manual check, inline status/progress, release notes, download/cancel/install. |
-| About | Version, source license and third-party notices/attribution. |
-
-Startup defaults off; show-on-launch defaults on. Visibility persists for crash
-recovery, while explicit new launches follow the startup preference. Updates
-restore pre-update visibility. Closing always exits the editor; there is no
-ambiguous minimize-on-close option. Use Windows minimize to minimize.
-
-### Help center
-
-The editor bundles the Help answers for offline use. Opening the Diagnostics
-tab does not collect a report. On request, the Windows editor reads a single
-snapshot and lets the user review it before copying. Closing the report or
-leaving the tab clears the preview and discards any pending result. The web
-preview directs users to the Windows app for diagnostics.
+[Editing](#editing) · [Animation](#animation) · [Input](#global-input) · [Rendering](#rendering-and-presentation) · [Storage](#ipc-storage-and-lifecycle) · [Updates](#updates-and-release-packaging) · [Validation](#performance-and-validation)
 
 ## Ownership and folders
 
-One Cargo workspace, two product Rust binaries, shared crates and a small
-SDK host. Create directories with working code, never empty future scaffolding.
-Separate domain, platform and presentation like TDM without its web/Python stack.
-
-```text
-Cargo.toml                      # workspace version and shared dependencies
-Cargo.lock
-apps/
-  engine/src/
-    main.rs                     # normal, startup and update-helper modes
-    app.rs                      # authoritative state/history/input model
-    commands.rs                 # validated domain mutations
-    runtime/                    # native orchestration and worker completions
-    work.rs                     # bounded serialized storage/validation worker
-    input/                      # Win32 Raw Input and SDL gamepads
-    overlay/                    # native output and widget connection
-    ipc/                        # endpoints, framing, authentication
-    storage/                    # JSON, assets, migration/recovery
-    updates/                    # check/download/verify/deploy
-    tray.rs
-  editor/
-    src/
-      main.rs
-      app.rs                    # Slint models and connection lifetime
-      features/                 # library/designer/keybinds/profiles/settings
-      platform/                 # frame, dialogs, activation
-    ui/
-      app.slint
-      shell/                    # title bar and navigation
-      features/                 # same screen boundaries as Rust controllers
-      shared/                   # reused controls and tokens
-  gamebar/
-    CrosshairWidget.sln
-    CrosshairWidget/            # SDK activation, pixels, lifecycle
-crates/
-  core/src/                     # IDs/documents/bindings/validation/protocol
-  crosshair-sharecodes/src/     # offline CS2 and VALORANT sharecode formats
-  renderer/src/                 # geometry/text/assets/effects/raster/cache
-  platform/src/                 # shared Windows identity and authenticated pipes
-assets/
-  logo.svg
-  icons/                        # selected Tabler icons and license
-  fonts/                        # Manrope and license
-packaging/windows/              # desktop setup, optional widget manifest and artwork
-crates/renderer/tests/           # deterministic synthetic rendering fixtures
-scripts/                        # actual build/QA/package entry points only
-.github/workflows/              # validation, manual prepare/publish
-docs/architecture.md            # canonical plan/contracts
-docs/design-preview.html        # illustrative design, not app source
-```
-
-No plugin system, DI container, event-bus framework, generic service/repository
-stack or crate per feature. Core has no Slint/window/filesystem dependency.
-Renderer owns no input/persistence. Rust feature controllers adapt domain state;
-Slint describes layout/interaction, not duplicate business validation.
-The platform crate shares the same identity and pipe implementation between the
-engine and editor; it contains no application state or rendering code.
-
-Pin dependency versions when introduced and commit the lockfile. Baseline:
-`windows`, `serde`/`serde_json`, `tiny-skia`, `slint`/`slint-build`, `image` with
-only PNG/JPEG/GIF codecs, `resvg`/`usvg`. Use DirectWrite through `windows` for
-system fonts/shaping, Windows HTTP APIs for downloads, maintained Minisign and
-SemVer implementations. Reuse suitable existing primitives. No handwritten
-cryptography, TLS client or async runtime just to keep an idle message loop alive.
-
-## Data and editing contract
-
-### Discord presence
-
-The engine owns optional Discord Rich Presence through the local Windows IPC
-pipe. The dashboard may close normally. Application ID `1570691376738209834`
-and the large-image asset key `crosshair_rs` are public constants. **Free Download**
-opens the crosshair-rs website and **Join Discord** opens the community invite. No crosshair or
-profile names, images, input, game detection, join data, uploads or secrets are
-sent. The logo must be uploaded to that application's Rich Presence assets.
-
-Reuse the existing bounded, cancellable Windows pipe transport and JSON support;
-there is no additional dependency. One 256 KiB stack worker is created on first
-enable. It sleeps on pipe input or settings notifications, uses a single latest
-state slot, debounces changes for 350 ms and sends at most one activity update
-per five seconds. Reconnection backs off from one to sixty seconds. Operations
-have 500 ms deadlines and frames are capped at 64 KiB. Disable clears activity
-and closes the pipe; the worker then sleeps until reenabled or shutdown. Exit
-attempts a bounded clear and joins the worker. No Discord I/O runs on the input
-or rendering thread. New and older settings without a Discord preference default
-to enabled. An explicitly saved disabled preference is preserved.
-
-### Stored model
-
-Stable opaque IDs identify presets/layers/profiles/bindings/assets. Names are
-editable labels, never identity or filesystem paths.
-
-| Entity | Contents |
+| Component | Responsibility |
 | --- | --- |
-| App state | Schema version, settings, profiles/active ID, preset library, asset index, base selection/visibility, revisions. |
-| Profile | ID/name, selected preset, bindings, Aim/Fire/Reload/Hold to hide and movement chords, Aim action, scale/offset, saved positions. |
-| Preset | ID/name, ordered layers, favorite, manual order, document revision and engine-owned global edit order for recency. |
-| Layer | ID/name, visible/locked, transform, opacity, typed content/effects and up to three animation definitions, one per trigger. |
-| Content | Crosshair, rectangle, ellipse, triangle, text, image or freehand strokes. |
-| Binding | ID, optional display name, chord, preset-selection or visibility action, target if needed, enabled. |
-| Runtime only | Pressed devices/keys, Aim and Hold to hide overrides, animation progress/paused poses, capture, transient draft previews, connections, caches, edit history and update state. |
+| [Engine](../apps/engine/src) | Owns state, input, tray, storage, rendering jobs, output and updates. Only the engine commits changes. |
+| [Editor](../apps/editor) | Rust controllers own drafts and adapt state for compiled Slint views. Slint handles layout and interaction. |
+| [Game Bar widget](../apps/gamebar) | C++/WinRT UWP XAML host for activation, connection and pixel presentation. The engine supplies finished frames. |
+| [Core](../crates/core/src) | Documents, IDs, catalog, validation, bindings, animation and protocol. Independent of Slint, windows and files. |
+| [Renderer](../crates/renderer/src) | Geometry, fonts, assets, effects, rasterization and caches. No input or persistence. |
+| [Platform](../crates/platform/src) | Shared Windows identity and authenticated pipes. |
+| [Share codes](../crates/crosshair-sharecodes/src) | Offline conversion of CS2 and VALORANT codes. |
 
-Geometry uses physical design pixels. UI logical pixels/display scale never
-silently change thickness. Profile scale is an explicit transform; offsets are
-physical output pixels. Values are finite/bounded; serialization does not depend
-on enum memory layout or pointer size.
+Keep validation in core. Pin dependencies and commit the lockfile. Use Windows
+HTTP APIs, maintained SemVer and Minisign libraries and event-driven workers.
 
-One engine owner serializes mutations. Commands carry target ID, expected
-document revision and request ID. Acknowledgements publish revisions/events.
-Reject stale edits with current state for resolution. Separate selection/settings
-revisions from document revisions so a preset-switch key cannot invalidate an
-unrelated edit.
+### Editor window
 
-The editor owns its unsaved draft and gesture history. Coalesce transient preview
-updates once per display frame and send the final release. The engine validates
-preview documents but never persists them or advances the saved document revision.
-Only explicit Save submits an authoritative revision-checked replacement.
-Lost connections retain dirty drafts for deliberate retry; never overwrite a
-changed saved document or silently replay edits after reconnect.
+- **Startup.** Choose one [Winit renderer][slint-renderers] per process. Wait up to
+  two seconds for the engine preference, then default to software. FemtoVG
+  (OpenGL) takes effect next launch. If initialization fails before the window
+  is ready, retry once with `--software-rendering` and keep the preference.
+  This choice affects only the editor.
+- **Window.** Default to 1280 × 800 logical pixels with a 960 × 640 minimum
+  within the work area. Collapse the layer list and scroll the inspector as needed.
+  The Win32 frame adapter uses Slint's public handle for caption hit testing,
+  resize, maximize, Snap, system menu and keyboard shortcuts.
+- **Accessibility.** Support keyboard navigation, visible focus, screen-reader
+  roles, names and values, Windows text scaling and reduced motion. Give icons
+  accessible names and tooltips. Provide a second cue for color states. Menus
+  and popovers dismiss on Escape or outside click and return focus.
+- **Themes.** Share palette values across previews, controls and native frame.
+  Windows contrast colors override the saved palette temporarily. Theme saves
+  use settings revisions and leave input and overlay pixels alone.
 
-Animation targets are typed optional values, not full copied layers or arbitrary
-property expressions. Validate finite/bounded values, legal enums, timing limits,
-supported layer properties and unknown fields even when an animation is disabled.
-Profile target enumeration/remapping includes selected preset, saved shortcuts
-and the Aim target. Deletion/replacement, duplication, export inclusion, import
-ID remapping and cache warming all use that shared reference contract.
+Bundle Manrope and the used [Tabler icons][tabler-license] with their licenses.
+Keep upstream notices and the [Slint GPLv3 attribution][slint-license]. The
+GPL-3.0-only Game Bar SDK linking exception applies only to the widget host.
+The [HTML mockup](design-preview.html) runs separately from the editor.
+
+## Editing
+
+### Crosshairs and profiles
+
+Stable opaque IDs identify presets, layers, profiles, bindings and assets.
+Names can change and never become paths. Serialize finite, bounded values
+independently of pointer size and enum layout.
+
+| Scope | State |
+| --- | --- |
+| Application | Schema, settings, output mode and monitor, master visibility, global toggle, library, asset index, profiles, active ID and revisions |
+| Profile | Selection, shortcuts, action and movement inputs, Aim action and target, scale, offsets and saved positions |
+| Preset | Ordered layers, favorite, manual order, document revision and engine edit order for recency |
+| Layer | Visibility, lock, transform, opacity, typed content, effects and one optional animation per trigger |
+| Binding | Display name, input assignments, action, optional target and enabled state |
+| Session only | Pressed controls, overrides, Browse selection, playback, capture, previews, connections, caches, history and live update progress |
+
+**Saved** presets are shared across profiles. New presets start with four arms.
+Duplicate assigns new IDs and shares immutable assets. Keep at least one preset
+and profile. Confirm affected references and replacement before deleting a
+referenced preset. Apply changes atomically and support Undo.
+
+Use one reference list for selection, preset shortcuts and Aim targets. Include
+all three in replacement, duplication, portable exports, ID remapping and cache
+warming. Profile switches preserve master visibility and rearm held inputs on release.
+
+**Browse** equips a built-in design for the engine session without opening Designer,
+changing visibility or touching history. A saved selection, preset shortcut or
+profile switch replaces it. Restart restores the saved selection. Bookmarking
+creates an independent, undoable copy with new preset and layer IDs in one
+validated operation. It leaves the active design unchanged.
+
+### Designer
+
+1. **Edit.** Pin the draft to its document ID. A global shortcut can change
+   the active overlay while typing. The header follows the active selection
+   and edits stay with the open document.
+2. **Preview.** Coalesce changes to one per display frame and send the final
+   release. The engine validates the temporary document. Discard or disconnect
+   clears the preview without affecting revisions, history or storage.
+3. **Save.** Send the target ID, expected document revision and request ID.
+   The engine serializes mutations and acknowledges with revisions and events.
+   Selection and settings revisions are independent of document edits.
+4. **Switch or close.** Offer Save, Discard or Cancel. Wait for save acknowledgement.
+   Failures and disconnects preserve the draft. Reconnect requires deliberate
+   retry. A stale revision returns current state for explicit conflict resolution.
+
+Group each drag, stroke, color gesture or text edit into one local undo step.
+Cancel restores the gesture's start. Target 100 entries within 32 MiB by
+referencing immutable assets. Text fields keep their editing shortcuts.
+Invalid or nonfinite input leaves the last valid value until editing finishes.
+
+<details>
+<summary>Canvas geometry and hit testing</summary>
+
+- At 100%, one design pixel equals one physical pixel regardless of Windows
+  scaling. Anchor zoom at the pointer, pan in screen space and show the grid
+  from 800%. Align cardinal rectangles before magnification. Rasterize curves
+  and diagonals in viewport tiles up to 1024 × 1024. Include zoomed filter
+  padding in clipping. Large filters or memory limits can reduce preview resolution.
+  Magnified arcs use cubic curves about the native pivot. Keep native arc
+  geometry for validation, output and export.
+- Hit-test the topmost unlocked painted pixel. Transparent pixels pass through.
+  For near misses, pick the closest painted pixel within handle tolerance.
+  Locked layers remain selectable in the list and immutable.
+- Move in whole pixels, retaining fractional starting offsets. Arrow keys move
+  one pixel or ten with Shift. Shift snaps rotation to 15°. Changing the
+  nine-point anchor preserves visual position. Discrete effect padding can
+  change measured bounds by more than a pixel.
+- Resize shapes on local axes about the opposite corner. Shift preserves aspect
+  ratio. Crosshair handles change the gap in whole layer pixels, including from
+  zero, without changing arm length, thickness or scale. Dot-only handles resize
+  diameter. Scale multiple layers, images, text and drawings uniformly about
+  the selection center.
+
+</details>
 
 ### Imports and limits
 
-Preset/profile/all-data exports use versioned self-contained JSON with embedded
-assets. PNG exports transparent rendered output. SVG exports vector shapes and
-text outlines, embeds cropped images at output resolution and raster outline
-effects, and uses SVG Gaussian blur filters. Blur and image sampling may differ
-slightly from the raster renderer. SVG output is capped at 16 MiB.
-All Share exports use the current draft without saving it. Imports validate the whole
-graph, create/remap IDs and merge once; all-data Replace requires explicit backup
-and confirmation. No partially applied imports or executable content.
+**Portable JSON** embeds assets. Validate the entire graph and remap IDs before
+one atomic merge. Replace all requires confirmation and a backup. The storage
+worker locks a staged preset against changes and deletion, validates it and
+renders the preview from embedded assets. Commit the same bytes. Renaming
+affects only the new copy. Cancel releases the lease.
 
-For a single preset the storage worker validates the staged export and renders
-a thumbnail from its embedded assets. The staging lease keeps the file locked
-against writes and deletion. Import commits the same bytes through the usual
-merge. An edited name applies only to the new copy. Cancel discards the lease. Local profile and all-data merges retain
-their existing behavior. Pasted codes use the same dialog.
+**Share** reads the current draft. PNG uses transparent output. SVG keeps vector
+shapes and text outlines, embeds cropped images at output resolution and
+rasterizes outlines. SVG Gaussian blur and image sampling can differ from PNG.
 
-The showcase bot first checks the signed JSON attachment URL Discord sends
-with the button click. If the URL is missing, expired or invalid, the bot
-fetches the original post for a fresh URL. It replies privately with a Pages
-link that carries the signed URL in its fragment.
-The static page clears the fragment and offers the registered editor protocol.
-The editor accepts Game Bar's open action or a bounded showcase attachment path.
-A second launch forwards the path over an authenticated session pipe. The editor
-worker downloads only from Discord's attachment CDN, without redirects, within
-15 seconds and 16 MiB. Only a single preset may reach the import dialog.
+**Game codes** use the static design. The editor previews converted layers on a
+worker and saves through `AddPreset`. Before copying a code, reimport it and
+compare its raster to the draft at design scale. CS2 export uses the selected
+monitor height or 1080p if unavailable.
 
-The editor converts between native layers and each game's static crosshair settings.
-The independent sharecode crate handles the game formats offline. Paste previews
-the converted layers on the rendering worker. Saving uses the engine's AddPreset
-command. Before a code reaches the clipboard, the preview worker compares its
-re-imported static raster with the open draft at design scale. CS2 exports use the selected monitor's height, with a
-1080p reference when monitor information is unavailable.
+**Showcase imports** follow a separate path.
 
-Accept PNG/JPEG/static SVG and GIF's first frame, labeled static in the dialog.
-Normalize orientation/color handling to documented sRGB premultiplied pixels.
-SVG parsing is bounded and static: no scripts/network/external files/fonts or
-unrestricted data URLs. Reject unsupported references; preserve supported vector
-source for resizing. Never load imported SVG in a browser.
+1. The bot checks the signed JSON attachment URL from the Discord interaction.
+   For a missing, invalid or expired URL, fetch the original post for a fresh one.
+2. Reply privately with the URL in a Pages link fragment. The page clears the
+   fragment and offers the registered editor protocol.
+3. Accept only Game Bar's open action or a bounded showcase attachment path.
+   A second editor forwards it over an authenticated session pipe.
+4. The editor worker downloads only from Discord's attachment CDN with no
+   redirects, a 15-second deadline and a 16 MiB cap. Admit one preset only.
 
-Text retains editable content/family/style. Missing fonts require an explicit
-fallback choice without changing the stored family silently. Export does not copy
-installed fonts. Bundle Manrope for deterministic fixtures; test Unicode/fallback
-with DirectWrite. Unsupported color-font content produces a clear error or an
-explicitly chosen monochrome fallback.
+| Resource | Limit |
+| --- | --- |
+| Library | 500 presets, 32 profiles, 256 bindings per profile |
+| Preset | 64 layers, 20,000 freehand points, 1024 characters per text layer |
+| Output | 1024 × 1024 physical pixels including outline and blur. Offsets add no area. Reject oversize output without clipping. |
+| Image | 8 MiB source, 16 megapixels and 64 MiB decoded, 128 MiB scratch per job |
+| Files | 8 MiB configuration excluding assets, 512 MiB portable JSON including base64 and metadata, 16 MiB SVG export |
+| LRU caches | 32 MiB raster, 64 MiB decoded assets |
 
-Enforce bounds centrally in core and reuse them for UI/import/IPC:
+Enforce core limits across UI, imports and IPC. Check the entire live library's
+portable size before accepting edits or imports, deduplicating by content.
+Stream one bounded asset at a time through staging. Bound nesting, SVG elements
+and paths, worker time and allocation. Eviction frees cache entries only.
+Delete unused assets after a durable save and backup retention checks.
+Test at and above each limit. Changes require measurements and review.
 
-- 64 layers/preset, 500 presets, 32 profiles, 256 bindings/profile.
-- Final bitmap at most 1024 x 1024 physical pixels including blur/outline.
-  Position offsets do not enlarge it; oversize output is an error, not clipping.
-- Source image 8 MiB, decoded 16 megapixels/64 MiB, one job scratch budget 128 MiB.
-- 1024 text characters/layer; 20,000 freehand points/preset.
-- Non-asset configuration at most 8 MiB; portable JSON at most 512 MiB including
-  base64 and metadata. Enforce that aggregate portable-size budget on the whole
-  live library before accepting edits/imports, deduplicating assets by content.
-  Thus every valid preset, profile and all-data backup fits the same restore
-  limit. Stream import/export one bounded asset at a time through staging; never
-  allocate a whole backup in memory. Bound nesting and SVG element/path complexity
-  plus worker time/allocation, not just file bytes.
-- Raster cache 32 MiB, decoded-asset cache 64 MiB, LRU eviction. Remove unreferenced
-  stored assets only after durable saves and backup-retention checks; cache
-  pressure never deletes a live source asset.
+## Animation
 
-These prevent allocation spikes, not justify silent quality reductions. Test at
-and above limits. Change them only with measured evidence and contract review.
+Core evaluates one track per layer and trigger using monotonic elapsed time
+supplied by the caller. Targets store only changed values. Reset restores
+inheritance from Base. Validate unknown fields, types, enums, ranges and timing
+even on disabled tracks. Migrate legacy single tracks to the matching trigger
+with their settings and enabled state intact.
 
-## Rendering and presentation
+| Layer | Animated properties |
+| --- | --- |
+| All | X/Y, uniform scale, rotation and opacity |
+| Crosshair | Also length, thickness, gap, dot diameter and arm/dot fill colors. Disabled dots stay off. |
+| Rectangle, ellipse, triangle | Also fill color |
 
-One renderer generates overlay, previews and thumbnails. Slint draws the bitmap,
-grid and handles, not another implementation of crosshair geometry.
+Add numeric deltas from Base and clamp the combined result. Preserve fractional
+intermediates and the entered rotation delta, including full turns. Blend
+premultiplied colors in Movement → Aim → Fire order, then apply layer opacity.
+Releasing one trigger leaves other tracks active.
 
-Resolve geometry/text paths, transform about anchor, calculate padded bounds,
-rasterize fill/outline, apply bounded blur, then composite in layer order with
-premultiplied alpha in the same documented color space. Cache by document revision,
-output scale, assets and relevant font identity. Preview zoom never alters design.
+### Timing
 
-tiny-skia is not a complete text/image/effect engine. Use DirectWrite shaping and
-glyph outlines, the selected image codecs and resvg. Implement only the required
-bounded mask/effect operations; blur and alpha-silhouette outlines need golden
-tests. [DirectWrite exposes glyph outlines through geometry sinks][directwrite].
+New tracks start disabled with Hold, Smooth easing, One way, Return, no repeat,
+150 ms duration per leg and zero delay. Duration and delay each allow 0–10,000 ms.
 
-Static designs render only on relevant state/display changes. Prewarm shortcut
-targets that fit the cache while keeping input dispatch responsive. Evicted complex targets render on demand
-with newest-request-wins cancellation; never present an obsolete result. Benchmark
-warm and cold switching. Integer-aligned edges stay crisp; fractional/rotated
-geometry is antialiased intentionally. For odd thickness/even monitor centers,
-choose a stable nearest-pixel placement with at most 0.5 px center error rather
-than blurring a one-pixel line. Use identical rounding on both outputs.
-Apply this alignment to rectangular contours after all layer and output transforms,
-based on their final pixel spans. Preserve fractional spans and positions with
-coverage antialiasing; do not infer alignment from scale factors alone.
-Opposing rectangular arms share a pixel axis with their center dot. When stroke
-width and gap have different parity, mirroring the arms can change the painted
-span by one pixel. If snapping would close a positive gap or clip a dot, render
-the centered vector geometry with antialiased edges. Saved dimensions and native
-output bounds stay intact.
+| Event | Transition |
+| --- | --- |
+| Fresh Hold | Start at Base after Delay. Hold the target for One way or return to Base for Back and forth. Repeat resets or reverses at each boundary without another delay. |
+| Release | Reset immediately, Pause in place or Return from the current pose over one duration. At Base, finish immediately. Release during Delay cancels cleanly. |
+| Hold again | Resume Pause or blend from the current Return pose to the target over one duration. Both skip Delay. |
+| Press | Restart on each physical press. Play once and reset to Base. With Repeat, toggle looping and reset on stop. |
+| Zero duration | After Delay, settle immediately without a timer. One-way Hold or one-way Repeat settles at target. Back and forth and single Press end at Base. Return and Reset are instant. |
+| Reload | Clear all tracks on the effective design, including paused ones. Keep selection and visibility. Require release before restarting. |
 
-### Animation playback
+Resolve Aim selection before delivering its trigger. A newly selected design
+inherits held effects without synthesizing Press events. Lifecycle resets
+require a fresh press.
 
-The engine owns overlay playback for both Desktop and Game Bar, including when
-the dashboard is closed. Core evaluates ordinary layer values from caller-supplied
-monotonic elapsed time, without a renderer, clock or persistent state mutation.
-Samples omit animation definitions to prevent double evaluation. Different layer
-triggers remain independent.
+### Preview and playback
 
-The current render worker handles sampled poses. Runtime generation/sample IDs
-are separate from saved revisions; animated frames bypass the static LRU. Keep
-bounded latest/in-flight buffers, never a precomputed filmstrip. A frame uses the
-presentation-only path: no full refresh, AppState event, persistence, Discord
-update or tray rebuild. Unchanged widget status acknowledgements do not publish
-semantic changes. C++ displays pixels and has no animation evaluator.
+- **Editor.** Preview uses a separate core session and the bitmap worker,
+  without synthetic input. Send definition changes once per edit. Playback
+  never dirties the draft or rebuilds inspector models, thumbnails or hit tests
+  per frame. Disable canvas transforms during playback, allow panning and clear
+  playback on Stop, leaving Animate, switching documents or closing.
+- **Engine.** Sample once for both output modes. Strip definitions from samples.
+  Keep generation and sample IDs separate from saved revisions. Bypass the static
+  cache. Frame delivery skips state events, storage, tray and Discord updates.
+- **Scheduling.** Allow one render in flight and sample current time after it
+  finishes. Drop missed frames. Invalidate obsolete selection, definition, reset
+  or output generations. Cap presentation at 60 per second without changing
+  global timer resolution.
+- **Idle.** Disabled, empty, hidden, paused, settled and unchanged tracks need no
+  frames. Skip rasterization for hidden or unavailable outputs. Resume from
+  timestamps. Lock and suspend reset playback.
+- **Bounds.** Check endpoints and every sampled pose. Rotation and scale can
+  exceed limits between valid endpoints. Keep the last valid bitmap, stop
+  playback and report the error once. Preserve shared anchors and raster origins.
 
-Allow one render in flight. Timer ticks never cancel a still-valid slow render;
-after it completes, sample current time for the next job. Selection, definition,
-reset and output generations invalidate obsolete results. Drop overdue frames
-rather than queueing them or slowing logical time. Native timer scheduling caps
-submissions/presentations below 60 per second, without a global high-resolution
-timer request. Complex designs may run more slowly.
-
-Static, hidden-layer, empty, unchanged, disabled, paused and settled poses request
-no animation frames. Hidden or unavailable/unpinned output does not rasterize;
-timestamps determine the resumed pose. Lock/suspend clears and rearms playback.
-Validate endpoints and every sampled raster against the existing 1024px/resource
-limits: combined rotation/scale can exceed bounds between valid endpoints. Keep
-the last valid bitmap, stop playback and report one actionable error instead of
-retrying indefinitely. Shared anchors and raster origins preserve positioning.
-
-### Desktop
-
-Compact Win32 window: `WS_EX_LAYERED`, `WS_EX_TRANSPARENT`, `WS_EX_TOPMOST`,
-`WS_EX_TOOLWINDOW`, `WS_EX_NOACTIVATE`. `UpdateLayeredWindow` consumes BGRA;
-swizzle premultiplied RGBA once without double premultiplication. Exclude from
-taskbar/Alt+Tab; preserve focus and input. Set Per-Monitor DPI Awareness V2 before
-creating windows.
-
-Place against selected monitor physical bounds, not work area/editor bounds.
-Persist stable display identity, fall back to primary on disconnect and restore
-preference when it returns. React to DPI/resolution/orientation/display events.
-No full-desktop bitmap or continuous render timer. Do not fight secure desktop.
-
-### Game Bar
-
-Widget frames carry version/generation, dimensions/stride, premultiplied BGRA,
-position and visibility. Validate lengths/overflow and use noninterpolated
-presentation. Prove physical-pixel mapping through widget logical coordinates
-and DPI. Coalesce to newest generation; no base64 image JSON or shared memory
-unless actual measurements justify it.
-
-Users enable Game Bar, open/pin the widget and enable click-through. Use documented
-APIs and Settings help, never private Game Bar settings manipulation. Transparency,
-chrome removal, opacity, centering, monitor choice, pinned visibility and focus
-are mandatory proof tests; a CenterWindow API name does not prove pixel accuracy.
-
-Only one output shows a crosshair. Mode changes are explicit, never based on game
-detection. Prepare/acknowledge the destination before hiding the old output; keep
-the old mode if setup fails. No double-drawing or false fullscreen-success state.
-Widget blanks on engine disconnect/Quit; it cannot retain stale pixels. Reconnect
-with bounded backoff only while requested/pinned, without fabricated activity to
-defeat UWP lifecycle. Report disconnected/unpinned status. Editor close never
-closes the widget. Desktop mode remains usable without Game Bar.
-
-Setup tracks the widget window independently of its drawing connection. The
-widget holds a delete-on-close file in its package's temporary folder for the
-life of the window, including when Win+G hides it. Closing the final Game Bar
-view can suspend the widget instead of sending a window-close event. Both paths
-release the file and exit the widget process. The engine watches directory
-changes and checks the session-specific file's sharing lock. Only authenticated
-widget frames can establish pin, click-through and presentation readiness.
-
-Output changes use a bounded native-owner transition. A hidden preparation frame
-and a visible activation frame have different generations; acknowledgments must
-match both generation and actual bitmap state. Shell visibility alone is not an
-acknowledgment. A signaled handle to the last authenticated widget process also
-proves its window is gone when returning to Desktop. A disconnected pipe alone
-cannot establish that its pixels have cleared. Prepare the desktop bitmap while hidden before requesting a widget
-blank. Settings, all-data import and reset/recovery use the same boundary, and
-durable publication stays on the storage worker. Continue observing global input
-while work runs; changes made during the operation survive its publication.
-Queued timeout messages cannot cancel an already committing state change.
-
-If a failed activation cannot acknowledge blanking, leave the desktop hidden and
-report that the widget must reconnect to confirm it has cleared. A broken pipe
-alone does not prove stale pixels disappeared. The blank request remains the
-latest frame across reconnection. Normal transitions never draw both outputs.
+Thumbnails, pickers and image exports use Base. Native documents, layer
+clipboard, profiles and backups keep animation definitions.
 
 ## Global input
 
-Keyboard Raw Input: `RegisterRawInputDevices` with `RIDEV_INPUTSINK`, engine
-`WM_INPUT`/`RAWKEYBOARD`. Register mouse while bindings, capture, pending releases
-or a bound animation role need it. Consider all saved animated designs so a
-held button is known before selecting one; also include Browse and live drafts.
-A static library with unused default action keys leaves mouse input dormant.
-Discard motion immediately. Wheel is a pulse, never held state. No
-`RIDEV_NOLEGACY`, gameplay `RegisterHotKey`, suppression, injection, foreground
-filtering of input or `GetAsyncKeyState` polling.
+### Devices
 
-The engine owns SDL gamepad handles on its message-loop thread. Open the
-gamepad subsystem for controller capture or an assigned controller shortcut in
-the current profile or global settings. Observe mapped controls in the background.
-Bindings store control names, and runtime holds track each device separately.
-Stick directions and triggers have separate press and release thresholds. A
-control already down when a device opens must return to neutral before it fires.
-See [SDL gamepad input](https://wiki.libsdl.org/SDL3/CategoryGamepad) for the
-mapping and background-event contracts.
+- **Keyboard.** Register Raw Input with `RIDEV_INPUTSINK` and handle `WM_INPUT`
+  in the engine. Store physical scan codes, extended keys and sided modifiers.
+  Layout changes affect labels only. Track pressed state per device.
+- **Mouse.** Register only for bindings, capture, pending releases or active
+  roles, considering saved animations, Browse and drafts before selection.
+  Ignore motion immediately. Wheels are pulses. Preserve releases under 8 kHz load.
+- **[SDL gamepads](https://wiki.libsdl.org/SDL3/CategoryGamepad).** The message
+  thread opens mapped devices for controller capture or active profile/global
+  bindings. Store control names and track holds per device. Require neutral on
+  connection and separate press/release thresholds for sticks and triggers.
 
-Represent physical scan codes, extended keys, optional sided modifiers and
-exceptional keys explicitly; translate display labels without rewriting bindings
-on layout change. Test AltGr, Shift sides, numpad, Pause/PrintScreen and multiple
-keyboards. Track pressed state by device so one device cannot release another.
+Observe input globally and pass it through. Never suppress, inject, reserve
+gameplay keys, poll key state or log keys or foreground apps. The app filter
+controls visibility only.
 
-- Press actions fire on down edges, not repeats.
-- Required modifiers are a subset: plain E still works while sprinting with
-  Shift; a matching Shift+E wins over E. Choose the most specific chord and reject
-  equally specific ambiguous overlaps. At most one action per event.
-- A saved shortcut updates the base selection. Aim overlays its held or latched
-  saved target over the latest base, which can also be a session-only Browse
-  design. Release reveals the latest base, never a stale snapshot. Normal saved
-  or Browse selection clears a latch; selection while held still updates Base.
-- `EngineStatus.enabled` reports master visibility; `visible` reports effective
-  output visibility. Master Off always wins over Show actions and clears runtime
-  overrides/playback. Re-enabling while held waits for release and a fresh press.
-  Only Global toggle or Aim Toggle crosshair can turn the master on; Fire, Reload,
-  selection and animation cannot. Animation opacity never changes the switch.
-- Hold to hide masks the output regardless of the Aim visibility action.
-  Releasing it restores the current output according to master, Aim and app filter state.
-- The engine subscribes to `EVENT_SYSTEM_FOREGROUND` only while a committed or
-  pending app filter needs a match. Everywhere and empty lists have constant
-  results. Focus and settings changes update the cached visibility decision used
-  by Desktop and Game Bar. An unidentified foreground hides either filtered
-  output when its list is nonempty. The engine keeps the current executable name
-  in memory and exposes only the visibility reason or hook failure to the editor.
-- Aim action and Aim animation share one resolved event. Other roles, saved
-  shortcuts, movement keys and Global toggle cannot also win that input. Required-modifier
-  release ends a hold; another device holding the trigger prevents early release.
-- Profile/binding changes, capture entry, lock/suspend, output
-  reconfiguration, imports/reset and shutdown clear runtime state and block held
-  triggers until release. Capture/frozen operations still consume releases.
-  Disconnecting an input device or remapping a controller releases only that
-  device's holds. Other devices and the current preset latch keep their state.
-  Ordinary dashboard closure does not clear gameplay holds or stop playback.
-- Bindings work globally in the editor and every other foreground application.
-  Only explicit capture suspends dispatch. Never log keys or foreground apps.
+### Capture and dispatch
 
-Test real delivery and 8 kHz mouse load. If necessary, batch Raw Input reads and
-discard motion without allocation; never compensate by polling or dropping ups.
+1. Pin each capture token and pending Aim picker to the initiating profile.
+   Cancel on profile change. Ignore delayed results from older tokens.
+   Commit a saved Aim action and its target ID together or keep the prior pair.
+2. Suspend dispatch during capture. Wait for already-held controls to release.
+   Accept keyboard chords, mouse buttons 1–5 and mapped gamepad controls.
+   Aim, Fire and Hold to hide require release. Reload and ordinary press actions
+   also accept wheel and Pause.
+3. Check all roles for conflicts even without animations. Offer Replace or Cancel.
+   Commit keyboard and controller assignments atomically. Clearing assignments
+   keeps a shortcut's name and target. Recording enables the shortcut.
+4. Restore dispatch on commit, cancellation, editor disconnect or 30-second
+   lease expiry. Require release before rearming captured controls.
+
+The most specific matching chord wins. Shift+E beats E, but E alone can fire
+while Shift is held. Reject equally specific ambiguous matches. Dispatch one
+action per down edge, ignoring repeats. Aim and its animation share that event.
+Movement starts with the first direction and ends with the last release,
+including opposing directions. Releasing a required modifier ends its hold.
+A second device can keep the same trigger held.
+
+### Selection and visibility
+
+- A preset shortcut selects the base. Aim can hold or latch a saved target over
+  it. Release reveals the latest base, including Browse. Ordinary selection
+  clears a latch and updates the base even during a hold.
+- `EngineStatus.enabled` is the master switch. `visible` is effective output.
+  Master Off clears overrides and playback. Only the master controls and Aim
+  toggle can reenable it. Hold to hide overrides Aim. Animation opacity never
+  changes the switch. See [Aim actions](usage.md#aim).
+- Subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or committed filter
+  needs a match. Cache the result on focus or settings changes for both outputs.
+  Unknown focus hides either filtered mode with a nonempty list. Keep only the
+  current executable name in memory. Report visibility reason or hook failure
+  to the editor.
+- Profile or binding changes, capture, lock, suspend, output changes, import,
+  reset and shutdown clear runtime holds and require release. Continue consuming
+  releases during blocked operations. Device removal or remapping releases
+  only that device's holds and preserves the latch. Closing the editor leaves
+  gameplay holds and playback intact.
+
+## Rendering and presentation
+
+The shared renderer produces overlays, previews and thumbnails. Slint adds
+the grid and handles. Resolve paths, transform around the anchor, pad bounds,
+rasterize fill and outline, blur and composite in layer order using premultiplied
+sRGB pixels. Use tiny-skia, [DirectWrite glyph outlines][directwrite] and resvg.
+
+Cache static results by document revision, output scale, assets and font identity.
+Render on relevant changes only. Prewarm shortcut targets within budget. On a
+cache miss, cancel superseded jobs and present only the newest valid result.
+
+<details>
+<summary>Layer and pixel rules</summary>
+
+- Crosshairs have 1–32 evenly spaced arms with independent enable flags.
+  Support rectangles, triangles, chevrons, arcs, T shapes, images and legacy
+  text. Repeat resolved content around enabled positions. Preserve open gaps
+  through outlines. Zero-size components paint nothing.
+- Preserve vector drawing and eraser strokes. Erase only within the layer.
+  Keep image crops nondestructive and outline the alpha silhouette.
+- Decode PNG, JPEG, static SVG and the first GIF frame. Normalize orientation
+  and mark static imports. Reject scripts, network, external files and fonts,
+  unsupported references and unbounded data URLs. Preserve supported vector
+  source for resizing. Never open imported SVG in a browser.
+- Preserve editable legacy text, including circular layout. Orient glyphs
+  tangentially and bound repeats by shaped advances and circumference.
+  Require explicit fallback for missing fonts or unsupported color glyphs.
+  Never embed installed fonts in exports.
+- Align rectangular contours after all transforms using final pixel spans.
+  Keep integer edges crisp with at most half a pixel of center error. Antialias
+  fractional and rotated geometry. Use identical rounding on both outputs.
+  Opposing arms share the dot axis. Different gap and stroke parity can shift
+  painted span by one pixel. If snapping closes a positive gap or clips the dot,
+  use centered antialiased geometry. Preserve saved dimensions and output bounds.
+
+</details>
+
+### Desktop
+
+Set Per-Monitor DPI Awareness V2 before window creation. Use a compact Win32
+window with `WS_EX_LAYERED`, `WS_EX_TRANSPARENT`, `WS_EX_TOPMOST`,
+`WS_EX_TOOLWINDOW` and `WS_EX_NOACTIVATE`. Swizzle premultiplied RGBA to BGRA
+once for `UpdateLayeredWindow`. Keep focus and input with the foreground app.
+
+Position against physical monitor bounds. Persist display identity, fall back
+to primary on disconnect and restore the preferred display on return.
+Recalculate on DPI, resolution, orientation or display changes. Avoid full-screen
+buffers, continuous timers and attempts to draw on the secure desktop.
+
+### Game Bar
+
+The [widget][gamebar-ipc] receives bounded binary frames carrying version,
+generation, dimensions, stride, premultiplied BGRA, position and visibility.
+Check lengths and overflow. Present the newest generation without interpolation.
+Test physical placement across widget DPI scales. Fullscreen coverage depends
+on [Game Bar support][gamebar-limits]. Never inject into games or bypass restrictions.
+
+**Switching outputs** requires explicit selection and one visible output at most.
+
+1. Prepare the destination hidden. Require acknowledgements matching generation
+   and actual bitmap state. Only authenticated frames establish pinning,
+   click-through and readiness. Keep the old mode if preparation fails.
+2. Clear the old output before activating the new one with a distinct generation.
+   On return to Desktop require a blank acknowledgement or a signaled handle
+   for the last authenticated widget process. A broken pipe proves neither.
+3. If activation fails and blanking is unconfirmed, keep Desktop hidden.
+   Retain the blank request as the newest frame and explain that the widget
+   must reconnect. Blank on engine disconnect or Quit. Retry with bounded
+   backoff only while requested or pinned.
+
+Settings, full imports and reset/recovery share this transition. Keep observing
+input while storage commits. Preserve intervening changes and ignore queued
+timeouts once commit begins.
+
+Track window lifetime separately. The widget holds a session-specific
+delete-on-close file in package temporary storage even when Win+G hides it.
+Final view close or suspension releases it and exits. The engine watches
+directory changes and checks the sharing lock.
 
 ## IPC, storage and lifecycle
 
 ### Execution and IPC
 
-One engine state/message thread handles mutation and fast input dispatch. A
-bounded storage/validation queue and a cancellable latest-render worker keep
-decoding and files off that thread. Native tray menus and save-error dialogs use
-one separate UI thread so their modal message pumps cannot stall Raw Input.
-The control server admits at most two clients, each with bounded reader/writer
-transport work; the widget has one connection. Updates create a worker only while
-active. Workers post results to the owner. No thread per preset, unbounded queue
-or background scheduler. Slint's thread never blocks on I/O/large renders; post
-newest results to its event loop.
+One engine message thread serializes mutations and dispatches input. A bounded
+storage queue, cancellable render worker and separate native tray/dialog thread
+keep file access, decoding and modal windows off that thread. Post completions
+back to the owner. Updates create a worker only while active. Post the latest
+preview to Slint's event loop without blocking it on I/O.
 
-Desktop pipe: current-user logon-session ACL, remote rejection, authenticated
-peer identity. Names include user/session but are not the security boundary.
-The first listener reserves its name. Desktop peers verify their executable names,
-shared install directory, user and logon session. Source builds, installed releases
-and installed previews have separate instance names.
-Handshake verifies build/protocol before accepting commands. Control protocol v14
-includes staged import previews, app-filter settings and status, an on-demand startup-state read, both input
-assignments in atomic SetBindings commands, source-specific capture tokens and
-independently ordered engine status.
-Connection epochs are checked when queued events reach the editor, so a retired connection cannot change
-the current UI. Both executables must be rebuilt together.
+| Connection | Admission and identity |
+| --- | --- |
+| Desktop control | Up to two clients with bounded readers and writers. Reserve the first pipe instance, reject remote clients and restrict access to the user's logon session. Verify peer executable names, shared directory, user, session, build and protocol. Separate instance names for source, Preview and release. |
+| Widget | One AppContainer pipe connection. Check registered package, version, path and logon session. The widget checks server user, session and executable against the desktop installation record. |
 
-Length-prefixed UTF-8 JSON, 1 MiB control frames, incomplete-frame deadlines and
-bounded requests. IDs/event revisions prevent stale responses replacing newer
-state. Reconnect obtains a bounded immutable snapshot token, small library index
-and requested documents in length-limited chunks, all tied to the same revision.
-Expire abandoned snapshots; cap retained snapshots and assemble at most one
-document up to the 8 MiB configuration bound. Apply later revision events only
-after snapshot completion. Test valid state larger than one control frame and
-mutation during transfer. No periodic GetState. Commands cover library/profiles,
-capture/bindings, visibility/settings, imports/exports, updates, Open menu/Quit.
-No generic filesystem/executable command endpoint. Large imports use engine-issued
-staging tokens and bounded files; validate/open/copy before adopting managed assets.
+**Control protocol v14** uses length-prefixed UTF-8 JSON with 1 MiB frames,
+bounded requests and incomplete-frame deadlines. Rebuild both binaries together.
+Check connection epochs on delivery and order status independently. Reject
+stale responses by ID and revision. Use typed commands and engine-issued
+staging tokens. Never expose arbitrary file or process execution.
 
-The widget pipe carries bounded frames, status and visibility acknowledgements.
-Windows names it in the optional widget's AppContainer namespace. The engine
-grants that container access, then verifies the connecting process against the
-current user's registered package, exact version, executable path and logon
-session. The widget verifies its server's user, session and executable path
-against the machine's read-only desktop installation record. Desktop control
-requests use a separate pipe.
+**Reconnect** returns a bounded immutable snapshot token and index. Read documents
+in chunks from one revision, assembling one document at a time within 8 MiB.
+Apply later events only after completion. Limit retained snapshots and expire
+abandoned tokens. No periodic state polling.
 
 ### Durable state
 
-Setup and the installed desktop app both resolve the current user's Windows
-Local AppData known folder. The installed library lives in `%LOCALAPPDATA%\crosshair-rs\Desktop`.
-Installed previews use `Desktop.Preview`. Source builds keep their existing
-`%LOCALAPPDATA%\crosshair-rs` store. The first installed launch checks for
-legacy package data before opening the desktop store.
-Engine writes authoritative state/assets; editor can write temporary staging only.
-Because this folder is shared across the user's Windows sessions, acquire a
-per-user lifetime storage lock as well as the per-session instance mutex. Only
-one session for a Windows user may run an authoritative engine at a time. A second
-session reports that the app is running in another session and asks the user to
-quit it there; it never opens a second writer or migrates the store. A per-user
-update coordination lock also protects deployment handoff across sessions.
-Updates and default uninstalls preserve the user's data. An explicit uninstall
-checkbox removes the current account's data for that installation channel.
+Resolve the [data directory](data-and-privacy.md) through Windows Local AppData.
+Check legacy package data before first installed use. Only the engine writes
+state and assets. The editor may write staging files.
 
-Debounce committed state by 300 ms, with a two-second maximum. Unsaved Designer
-drafts and transient previews are excluded from snapshots. Write complete
-same-directory temporary snapshots, flush, atomically replace live JSON and keep
-a known-good backup. The first save writes a recoverable snapshot before marking
-the library initialized. Commit assets before references. Quit/update flush pending
-state; failed flush blocks installation. A deliberate Quit with failed persistence
-keeps the engine alive and offers Retry, Export recovery data, Cancel or explicit
-Discard and quit. Headless tray Quit opens that recovery surface only on failure.
-Forced OS termination cannot guarantee saving acknowledged RAM-only changes;
-preserve the last durable snapshot/backup and report recovery on next launch.
-Atomic rename alone is not a proven
-power-loss guarantee: exercise interruption boundaries.
+1. Acquire a session instance mutex and per-user lifetime storage lock before
+   migration or writing. Refuse a second session. A separate per-user update
+   lock protects deployment handoff.
+2. Debounce committed changes for 300 ms, at most two seconds. Commit assets
+   before references. Write and flush a complete temporary snapshot alongside
+   the live file, replace atomically and retain a known-good backup. Make the
+   first save recoverable before marking the library initialized.
+3. Flush before updates or Quit. Failure blocks installation. On failed Quit
+   keep the engine alive and offer Retry, Export recovery data, Cancel or
+   explicit Discard and quit, including from the tray.
+4. Forced termination can lose changes still in memory. Keep the last durable
+   snapshot and report recovery on launch. Preserve originals on corruption,
+   missing assets, disk or permission failures. Offer recovery, export or backup.
+   Only new installs and confirmed resets get defaults.
 
-State schema 5 and portable format 5 store controller assignments. Earlier
-profiles start with empty controller slots. The layer clipboard uses format 4.
-State and portable loaders accept versions 1 through 4 and writers emit 5;
-unknown newer versions fail rather than discard data. The v1 migration adds
-default action chords only when they do not conflict, leaving conflicting roles
-Unbound and Aim at No action. Version 2 upgrades retain existing actions and add
-only nonconflicting movement defaults. Existing static geometry/assets are preserved.
-Loading migrates in memory without writing; the first atomic save preserves the
-validated original bytes as backup. Portable and embedded-state versions must
-agree. Import remaps all IDs and Aim references together.
+<details>
+<summary>Schema migration</summary>
 
-Explicit schema migrations have backups/tests. Unknown newer versions, corruption,
-missing assets, full disk or denied writes never silently become defaults.
-Preserve originals; offer recovery/export/known-good backup. Defaults only for
-new installations or confirmed reset. Diagnostics are local, bounded and rotating;
-no input contents/user paths by default. Explicit diagnostic export sanitizes
-personal data and shows its contents. No automatic upload.
+State and portable writers emit v5. Readers also accept v1–4. Reject unknown
+versions and mismatched portable and embedded versions. Layer clipboard uses v4.
+Migrate in memory, preserve geometry and assets, and back up the validated
+original bytes on first atomic save. Test each migration.
+
+- v1 adds nonconflicting action defaults with Aim at No action.
+- v2 retains actions and adds nonconflicting movement defaults.
+- Earlier profiles without controller slots get empty assignments. Retire
+  obsolete per-shortcut hold/toggle variants without converting them to Aim.
+  Reject unknown or malformed actions.
+
+</details>
 
 ### Processes
 
-Per-session mutex and authenticated handshake enforce one engine per session;
-the additional per-user storage/update locks prevent cross-session writers. Launch
-connects/starts engine, then opens/focuses one editor. Concurrent launches converge.
-Editor close fully exits its process; engine/presentation continue. A clean editor
-can also close while disconnected. Editor crash does not stop the crosshair.
-Only an explicit app launch, tray Open menu or an authorized update restart opens
-the editor. Disconnects preserve drafts and offer an explicit reconnect; they do
-not restart either process automatically.
+Concurrent launches converge on one engine and one editor through an
+authenticated handshake. The editor exits fully on close. A crash leaves the
+engine running. An open editor can request restart after engine failure and
+keep its draft. Disconnects never trigger automatic respawn.
 
-Tray: Open menu, Show crosshair, compact active-profile preset submenu, Quit. Quit closes
-editor, blanks/releases widget, unregisters input/tray, flushes and exits. No
-orphan helper or respawn after deliberate Quit. An open editor offers Restart on
-engine failure while preserving local edits; headless failures do not spawn a
-surprise editor or a restart loop.
+- **Tray.** Native menus own focus and keyboard navigation. Load optional dark
+  menu support from System32 on the tray thread. Fall back to system styling
+  for contrast themes or missing exports. Release menu handles on every exit.
+  Quit closes the editor, blanks the widget, releases input and tray resources,
+  flushes state and exits.
+- **Startup.** The installed user's Run entry starts the engine with `--startup`.
+  Launch at sign-in defaults off and show-on-launch defaults on. Crash recovery
+  and updates restore visibility. Read Windows startup approval on demand.
+  Reconcile imports and changes on the storage worker and roll back the Windows
+  entry if saving fails.
+- **Activation.** Channel-specific URI handlers launch fixed editor or engine
+  executables. The engine opens the registered widget through Game Bar.
+- **Diagnostics.** Help works offline. Collect a Windows snapshot only on
+  request, show it before copying and discard pending results on dismissal.
+  Keep input and private paths out of reports. No automatic uploads.
 
-Windows draws the tray menus, including checkmarks, submenus, focus and keyboard
-navigation. The engine opts into Common Controls v6 visual styles. A small Windows
-11 theme adapter requests dark menus through optional `uxtheme.dll` exports;
-missing exports or contrast themes retain system styling. It loads only from
-System32, stays on the tray thread and adds no renderer, polling or dashboard
-dependency. Menus release their native handles when dismissed, including on errors.
+### Discord presence
 
-Launch at sign-in is off by default. The current user's Run entry starts the
-installed engine with `--startup`. General settings reads the Windows entry and
-its startup approval when opened. Windows can disable the entry independently.
-The engine reports that choice and directs the user to Windows Settings to change it.
-Startup changes and imports reconcile the Windows setting through the storage
-worker, which restores the previous setting if persistence fails. Setup can
-configure the installed engine before input or overlay initialization.
+The engine sends [limited activity data](data-and-privacy.md#network-and-input)
+over local Discord IPC. Missing preferences default to enabled. Preserve
+explicit opt-outs. Application ID `1570691376738209834` uses the uploaded
+`crosshair_rs` logo.
 
-The optional Game Bar package activates the desktop editor or engine through
-two channel-specific URI handlers. Each starts a fixed executable. The engine
-opens the registered widget through Game Bar's widget activation URI.
-Handle lock/unlock, sleep/wake, display change and Windows shutdown deliberately.
-Normal use needs no administrator rights.
+One lazy worker with a 256 KiB stack keeps only the newest state. Debounce for
+350 ms, send at most once per five seconds and back off reconnects from 1 to
+60 seconds. Limit operations to 500 ms and frames to 64 KiB. Disable clears
+activity, closes the pipe and parks the worker. Exit attempts a bounded clear
+and joins it.
 
 ## Updates and release packaging
 
-### TDM-style Settings experience
-
-Engine owns update state across navigation/editor reopening. Default one quiet
-check per editor launch, user-disableable; manual refresh remains available.
-Headless engine never periodically contacts GitHub. No automatic download/install.
-
-| State | Inline Settings behavior |
-| --- | --- |
-| Idle | Version chip and check icon. |
-| Checking | Disabled check, concise checking status. |
-| Current | Up-to-date status. |
-| Available | Version, Release notes; Download directly below. |
-| Downloading | Download becomes Cancel beside centered thin progress and inline bytes; percentage only with reliable total. |
-| Verified | Ready-to-install status, Install and restart. |
-| Installing | Disabled actions; state that overlay is closing for installation. |
-| Check/download error | Short inline error with details behind i; check again or retry Download. |
-| Install error | Recheck installed state, actionable recovery/manual release link; no blind retry loop. |
-
-Use TDM's compact rhythm, 6 px bar and tabular values, no wizard/card stack.
-Keep bytes and percentages outside the bar. Unknown totals show bytes only.
-Cancel removes partial data and returns Available.
-A circled down arrow above Settings opens the Updates category when an update is
-available. Its tooltip shows the release tag. Downloads and installation start in Settings.
+The engine owns update progress across editor restarts. By default, check
+once per editor launch. Users can disable checks or refresh manually. The
+headless engine never polls GitHub. Download and installation each need
+explicit user action.
 
 ### Manifest and authenticity
 
-Endpoint: `https://github.com/ohne-b/crosshair-rs/releases/latest/download/latest.json`.
-**Include prereleases** defaults off. When enabled, query the official GitHub
-releases API, choose the highest supported SemVer with a `latest.json` asset, and
-fetch that tag's metadata. Ignore drafts and non-application releases. Preserve
-alpha/beta/rc suffixes in the interface and require the metadata version to match
-the selected tag. Discovery uses no token, HTML scraping or background polling.
-Bound API pages to 100 entries and 2 MiB, at most ten pages within the check's
-20-second deadline; fail rather than choose from a truncated history.
-Stable checks distinguish no published stable release from a broken release
-asset using the API's latest-release endpoint. Changing the preference requires
-idle update work and clears the previous offer after settings commit; checking
-is blocked during that transaction. Never offer a downgrade.
-
-Schema 2 identifies the Windows x64 installer under
-`platforms.windows-x86_64-nsis`. The engine checks the SemVer, release notes
-link, publication date and exact GitHub release asset URL for
-`crosshair-rs-VERSION-windows-x64-setup.exe`. The entry carries a base64-encoded
-Minisign signature. Its trusted comment must match `desktop:VERSION`.
-Only official GitHub asset redirect hosts are accepted.
-Metadata is capped at 64 KiB. Downloads stream to private staging with a
-ten-minute deadline and a 512 MiB limit enforced against bytes received.
-The release public key is compiled into the engine. Key rotation requires a
-reviewed trust transition.
+- **Stable.** Fetch [latest.json](https://github.com/ohne-b/crosshair-rs/releases/latest/download/latest.json).
+  Use GitHub's latest-release API to distinguish a missing stable release
+  from a missing asset.
+- **Include prereleases.** Choose the highest supported SemVer with a manifest
+  from GitHub Releases. Ignore drafts and unrelated releases. Keep suffixes,
+  require tag and manifest versions to agree and never downgrade. Limit each
+  page to 100 entries and 2 MiB, with ten pages and 20 seconds total. Fail on
+  truncated history. Change channels only while idle, block checks during
+  commit and clear the previous offer after success.
+- **Verification.** Cap metadata at 64 KiB. Schema 2 uses
+  `platforms.windows-x86_64-nsis`. Check version, notes link, publication date
+  and exact release URL for `crosshair-rs-VERSION-windows-x64-setup.exe`.
+  Allow only official GitHub asset redirect hosts. Verify the base64 Minisign
+  signature with the compiled public key and require trusted comment
+  `desktop:VERSION`. Key rotation needs a reviewed trust transition.
 
 ### Install and restart
 
-Desktop setup installs the editor and engine for the current user. The default
-directory is `%LOCALAPPDATA%\Programs\crosshair-rs`. Setup first checks the
-64-bit machine uninstall registration for an existing shared installation,
-then checks the current user's registration. Manual setup preselects the
-registered folder. Choosing a different folder moves the app into a per-user
-installation. Moving a shared installation requires confirmation. Windows
-Installer removes the old product and installs the new one in one transaction.
-In-app updates and silent reinstalls reuse the registered scope and directory.
-Windows Installer owns the files, Start menu
-shortcut and protocol registrations in that scope. Both install scopes use the
-same per-user data directory. In-app updates require the running editor/engine installation
-to match that registration and the engine's compiled version. Preview and
-developer builds have separate data and do not consume production updates.
-Users of the original all-in-one MSIX run desktop setup manually once to migrate.
-The updater in those older binaries understands only the original manifest.
-
-The editor and engine run with the permissions the caller chose. Installation
-identity follows the executable location, independent of elevation. Personal
-setup runs as the current user. When explicitly elevated with a split token,
-it restarts with reduced privileges in the same account. Shared installations
-retain their Windows Installer approval requirements.
-
-NSIS loads the desktop plug-in in process for preferences and deployment.
-Windows Installer owns file inventory, upgrades and rollback. The installed
-uninstaller also exposes a migration-only mode for legacy profiles.
-
-1. On **Download**, verify the desktop setup signature and hold its file against
-   writes and deletion. Cancellation removes partial files.
-2. On **Install and restart**, flush durable state. Recheck the registered
-   version, signature, digest and byte count. Save the target and restart intent
-   in a private journal. A temporary copy of the engine takes over through
-   inherited Windows handles. It checks its own bytes against the installed
-   parent, checks the same user and logon session and authenticates the installer
-   before signalling readiness.
-3. The engine closes the editor and stops. The coordinator waits on the parent
-   and exact registered editor process, then runs verified setup with
-   `/S /UPDATE`. Setup upgrades its registered directory using Windows Installer.
-   The app and coordinator run with the user's privileges.
-4. After setup exits, check the registered location and version, then restart
-   the engine from its registered path. On next startup the engine reconciles
-   the journal against the installed version, restores intent and records
-   failures in Settings. If setup requires a Windows restart, the coordinator
-   asks the user to restart Windows and leaves the app closed. Recovery keeps
-   the journal while registration points to a newer build than the running
-   engine. No update is installed from an unattended check.
-
-Game Bar support is a per-user Windows package included in desktop setup and
-selected by default. Its embedded installer checks the widget and framework
-hashes and requires the matching desktop version and channel. Its native helper
-requests administrator approval for the same Windows user and calls
-`PackageManager.AddPackageByUriAsync` with `AllowUnsigned`. A healthy x64
-VCLibs runtime meeting the minimum version can serve multiple applications.
-Setup supplies the bundled Microsoft-signed dependency when needed. Clearing
-the component removes the current user's widget and retains the shared runtime.
-Desktop updates follow that user's existing widget registration. Selecting
-Game Bar in the editor checks local registration.
+1. **Download** streams to private staging for at most ten minutes and 512 MiB
+   received. Show bytes and a percentage only for known totals. Cancel removes
+   partial files. Verify and lock the installer against changes and deletion.
+2. **Install and restart** flushes storage and rechecks registered installation,
+   running version, signature, digest and byte count. Journal the target and
+   restart intent privately. A temporary engine copy inherits handles, checks
+   its bytes against the installed parent, verifies user and logon session
+   and authenticates setup before signaling readiness.
+3. The engine closes the editor and exits. The coordinator waits for the parent
+   and exact registered editor process, then runs setup with `/S /UPDATE` under
+   the user's privileges.
+4. Check registered location and version before restarting the registered
+   engine. If Windows needs a restart, prompt and leave the app closed.
+   On startup reconcile the journal, restore intent and report failures in
+   Settings. Retain the journal while registration is newer than the running
+   engine. Recheck installed state before retrying.
 
 ### Packaging and publication
 
-`scripts/package-windows.ps1` builds one public setup executable containing
-the native editor and engine, licenses, brand assets and Game Bar installer.
-The optional widget has package name `OhneB.crosshair-rs.GameBar` (local builds append
-`.Preview`), publisher `CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1`,
-application ID `Widget` and extension ID `CrosshairOverlay`. It requires Windows
-11 x64 and Microsoft.VCLibs.140.00 x64 14.0.33519.0 or later. Packaging checks
-the pinned framework hash, identity and Microsoft signature. Setup does not add
-certificates or change Developer Mode.
+**Desktop.** [Packaging](../scripts/package-windows.ps1) bundles the binaries,
+licenses, artwork and optional widget installer. NSIS loads the desktop plug-in
+in process. Windows Installer owns files, shortcuts, protocols, upgrades and rollback.
+Installation identity follows executable location regardless of elevation.
+Personal setup drops split-token elevation within the same account.
 
-The workspace owns the product version. For Windows package and executable
-metadata, prereleases map their fourth component to `N`, `20000+N` or `40000+N`
-for alpha, beta or rc respectively, with `0 <= N < 20000`. Stable releases use
-65535. Setup, program icons, shortcuts and the widget tile use the
-project artwork. The widget package resource index maps transparent target-size
-PNGs to Windows shell sizes.
+Check 64-bit machine registration before the user's registration. Manual setup
+preselects the installed folder. Moving creates a per-user installation in one
+transaction and requires confirmation for a shared install. Silent reinstalls
+and updates keep scope and directory. Both scopes use per-user data. Legacy
+all-in-one MSIX installs require one manual migration. Preview and source
+builds cannot consume production updates.
+
+**Game Bar.** Include the per-user widget by default and follow existing
+registration on update. Verify component hashes, desktop version and channel.
+The helper requests same-account administrator approval and calls
+`PackageManager.AddPackageByUriAsync` with `AllowUnsigned`. Keep shared VCLibs
+when removing the widget. Never install certificates or enable Developer Mode.
+
+| Widget metadata | Value |
+| --- | --- |
+| Package | `OhneB.crosshair-rs.GameBar` with `.Preview` suffix for development |
+| Publisher | `CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1` |
+| Application / extension | `Widget` / `CrosshairOverlay` |
+| Runtime | Microsoft.VCLibs.140.00 x64 ≥ 14.0.33519.0. Verify pinned hash, identity and Microsoft signature. |
+| Fourth Windows version component | Alpha `N`, beta `20000+N`, rc `40000+N` for `0 ≤ N < 20000`. Stable uses `65535`. Applies to executable and package metadata. |
 
 Validation retains immutable `windows-SHA-RUN-ATTEMPT` artifacts for 14 days.
-PR artifacts use preview identities and lack production update trust. Manual
-publication selects the latest successful validation of exact canonical main
-and checks the validated commit, flags, version, public key and payload hashes.
-It signs the validated setup without rebuilding. A draft release carries the
-setup executable, `latest.json` and `SHA256SUMS`. The publisher downloads them,
-verifies the setup hash and signature and checks
-the extracted widget against its original validated MSIX hash and identity.
-Only stable releases advance Latest. Published tags and assets are immutable.
-
-The [contributor guide](CONTRIBUTING.md#releases) owns release permissions,
-commands and automated checks. Windows CI verifies packaging and deployment
-on a disposable runner.
+The [release workflow](CONTRIBUTING.md#releases) checks commit, flags, version,
+public key and payload hashes before signing the validated installer.
 
 ## Performance and validation
 
-These are proposed budgets, not results. Record CPU/cores/RAM, GPU/driver,
-Windows/Game Bar versions, resolution/DPI/refresh, power mode and release SHA.
-Measure warm/cold separately and report engine/widget/editor plus incremental
-Game Bar cost separately, not a favorable engine-only figure.
+These are targets. Use release builds, repeatable synthetic fixtures and ETW/WPR
+or equivalent traces. Record commit, CPU, RAM, GPU and driver, Windows and Game Bar
+versions, resolution, scaling, refresh and power mode. Report warm and cold
+p50, p95 and worst results by process, including incremental Game Bar cost.
+Document measurements before changing a budget.
 
-| Scenario | Acceptance target / measurement |
+| Scenario | Target |
 | --- | --- |
-| Static desktop, editor closed | No app render timer/periodic IPC/network; average engine CPU below 0.1% total machine capacity over a quiet 60-second trace. |
-| Ordinary preset, engine only | Private working set target <=32 MiB after warmup; cache-heavy fixtures measured separately against caps. |
-| Editor idle | No continuous rendering; private working set target <120 MiB with ordinary vector presets. |
-| Cached switch | Input receipt to native submission p95 <5 ms; separately measure displayed frame at actual refresh rate. |
-| Ordinary live edit | Preview/update p95 <16 ms; never decode/save on UI thread. Maximum-bound jobs stay cancellable/responsive. |
-| Active animation | At most 60 presentations/sec; measure first-trigger latency, frame times and CPU/memory for ordinary and complex designs. No guaranteed frame rate. |
-| Game Bar | Compare incremental CPU/GPU/memory against Game Bar alone, reject idle app redraws; use measured widget performance to set a numeric budget. |
-| Stress | Rapid keys, 8 kHz mouse, max assets/layers, repeated open/close/mode changes: bounded memory/handles, no stale frames/lost ups. |
+| Static desktop with editor closed | Average engine CPU below 0.1% over 60 quiet seconds. No periodic render, IPC or network work. |
+| Private working set | Warm engine ≤32 MiB and idle editor below 120 MiB with ordinary presets. Measure cache-heavy fixtures separately. |
+| Cached switch | Input to native submission p95 below 5 ms. Measure displayed latency separately. |
+| Live editing | Preview p95 below 16 ms. Maximum jobs stay cancellable. |
+| Animation | At most 60 presentations/s. Measure first trigger, frame times, CPU and memory on simple and complex designs. |
+| Game Bar | Compare CPU, GPU and memory to Game Bar alone. No idle redraws. |
+| Stress | Bound memory and handles under rapid switching, 8 kHz input, maximum assets and repeated mode changes. Preserve releases and reject stale frames. |
 
-Use ETW/WPR or equivalent, release builds and repeatable synthetic fixtures.
-Report p50/p95/worst, not a single Task Manager screenshot. Budget changes require
-evidence and a recorded decision, not quietly removing a failed criterion.
+<details>
+<summary>Required automated coverage</summary>
 
 | Owner | Required automated coverage |
 | --- | --- |
@@ -1140,53 +573,22 @@ evidence and a recorded decision, not quietly removing a failed criterion.
 | Updates | Bad manifest/redirect/signature/version/publisher, relabeled old package, cancel/full disk, interrupted helper/deployment/recovery. |
 | Packaging | Derived version, files/notices, stable identity, signatures, install/upgrade fixtures. |
 
-Add actual Rust fmt/Clippy/tests, Slint checks, MSBuild/package and Windows
-integration commands to CONTRIBUTING with runnable components. Never claim
-nonexistent tests pass. Keep screenshots/fixtures free of personal paths/presets.
+</details>
 
 ### Optional Windows checks
 
-- 1080p/1440p/4K, 100/125/150/175/200%, mixed DPI/negative coordinates/portrait,
-  monitor reconnect, resolution/refresh change, sleep/wake. Capture actual pixels.
-- Click-through/focus; windowed/borderless/Game Bar fullscreen with D3D11/D3D12
-  and representative Vulkan/OpenGL. Record game/build/API/mode and actual widget
-  outcome. An unsupported path is documented, not passed by calling it borderless.
-- Real key/mouse delivery, modifiers/repeats/release, removal/lock, multiple
-  keyboards, capture loss, global switches while typing, rapid profile changes.
-- With a mapped controller, record and exercise buttons, both triggers and stick
-  directions with the game in focus and the editor closed. Unplug while held,
-  reconnect, and check the same binding with two controllers.
-- Every static control, circular text/import/drawing/erasing/effects, exact edits,
-  undo after deletion/import, keyboard access/screen reader/high contrast/text scale.
-- Aim/Fire together, picker/capture cancellation, held Browse restoration,
-  preview pointer cancellation, animation save/discard/undo/export and stale or
-  slow render completion. Compare optimized Desktop/Game Bar playback with the
-  static release, dashboard open/closed and under 8 kHz mouse load. Measure steady
-  memory and CPU; headless tests do not establish native performance or delivery.
-- Cold/concurrent launch, editor/engine crash, Quit with widget active, tray,
-  startup disabled by Windows, repeated cycles without orphan processes.
-
-## Dependency-ordered implementation
-
-1. **Prove the platform together.** Minimal packaged Rust engine, Slint custom
-   frame and widget pixels. Validate secured IPC, pin/click-through, exact DPI/
-   placement, real fullscreen, independent lifetime, signing/dependencies and a
-   two-version helper update. Measure engine/Game Bar baseline. Resolve failed
-   platform/deployment premises before building the full interface.
-2. **Data and complete renderer.** Typed documents, all static content/effects,
-   validation/limits, shared pixels, caches, imports/exports and fixtures. Include
-   hard text/SVG/blur cases here, not as postponed editor polish.
-3. **Complete engine.** Keyboard/mouse capture and actions, profiles, persistence/
-   recovery, authenticated IPC, tray, monitor handling and startup/shutdown. Prove
-   real input delivery and switching latency before the UI depends on it.
-4. **Complete Slint interface.** Shell, library, all designer controls, profiles,
-   keybinds/settings, accessibility/dialogs/reconnect. Use shared renderer and
-   transactions; compare pixels across preview and both outputs. Review against
-   design/reference observations, not a generated starter template.
-5. **Updates and release automation.** TDM UX, bounded download/verification,
-   deployment recovery, package/version metadata and manual
-   workflows. Keep automated coverage for authenticated update handoff and
-   recovery.
+- Capture physical pixels at 1080p, 1440p and 4K with 100–200% scaling in 25%
+  steps. Include mixed DPI, portrait, negative coordinates, monitor reconnect,
+  sleep, wake and refresh changes.
+- Verify pinning, transparency, chrome, focus and click-through in windowed,
+  borderless and fullscreen modes. Record game build, API, mode and widget
+  outcome for D3D11/12, Vulkan and OpenGL.
+- Exercise AltGr, sided modifiers, numpad, Pause, PrintScreen, multiple devices,
+  held disconnects and reconnects. Test mapped triggers and sticks with the editor closed.
+- Check keyboard and screen-reader access, high contrast, scaling, undo,
+  picker cancellation, simultaneous triggers, Browse restoration and slow renders.
+- Try concurrent launch, crashes, disabled startup and Quit with a pinned widget.
+  Check for orphan processes and test interrupted saves.
 
 [slint-renderers]: https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_winit/
 [slint-license]: https://github.com/slint-ui/slint/blob/372cf0ee5577c3dfec309a45e7b778ba4e81b734/LICENSE.md
@@ -1194,11 +596,3 @@ nonexistent tests pass. Keep screenshots/fixtures free of personal paths/presets
 [directwrite]: https://learn.microsoft.com/en-us/windows/win32/directwrite/glyphs-and-glyph-runs
 [gamebar-limits]: https://learn.microsoft.com/en-us/xbox/game-bar/known-issues
 [gamebar-ipc]: https://learn.microsoft.com/en-us/xbox/game-bar/guide/communicating-apps
-[msix-update]: https://learn.microsoft.com/en-us/windows/msix/non-store-developer-updates
-[unsigned-msix]: https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package
-[tdm-ui]: https://github.com/ohne-b/twitch-drops-miner/blob/f3f3b88e13d52108a5176b828965ac86ab457594/frontend/src/features/settings/DesktopUpdates.tsx
-[tdm-state]: https://github.com/ohne-b/twitch-drops-miner/blob/f3f3b88e13d52108a5176b828965ac86ab457594/frontend/src/features/settings/UpdateCheck.tsx
-[tdm-controls]: https://github.com/ohne-b/twitch-drops-miner/blob/f3f3b88e13d52108a5176b828965ac86ab457594/frontend/src/shared/ui/index.tsx
-[tdm-styles]: https://github.com/ohne-b/twitch-drops-miner/blob/f3f3b88e13d52108a5176b828965ac86ab457594/frontend/src/styles.css
-[tdm-verify]: https://github.com/ohne-b/twitch-drops-miner/blob/f3f3b88e13d52108a5176b828965ac86ab457594/desktop/src/updates.rs
-[tdm-release]: https://github.com/ohne-b/twitch-drops-miner/blob/f3f3b88e13d52108a5176b828965ac86ab457594/.github/scripts/release.mjs

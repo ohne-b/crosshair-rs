@@ -1,93 +1,102 @@
 # Contributing
 
-This guide applies to people and coding agents contributing to
-[`ohne-b/crosshair-rs`](https://github.com/ohne-b/crosshair-rs), with `main` as the
-canonical branch. Keep changes focused and discuss substantial features or
-refactoring first unless already authorized. Favor simple, maintainable solutions
-and measured performance. English only for now.
+[Build](#development) · [Validate](#validation) · [Review](#independent-review-and-evidence) · [Release](#releases) · [Website](#website)
 
-Contributor policy belongs here; [AGENTS.md](../AGENTS.md) is the agent entry point.
-Technical contracts belong in [architecture.md](architecture.md).
-Keep README short, user guides in `docs/` and release changes in CHANGELOG.
-Preserve logo attribution and third-party licenses. Do not add contributor/PR
-tables or README-rewriting bots.
+Keep changes focused. Discuss substantial features or refactors before starting
+unless already authorized. Prefer simple solutions and measure performance.
+Use English throughout the repository.
+
+- Keep setup links and credits in the short README, user guides in [docs](README.md),
+  technical contracts in [Architecture](architecture.md) and release notes in
+  [CHANGELOG](../CHANGELOG.md). Preserve logo credits and third-party licenses.
+- Keep assistant branding, conversation text, contributor tables, PR tables and
+  README-rewriting bots out of the project. [AGENTS.md](../AGENTS.md) points
+  coding agents to this guide.
 
 ## Workspace and privacy
 
-Inspect `git status` and the diff before editing. Preserve unrelated work, local
-settings, credentials, logs, profiles and backups. Do not reset, stash or rewrite
-someone else's work. Use an isolated checkout when necessary; stage only intended
-files. Never rewrite published history or tags without explicit authorization.
-
-Before committing, inspect Git author and committer settings locally. For
-maintainer work, verify the public `ohne-b` identity and noreply email against
-GitHub account information or existing public commits; never guess the address.
-Keep private names, emails, credentials and machine paths out of commits, artifacts
-and review evidence. Never copy local CLI credentials into automation secrets.
-
-Tests use temporary storage and synthetic profiles. Do not touch a running
-installation, real settings or gameplay input. Manual input/overlay checks must
-be deliberate and their limitations recorded.
-
-Implementation, merge, release and deployment are separately authorized actions.
-An ordinary code change never implicitly authorizes publication or deployment.
+1. Inspect `git status` and the diff. Preserve unrelated work, settings, credentials,
+   logs, profiles and backups. Use a separate checkout if needed. Never reset,
+   stash or rewrite someone else's work. Stage only intended files.
+2. Before committing, inspect author and committer settings locally. For maintainer
+   work, verify the public `ohne-b` identity and noreply address against GitHub
+   account information or existing public commits.
+3. Keep private names, email addresses, credentials and machine paths out of
+   commits, artifacts and review evidence. Never copy CLI credentials into automation.
+4. Test with temporary storage and synthetic profiles. Leave running installations,
+   real settings and gameplay input alone. During active gameplay, avoid overlay
+   runs, input capture and heavy builds.
 
 ## Branches, commits and pull requests
 
-Start a descriptive `feat/` or `fix/` branch from current canonical `main`. For an
-origin pointing to this repository:
+Start a descriptive `feat/` or `fix/` branch from current
+[canonical main](https://github.com/ohne-b/crosshair-rs). With that repository as `origin`, run
 
 ```powershell
 git fetch origin
-git switch -c feat/short-description origin/main
-# Before final validation/review, and before merge if main advances:
-git fetch origin
-git merge origin/main
+git switch -c fix/short-description origin/main
 ```
 
-For forks, integrate canonical `upstream/main` and push to the fork. Resolve
-conflicts deliberately and rerun affected checks. Use focused conventional
-commits and PR titles, such as `fix(input): ignore held-key repeats`. Keep branch
-names, commits and documentation free of assistant branding and conversation text.
+Before final validation and review, fetch again and merge `origin/main`.
+Repeat before merging if main advances. For forks, integrate `upstream/main`
+and push to the fork. Resolve conflicts and rerun affected checks.
 
-Submit changes through PRs against `main`, never directly to it. The initial
-empty-repository bootstrap needs a maintainer-authorized base commit before PRs
-can be opened; it is not a continuing exception. Keep incomplete PRs in draft,
-including those awaiting checks or independent review.
+- Use Conventional Commits for commits and PR titles, such as
+  `fix(input): ignore held-key repeats`.
+- Open a PR against `main`. Never push directly to it. Keep the PR in draft
+  while work, checks or independent review are incomplete.
+- When authorized, use a merge commit with a conventional subject and PR number,
+  such as `fix(input): ignore held-key repeats (#123)`. Avoid the default merge
+  subject, squash and rebase. Never rewrite published history or tags without
+  explicit authorization.
 
-When merging is authorized, use a merge commit with a conventional subject and
-the PR number: `fix(input): ignore held-key repeats (#123)`. Do not use GitHub's
-default merge subject, squash or rebase instead of the merge commit.
+> [!IMPORTANT]
+> Implementation, merge, release and deployment each require separate authorization.
 
 ## Development
 
-Run commands from the repository root. Build both executables together:
+Use Windows 11 x64, the [pinned Rust toolchain](../rust-toolchain.toml), Node 24,
+Visual Studio 2022 C++ build tools and Windows SDK 10.0.26100. For SDL, put CMake
+on `PATH` or set `CMAKE` to Visual Studio's `cmake.exe`. The Game Bar build
+restores pinned SDK and C++/WinRT packages into `target/`. The XAML designer is optional.
+
+Build both executables together from the repository root.
 
 ```powershell
 cargo build --locked -p crosshair-engine -p crosshair-editor
 ./target/debug/crosshair-editor.exe
 ```
 
-For interactive testing and performance measurements, build both executables
-with `--release` and run `target/release/crosshair-editor.exe`. The software UI
-and preview renderers are substantially slower without compiler optimization;
-an unoptimized debug build is not representative of interaction performance.
+The editor starts its sibling engine. Use **Quit** in the tray to stop both.
+Source builds store data in `%LOCALAPPDATA%\crosshair-rs`. Launch at sign-in
+and Game Bar require installation.
 
-The editor starts its sibling engine. Closing the editor leaves the overlay
-running; use the tray's **Quit** action to stop both. The native desktop installer provides launch at sign-in and optional Game Bar support. Source builds store their data in
-`%LOCALAPPDATA%\crosshair-rs`.
+For interactive testing or measurements, add `--release` to the build command
+and run `./target/release/crosshair-editor.exe`. Debug builds make software
+rendering and previews substantially slower.
 
 ## Validation
 
-Use x64 Windows, the Rust toolchain in `rust-toolchain.toml`, Node 24, Visual
-Studio 2022 C++ build tools and Windows SDK 10.0.26100. Put CMake on PATH or set
-`CMAKE` to the path of `cmake.exe` from Visual Studio’s C++ CMake tools. Cargo
-uses it to build the locked SDL sources into the engine. The Game Bar build restores
-hash-pinned SDK/C++WinRT packages into ignored `target/`; it does not need the
-Visual Studio XAML designer workload. Run the checks relevant to the change:
+Run checks relevant to the change. Add regression tests for new behavior and
+fixes, including failure cases. Review the whole diff, relative links and claims.
+Run `git diff --check` and, after staging, `git diff --cached --check`.
+Simple documentation changes need no application tests.
+
+| Change | Automatic checks |
+| --- | --- |
+| Markdown only | Neither application nor website workflow |
+| Website | [Website validation](../.github/workflows/website-validation.yml) |
+| App | [Validation](../.github/workflows/validation.yml). PRs limited to editor UI/features, renderer or share codes skip packaging. Other PRs build Preview. |
+| App and website | Both workflows |
+
+Main and manual application validation use full release builds and deployment
+tests. Successful CI on the final revision covers that baseline. Rerun affected
+checks after fixes or integration with main.
+
+<details>
+<summary>Local validation commands</summary>
 
 ```powershell
-git diff --check
 npm --prefix scripts ci --ignore-scripts
 npm --prefix scripts test
 npm --prefix scripts run validate-workflows
@@ -100,159 +109,122 @@ cargo test --locked --workspace
 ./scripts/test-installer.ps1 -ArtifactDirectory target/local-package
 ```
 
-The [Validation workflow](../.github/workflows/validation.yml) runs Rust checks and
-Windows packaging in parallel with separate dependency caches. PRs limited to
-editor UI and features, renderer or share-code sources skip packaging.
-Other application PRs test a less optimized Preview build. Main pushes and
-manual runs always exercise the full release build and deployment tests.
-Website-only and Markdown-only changes skip automatic application validation. The separate
-[Website validation workflow](../.github/workflows/website-validation.yml) checks
-and builds website changes; Markdown-only changes skip it too. Mixed application
-and website changes run both workflows. Manual validation remains available.
-Packaging produces one branded desktop setup EXE. A hash-pinned WiX compiler
-authors the embedded Windows Installer database for desktop files, registry
-entries and rollback. The bundled Game Bar installer includes its MSIX and the
-pinned Microsoft x64 VCLibs dependency. The setup wizards use the hash-pinned
-NSIS toolchain. Packaging does not install either component.
-`test-deployment.ps1` exercises them on a disposable GitHub-hosted Windows
-runner. PR artifacts use separate Preview identities and have updates disabled.
-`-Offline` uses previously verified cached dependencies. Choose a fresh package
-output directory. Packaging remaps local source/cache paths and checks the
-resulting executables. `-SkipBuild` requires binaries built with these flags.
+Choose a fresh package directory. Packaging uses pinned WiX and NSIS tools
+and installs nothing. `test-deployment.ps1` runs on a disposable GitHub-hosted
+Windows runner. `-Offline` uses verified caches. `-SkipBuild` requires binaries
+built with the packaging path remaps and privacy checks.
 
-Packaging also runs `node scripts/generate-notices.mjs OUTPUT` against the locked
-Windows normal/build dependency graph and bundles complete upstream license
-material. Do not suppress missing-material failures. If a published crate omitted
-its license, retain the exact original upstream text in a reviewed repository
-file and add an exact `crate@version` entry in `scripts/license-overrides.json`:
-`{"files":["repository/relative/license.txt"],"source":"https://upstream/version/LICENSE","reason":"Why this exact override is required"}`.
-The collector rejects stale overrides, escaping paths and missing files; it
-never invents copyright statements or emits local cache paths. Review the
-selected license and redistribution conditions separately from file collection.
+</details>
 
-Inspect complete diffs, relative links and factual claims; run
-`git diff --cached --check` for newly staged files. Automated checks do not prove
-native click-through, DPI, real-game compatibility or Slint accessibility.
-Record any optional manual tests separately. Do not run overlays,
-capture gameplay input or launch heavy builds during the user's active gameplay.
+<details>
+<summary>Missing dependency licenses</summary>
 
-Run focused local checks during development. Successful CI on the final revision
-supplies its full baseline; do not repeat the entire suite locally without reason.
-New behavior and bug fixes need meaningful regression coverage, including failure
-cases. Trivial documentation edits do not need application tests. After substantive
-fixes or integration with main, rerun affected checks and update the evidence.
-Record exact commands/results, CI links, skipped checks and limitations honestly.
+Packaging runs `node scripts/generate-notices.mjs OUTPUT` on locked Windows
+normal and build dependencies. Never suppress missing licenses. If a crate
+omits one, keep the exact upstream text in a reviewed file and add an entry
+to [license-overrides.json](../scripts/license-overrides.json).
+
+```json
+{
+  "crate@version": {
+    "files": ["repository/relative/license.txt"],
+    "source": "https://upstream/version/LICENSE",
+    "reason": "Why this version needs an override"
+  }
+}
+```
+
+Stale overrides, escaping paths and missing files fail collection. Review the
+selected license and redistribution terms separately.
+
+</details>
 
 ## Independent review and evidence
 
-Every PR, including documentation-only work, requires independent adversarial
-review by a human or separate read-only reviewer who did not author it. An author's
-reread does not count. Provide the goal, acceptance criteria, final revision/diff,
-these instructions and actual validation evidence. Review correctness, privacy,
-failure cases, regressions, scope, coverage and documentation claims.
+Every PR, including documentation, needs a human or separate read-only reviewer
+who did not write the change.
 
-Record the reviewer role, reviewed revision, findings and resolutions in the
-[PR template](../.github/pull_request_template.md). Justify rejected findings with
-evidence; have substantive fixes rechecked. Keep the PR in draft if review is
-unavailable or blockers/checks remain unresolved. Agent review does not replace
-required GitHub approvals. Record incorporated main and tested head SHAs and keep
-the description aligned with the final change. Recheck current main and all
-requirements before an authorized merge.
+- Give the reviewer the goal, acceptance criteria, final revision and diff,
+  these instructions and actual validation results. Check correctness, privacy,
+  regressions, failure paths, scope, coverage and documentation claims.
+- In the [PR template](../.github/pull_request_template.md), record incorporated
+  main and tested head SHAs, commands, results, CI links, skipped checks and
+  limitations. Record deliberate [manual checks](architecture.md#optional-windows-checks)
+  separately. CI alone cannot establish click-through, DPI accuracy, game
+  compatibility or accessibility.
+- Record reviewer role, revision, findings and resolutions. Explain rejected
+  findings with evidence. Have substantive fixes rechecked. Update the PR as
+  it changes. Agent review cannot replace required GitHub approvals.
+- Keep unresolved blockers in draft. Recheck current main and all requirements
+  before an authorized merge.
 
 ## Releases
 
-Use the same deliberate PR/manual-release conventions as OhneGuessr and Twitch
-Drops Miner. No ordinary merge, push or tag should publish a release.
+Pushes, merges and tags never publish a release.
 
-The manual workflows implement these boundaries:
+1. Run [Prepare release](../.github/workflows/prepare-release.yml) with the
+   version. It updates `Cargo.toml` and `Cargo.lock` and opens a draft
+   `feat/release-VERSION` PR. Product crates inherit `workspace.package.version`.
+   Check the [Windows version mapping](architecture.md#packaging-and-publication).
+2. Review `CHANGELOG.md`. Cover each user-facing change with a short typed bullet
+   ending in one PR link in parentheses. Group related changes from each PR.
+   Stable notes cover everything since the last stable release. The workflow
+   adds one comparison link and one issue link, so omit those footers.
+3. Review, validate and merge when authorized. Require successful Validation
+   on the exact current main commit. If it fails, rerun **all jobs** or start
+   a fresh run. The package and checks must come from the same attempt.
+4. With explicit publication approval, run [Publish release](../.github/workflows/publish-release.yml)
+   from `main` with the version. Use `vMAJOR.MINOR.PATCH` tags with an optional
+   SemVer suffix such as `-rc.1`. Only stable versions advance Latest.
 
-1. Prepare a version change on `feat/release-VERSION` through a draft PR.
-   `[workspace.package].version` owns the product version; product
-   crates inherit it and Cargo.lock agrees. Derive and validate widget/MSIX
-   metadata using the version mapping in the architecture plan.
-2. Add concise, reviewed notes to `CHANGELOG.md`, with relevant PR links in
-   parentheses. Stable notes cover changes since the previous stable version.
-   Use `vMAJOR.MINOR.PATCH` tags; prereleases use a SemVer suffix such as `-rc.1`.
-3. Review and validate the final revision, then merge only when authorized.
-   Publication needs separate explicit authorization and a manual workflow from
-   validated canonical main. Require successful validation on the exact commit.
-4. Create a draft release titled `crosshair-rs vVERSION`. Attach the validated
-   setup EXE, `latest.json` with its version-bound signature, and SHA-256
-   checksums. The workflow downloads and verifies the draft assets before
-   publication.
-   Never promote PR artifacts or silently rebuild a different revision.
-5. Generate exactly one `Changelog:` comparison link and one issue-report link
-   in the release body; do not duplicate those footers in changelog entries.
-   Only stable releases advance latest. Never overwrite published versions/tags.
+The publisher selects the latest Validation run for that commit. It rejects
+failed, cancelled, superseded, expired, dirty or PR artifacts. It signs the
+validated setup without rebuilding and creates a draft titled `crosshair-rs vVERSION`.
 
-Keep credentials out of PR jobs. Configure scoped publication secrets through the
-platform, never by copying a local login token. Updater signing is distinct from
-Windows package signing; do not claim either until configured and verified.
-Settings-driven checks/downloads and explicit Install and restart are part of the
-complete plan; unattended installation is not. Follow the architecture's authenticated
-version, artifact provenance, deployment and recovery contracts.
+| Draft asset | Verification |
+| --- | --- |
+| `crosshair-rs-VERSION-windows-x64-setup.exe` | Check integrity with `/S /VERIFYONLY`. Use `/S /EXPORTGAMEBAR` to check the extracted widget against the validated MSIX hash, x64 identity, publisher and version. |
+| `latest.json` | Verify the [version-bound signature](architecture.md#manifest-and-authenticity). |
+| `SHA256SUMS` | Check the downloaded files against the hashes. |
+
+The workflow downloads and verifies the draft before publishing. Investigate
+failed verification in the unpublished draft. Never promote PR builds or
+overwrite published tags, versions or assets. CI exercises upgrades on disposable
+Windows runners. Updater tests cover verification, cancellation and recovery.
+Manual testing is optional.
 
 ### Maintainer commands and signing configuration
 
-Use **Prepare release** with a version such as `0.1.0-alpha.1`. Like TDM, it
-updates Cargo.toml/Cargo.lock and opens a draft `feat/release-VERSION` PR. Add a
-concise, reviewed CHANGELOG.md entry to that PR; notes omit the generated
-comparison and issue footers. Its scoped repository `PUBLISHER_TOKEN` needs
-contents and pull-request write permission so normal PR validation runs; do not
-substitute a local login credential. `0.1.0-alpha.0` is the unreleased development
-baseline; preparing alpha 1 must increase it, not publish the baseline.
+Keep publication credentials out of PR jobs. Configure scoped secrets through
+GitHub and back up keys outside the repository.
 
-Configure repository variables `CROSSHAIR_UPDATE_PUBLIC_KEY` (the project's
-Minisign base64 public key) and `CROSSHAIR_PACKAGE_PUBLISHER` (the exact Windows
-unsigned package publisher, `CN=ohne-b, OID.2.25.311729368913984317654407730594956997722=1`)
-before validating a release candidate on main.
-Both values are compiled into the engine and checked by packaging through
-`crosshair-engine.exe --build-info`. They are public configuration, not secrets.
-Changing either requires a newly validated artifact. Without them, validation
-produces only an updater-disabled development package. Local release-candidate
-builds explicitly use `./scripts/package-windows.ps1 -ReleaseCandidate` with both
-variables set; no signing key is needed to build or validate that candidate.
+| Scope | Name | Value or permissions |
+| --- | --- | --- |
+| Repository secret | `PUBLISHER_TOKEN` | Contents and pull requests write for release preparation and normal PR validation |
+| Repository variable | `CROSSHAIR_UPDATE_PUBLIC_KEY` | Base64 Minisign public key |
+| Repository variable | `CROSSHAIR_PACKAGE_PUBLISHER` | Exact [widget publisher](architecture.md#packaging-and-publication), stable across releases |
+| `prod` environment, main only | `MINISIGN_PRIVATE_KEY` | Complete unencrypted project key file |
+| `prod` environment, main only | `RELEASE_TOKEN` | Owned by `ohne-b`, contents write and Actions read |
 
-The `prod` environment is restricted to `main` and supplies the complete,
-unencrypted project-specific `MINISIGN_PRIVATE_KEY` file and `RELEASE_TOKEN`.
-The latter must belong to `ohne-b`, with repository contents write and Actions
-read permission. Provision and back up keys outside this repository. No Windows
-code-signing certificate is used. The publisher identity belongs to Microsoft's
-unsigned-package namespace and must remain stable between releases.
-
-If a release validation on main fails, rerun all jobs or start a fresh Validation
-run. The publisher requires a package from the same attempt as the passing checks.
-
-Once Validation passes on the current main commit and publication is authorized,
-run **Publish release** from main with only the version. It selects the latest
-Validation run for that commit and rejects old, failed, cancelled, superseded, expired,
-dirty or PR artifacts. Publication signs the exact validated desktop setup,
-binding its role and version in `latest.json`, then
-creates a draft release. It downloads that draft and verifies the files before
-publishing. Only stable releases advance Latest. Failed verification leaves
-the draft available for investigation. Never overwrite an existing release.
-
-The three public assets are `crosshair-rs-VERSION-windows-x64-setup.exe`,
-`latest.json` and `SHA256SUMS`. Run setup with `/S /VERIFYONLY` for a
-noninstalling integrity check. Publication uses `/S /EXPORTGAMEBAR` to extract
-the bundled component and verifies its widget MSIX against the original
-Validation hash, x64 identity, publisher and Windows version mapping.
-
-CI tests installer upgrades on a disposable Windows runner. The updater tests
-cover signature checks, cancellation and recovery. Manual testing is optional.
-
-Development builds use separate Preview registration and storage and cannot
-consume release downloads. The project signs the setup EXE with Minisign for
-update verification. It does not use a Windows code-signing certificate.
+Set both public variables before validating a candidate. Packaging checks
+compiled values via `crosshair-engine.exe --build-info`. Changing either
+requires a new validated artifact. Without them, validation produces Preview
+with updates disabled. To build locally with both variables set, run
+`./scripts/package-windows.ps1 -ReleaseCandidate`. No private key is needed.
+Minisign authenticates updates. The installer has no Windows code-signing certificate.
 
 ## Website
 
-The static Astro site lives in `website/`. Use Node 24, then run
-`npm --prefix website ci`, `npm --prefix website run check` and
-`npm --prefix website run build`. The local preview is available with
-`npm --prefix website run dev` at `/crosshair-rs/`.
+Use Node 24 for the Astro site.
 
-GitHub Pages uses GitHub Actions as its source. After merging website changes,
-run **Deploy website** manually from `main` to publish
-https://ohne-b.github.io/crosshair-rs/. Pull requests and ordinary pushes do not
-deploy the website. This workflow does not publish application releases.
+```powershell
+npm --prefix website ci
+npm --prefix website run check
+npm --prefix website run build
+npm --prefix website run dev
+```
+
+Preview at `/crosshair-rs/`. GitHub Pages uses Actions. After merge and separate
+deployment approval, run [Deploy website](../.github/workflows/deploy-website.yml)
+manually from `main` to publish the [site](https://ohne-b.github.io/crosshair-rs/).
+PRs and ordinary pushes never deploy it.
