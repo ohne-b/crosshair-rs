@@ -1,57 +1,32 @@
 # Contributing
 
-[Build](#development) · [Validate](#validation) · [Review](#independent-review-and-evidence) · [Release](#releases) · [Website](#website)
+## Open a pull request
 
-Keep changes focused. Discuss substantial features or refactors before starting
-unless already authorized. Prefer simple solutions and measure performance.
-Use English throughout the repository.
+1. Start a branch from `main` in your fork or checkout. Pick a name that describes the change.
+2. Make one focused change. For a large feature or refactor, discuss the approach first.
+3. [Check your work](#validation) and open a PR against [`main`](https://github.com/ohne-b/crosshair-rs).
+   Give it a clear title and explain what changed, why, and how you checked it.
 
-- Keep setup links and credits in the short README, user guides in [docs](README.md),
-  technical contracts in [Architecture](architecture.md) and release notes in
-  [CHANGELOG](../CHANGELOG.md). Preserve logo credits and third-party licenses.
-- Keep assistant branding, conversation text, contributor tables, PR tables and
-  README-rewriting bots out of the project. [AGENTS.md](../AGENTS.md) points
-  coding agents to this guide.
+A few lines are enough. For a typo fix, just say where you spotted it and
+that you checked the wording. If you couldn't test something, mention it.
+Use a draft if you're still working. You can ask for review while CI runs.
+
+Plain English titles and commit messages are fine. Conventional Commits are
+welcome too. Update your branch if you hit a conflict or a change on `main`
+affects your work. Maintainers handle review and merging.
+
+[Build locally](#development) · [Architecture](architecture.md) · [Releases](#releases) · [Website](#website)
 
 ## Workspace and privacy
 
-1. Inspect `git status` and the diff. Preserve unrelated work, settings, credentials,
-   logs, profiles and backups. Use a separate checkout if needed. Never reset,
-   stash or rewrite someone else's work. Stage only intended files.
-2. Before committing, inspect author and committer settings locally. For maintainer
-   work, verify the public `ohne-b` identity and noreply address against GitHub
-   account information or existing public commits.
-3. Keep private names, email addresses, credentials and machine paths out of
-   commits, artifacts and review evidence. Never copy CLI credentials into automation.
-4. Test with temporary storage and synthetic profiles. Leave running installations,
-   real settings and gameplay input alone. During active gameplay, avoid overlay
-   runs, input capture and heavy builds.
-
-## Branches, commits and pull requests
-
-Start a descriptive `feat/` or `fix/` branch from current
-[canonical main](https://github.com/ohne-b/crosshair-rs). With that repository as `origin`, run
-
-```powershell
-git fetch origin
-git switch -c fix/short-description origin/main
-```
-
-Before final validation and review, fetch again and merge `origin/main`.
-Repeat before merging if main advances. For forks, integrate `upstream/main`
-and push to the fork. Resolve conflicts and rerun affected checks.
-
-- Use Conventional Commits for commits and PR titles, such as
-  `fix(input): ignore held-key repeats`.
-- Open a PR against `main`. Never push directly to it. Keep the PR in draft
-  while work, checks or independent review are incomplete.
-- When authorized, use a merge commit with a conventional subject and PR number,
-  such as `fix(input): ignore held-key repeats (#123)`. Avoid the default merge
-  subject, squash and rebase. Never rewrite published history or tags without
-  explicit authorization.
-
-> [!IMPORTANT]
-> Implementation, merge, release and deployment each require separate authorization.
+- Check your diff and include only intended files. Preserve other people's
+  work and published history.
+- Use temporary storage and synthetic profiles. Leave live settings, running
+  games and gameplay input alone. Avoid heavy builds during gameplay.
+- Keep personal details, machine paths and credentials out of commits, logs
+  and screenshots. Never copy CLI credentials into automation.
+- Write in English. Keep the README short, preserve credits and licenses,
+  and put user instructions in [docs](README.md).
 
 ## Development
 
@@ -77,10 +52,10 @@ rendering and previews substantially slower.
 
 ## Validation
 
-Run checks relevant to the change. Add regression tests for new behavior and
-fixes, including failure cases. Review the whole diff, relative links and claims.
-Run `git diff --check` and, after staging, `git diff --cached --check`.
-Simple documentation changes need no application tests.
+For docs, check the wording and links. For code, run the tests closest to
+your change and cover new behavior or bug fixes, including failure cases.
+For overlay changes, mention any [Windows checks](architecture.md#optional-windows-checks)
+you tried. CI can't confirm how a game handles focus, scaling or click-through.
 
 | Change | Automatic checks |
 | --- | --- |
@@ -139,24 +114,16 @@ selected license and redistribution terms separately.
 
 </details>
 
-## Independent review and evidence
+## For maintainers
 
-Every PR, including documentation, needs a human or separate read-only reviewer
-who did not write the change.
+Review the diff, relevant checks and unresolved feedback before merging.
+Ask for another review when a change could affect saved data, input or
+updates. Use a merge commit with a short subject and PR number, such as
+`fix(input): ignore held-key repeats (#123)`. Keep changes to `main` in PRs.
 
-- Give the reviewer the goal, acceptance criteria, final revision and diff,
-  these instructions and actual validation results. Check correctness, privacy,
-  regressions, failure paths, scope, coverage and documentation claims.
-- In the [PR template](../.github/pull_request_template.md), record incorporated
-  main and tested head SHAs, commands, results, CI links, skipped checks and
-  limitations. Record deliberate [manual checks](architecture.md#optional-windows-checks)
-  separately. CI alone cannot establish click-through, DPI accuracy, game
-  compatibility or accessibility.
-- Record reviewer role, revision, findings and resolutions. Explain rejected
-  findings with evidence. Have substantive fixes rechecked. Update the PR as
-  it changes. Agent review cannot replace required GitHub approvals.
-- Keep unresolved blockers in draft. Recheck current main and all requirements
-  before an authorized merge.
+For maintainer commits, verify the public `ohne-b` identity and noreply
+address. Merging, publishing a release and deploying the site are separate
+decisions. Release PRs stay in draft until validation and independent review pass.
 
 ## Releases
 
