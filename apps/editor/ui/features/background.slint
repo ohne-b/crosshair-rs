@@ -1,0 +1,110 @@
+import { Store } from "../shared/models.slint";
+import { Theme } from "../shared/tokens.slint";
+import { ActionButton, Divider } from "../shared/controls.slint";
+
+export component Scene inherits Rectangle {
+    background: Store.scene-name == "White" ? #fff : Store.scene-name == "Checkerboard" ? #909090 : Theme.preview;
+    clip: true;
+    property <float> magnification: 1;
+    property <length> pan-x;
+    property <length> pan-y;
+    property <length> start-x;
+    property <length> start-y;
+    property <length> pixel: max(self.width / max(1, Store.scene-image.width), self.height / max(1, Store.scene-image.height)) * self.magnification;
+    property <length> extent-x: max(0px, (self.pixel * Store.scene-image.width - self.width) / 2);
+    property <length> extent-y: max(0px, (self.pixel * Store.scene-image.height - self.height) / 2);
+    public function reset() { self.magnification = 1; self.pan-x = 0px; self.pan-y = 0px; }
+    property <image> current: Store.scene-image;
+    changed current => { self.reset(); }
+    changed extent-x => { self.pan-x = clamp(self.pan-x, -self.extent-x, self.extent-x); }
+    changed extent-y => { self.pan-y = clamp(self.pan-y, -self.extent-y, self.extent-y); }
+    if Store.scene-name == "Checkerboard": Rectangle {
+        for row in ceil(root.height / 24px): Rectangle {
+            y: row * 24px; height: 24px;
+            for col in ceil(root.width / 48px): Rectangle {
+                x: col * 48px + mod(row, 2) * 24px; width: 24px; height: 24px; background: #bbb;
+            }
+        }
+    }
+    if Store.scene-image.width > 0: Image {
+        source: Store.scene-image; image-fit: fill;
+        width: root.pixel * self.source.width; height: root.pixel * self.source.height;
+        x: (root.width - self.width) / 2 + root.pan-x;
+        y: (root.height - self.height) / 2 + root.pan-y;
+    }
+    TouchArea {
+        enabled: Store.interactive && Store.scene-image.width > 0;
+        mouse-cursor: self.pressed ? grabbing : grab;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.start-x = root.pan-x - self.mouse-x;
+                root.start-y = root.pan-y - self.mouse-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pan-x = clamp(root.start-x + self.mouse-x, -root.extent-x, root.extent-x);
+                root.pan-y = clamp(root.start-y + self.mouse-y, -root.extent-y, root.extent-y);
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y != 0 && !self.pressed {
+                let old = root.magnification;
+                root.magnification = clamp(old * (event.delta-y > 0 ? 1.25 : 0.8), 1, 4);
+                root.pan-x = clamp(root.pan-x * root.magnification / old, -root.extent-x, root.extent-x);
+                root.pan-y = clamp(root.pan-y * root.magnification / old, -root.extent-y, root.extent-y);
+            }
+            return accept;
+        }
+    }
+}
+
+export component PreviewPicker inherits Rectangle {
+    in property <bool> compact;
+    callback reset();
+    height: buttons.preferred-height; width: buttons.preferred-width;
+    buttons := HorizontalLayout {
+        spacing: 2px; alignment: center;
+        if Store.scene-image.width > 0: ActionButton {
+            label: "Reset background position and zoom"; icon: @image-url("../../../../assets/icons/refresh.svg");
+            quiet: true; clicked => { root.reset(); }
+        }
+        if Store.scene-name != "": ActionButton {
+            label: "Return to editing"; icon: @image-url("../../../../assets/icons/x.svg");
+            quiet: true; enabled: Store.interactive && !Store.scene-loading;
+            clicked => { Store.scene-name = ""; Store.scene-image = Store.empty-scene; }
+        }
+        ActionButton {
+            text: Store.scene-loading ? "Loading…" : root.compact || Store.scene-name == "" ? "Preview" : Store.scene-name;
+            label: Store.scene-name == "" ? "Preview" : "Preview: " + Store.scene-name;
+            icon: @image-url("../../../../assets/icons/photo.svg"); quiet: true;
+            selected: Store.scene-name != "";
+            enabled: Store.interactive && !Store.scene-loading;
+            clicked => { menu.show(); }
+        }
+    }
+    menu := PopupWindow {
+        x: root.width - self.width; y: root.height + 4px;
+        width: max(186px, items.preferred-width); height: items.preferred-height;
+        close-policy: close-on-click-outside; forward-focus: keys;
+        keys := FocusScope {
+            key-pressed(event) => { if event.text == Key.Escape { menu.close(); return accept; } return reject; }
+            Rectangle {
+                background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.border;
+                items := VerticalLayout {
+                    padding: 8px; spacing: 2px;
+                    for name in ["Mirage", "Inferno", "Ancient", "Anubis", "Screenshot"]: ActionButton {
+                        text: name == "Screenshot" ? "Open screenshot…" : name;
+                        quiet: true; align-left: true; selected: Store.scene-name == name;
+                        clicked => { menu.close(); Store.action("background", name); }
+                    }
+                    Divider {}
+                    for name in ["Dark", "White", "Checkerboard"]: ActionButton {
+                        text: name; quiet: true; align-left: true; selected: Store.scene-name == name;
+                        clicked => { menu.close(); Store.scene-image = Store.empty-scene; Store.scene-name = name; }
+                    }
+                }
+            }
+        }
+    }
+}

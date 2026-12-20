@@ -14,6 +14,17 @@ owned by the Rust Foundation and licensed under
 the `R` was replaced with a crosshair. The [Rust trademark policy](https://rustfoundation.org/policy/rust-trademark-policy/)
 applies. This project is not affiliated with or endorsed by the Rust Foundation.
 
+## Designer preview backgrounds
+
+The four wall backgrounds are crops of Valve's
+[Counter-Strike 2 screenshots](https://store.steampowered.com/app/730/CounterStrike_2/).
+The original artwork belongs to Valve and is outside this project's GPL grant.
+
+- [Mirage](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_bb2af3e83ac0385ff2055f2ab9697cdd83e351b7.1920x1080.jpg)
+- [Inferno](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_ef98db5d5a4d877531a5567df082b0fb62d75c80.1920x1080.jpg)
+- [Ancient](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_2514675f364079b754b820cbc8b2e7c331d56a26.1920x1080.jpg)
+- [Anubis](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_0f8cf82d019c614760fd20801f2bb4001da7ea77.1920x1080.jpg)
+
 ## Fonts and icons
 
 - **Manrope:** Copyright 2018 The Manrope Project Authors. Distributed under the

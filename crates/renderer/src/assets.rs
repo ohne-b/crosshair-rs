@@ -89,6 +89,24 @@ fn reader(data: &AssetData) -> Result<ImageReader<Cursor<&[u8]>>> {
     Ok(reader)
 }
 
+/// Decode a temporary editor background using the same limits and orientation as image layers.
+pub fn decode_background(data: AssetData) -> Result<crate::Raster> {
+    ensure!(
+        matches!(data.kind, AssetKind::Jpeg | AssetKind::Png),
+        "Choose a PNG or JPEG background."
+    );
+    let mut cache = AssetCache::default();
+    let (image, _) = cache.image(Id::new_v4(), [0, 0], Crop::default(), &|_| Ok(data.clone()))?;
+    cache.clear();
+    let image = Arc::unwrap_or_clone(image);
+    Ok(crate::Raster {
+        width: image.width(),
+        height: image.height(),
+        origin: [0, 0],
+        pixels: image.take(),
+    })
+}
+
 type CachedImage = ((Id, [u32; 2], [u32; 4]), Arc<Pixmap>);
 
 #[derive(Default)]

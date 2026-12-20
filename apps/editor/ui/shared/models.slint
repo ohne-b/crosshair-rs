@@ -32,6 +32,14 @@ export global Store {
     changed page => { if self.page != 4 { self.diagnostics-tab = false; } }
     changed diagnostics-tab => { if !self.diagnostics-tab { self.close-diagnostics(); } }
 
+    in-out property <string> scene-name;
+    in-out property <image> scene-image;
+    out property <image> empty-scene;
+    changed document-id => { self.scene-image = self.empty-scene; self.scene-name = ""; }
+    changed document-open => {
+        if !self.document-open { self.scene-image = self.empty-scene; self.scene-name = ""; }
+    }
+    in-out property <bool> scene-loading;
     in-out property <bool> game-code-copied;
     in-out property <bool> keyboard-navigation: false;
     in-out property <float> work-width: 1280;

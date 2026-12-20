@@ -1,5 +1,6 @@
 mod cs2;
 mod export;
+pub mod native;
 mod valorant;
 
 pub use export::{cs2_code, valorant_code};
@@ -44,6 +45,9 @@ fn same_pixels(a: &Raster, b: &Raster) -> bool {
 
 pub fn preset(text: &str) -> Result<Preset> {
     let code = text.trim();
+    if code.starts_with("CRS") {
+        return native::decode(code);
+    }
     let (name, layers) = if code.starts_with("CS") {
         (
             "CS2 crosshair",
@@ -55,7 +59,7 @@ pub fn preset(text: &str) -> Result<Preset> {
             valorant::layers(crosshair_sharecodes::valorant::decode(code)?),
         )
     } else {
-        bail!("Copy a CS2 or VALORANT crosshair code first.");
+        bail!("Copy a Crosshair-RS, CS2 or VALORANT crosshair code first.");
     };
     ensure!(
         !layers.is_empty(),

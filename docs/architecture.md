@@ -99,6 +99,10 @@ Invalid or nonfinite input leaves the last valid value until editing finishes.
 <details>
 <summary>Canvas geometry and hit testing</summary>
 
+- Toolbar Preview centers the design at 1:1, hides edit guides and routes drag
+  and wheel input to the background. The editor decodes built-in scenes and local
+  screenshots off the UI thread through the bounded image decoder. Scene data
+  stays out of the document, engine and exports.
 - At 100%, one design pixel equals one physical pixel regardless of Windows
   scaling. Anchor zoom at the pointer, pan in screen space and show the grid
   from 800%. Align cardinal rectangles before magnification. Rasterize curves
@@ -132,6 +136,13 @@ affects only the new copy. Cancel releases the lease.
 **Share** reads the current draft. PNG uses transparent output. SVG keeps vector
 shapes and text outlines, embeds cropped images at output resolution and
 rasterizes outlines. SVG Gaussian blur and image sampling can differ from PNG.
+
+**Native codes** use `CRS1-` and unpadded base64url around one checksummed
+zlib stream. The UTF-8 JSON pair contains the name and ordered v1 layers with
+nil IDs. Assign fresh IDs and validate with an empty asset map before preview.
+Limit codes to 16,384 characters and expanded JSON to 256 KiB. Reject trailing
+or truncated streams. The preview worker verifies layer and animation equality
+before clipboard copy. Keep the v1 reader for future versions.
 
 **Game codes** use the static design. The editor previews converted layers on a
 worker and saves through `AddPreset`. Before copying a code, reimport it and

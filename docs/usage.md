@@ -25,6 +25,12 @@ drop a file on the **Image** popover or choose **Browse files**.
 | Exact values or colors | Type a number or drag the field sideways. Select a swatch for the palette and HSV controls, or edit hex and opacity directly. |
 | Canvas view | Scroll to zoom and hold the middle button to pan. At 100% each pixel matches a screen pixel. At 800% the pixel grid appears. |
 
+Choose **Preview** beside **Use** in the Designer toolbar to see your crosshair
+at actual size against a CS2 map, a solid color or a checkerboard. **Open screenshot**
+accepts a PNG or JPEG up to 8 MiB and 16 megapixels. Drag or scroll to move or
+zoom the background. Open the same menu to switch backgrounds. Use the reset
+arrow to fit the image again or **X** to return to your previous editing view.
+
 Zoom only changes your view. Set the monitor, position and output scale under
 **Settings → Display**. **Center crosshair** resets both offsets and keeps the scale.
 The finished design must fit within 1024 × 1024 pixels including blur and outlines.
@@ -47,6 +53,7 @@ Check the preview, edit the name if needed and choose **Import**.
 | Editable preset (`.json`) | Layers and animations you can edit again. |
 | PNG | A transparent image of the design at rest. |
 | SVG | Vector shapes and text paths, embedded images and raster outlines. Blur and sampling can vary. Use PNG if the SVG exceeds 16 MiB. |
+| Copy Crosshair-RS code | An offline `CRS1-` code with editable layers and animations. Use an editable preset file for images or large designs. |
 | CS2 or VALORANT code | A static design to paste into the game. Scope settings and animations stay in the editor. If conversion fails, the editor explains what to change. |
 
 Imported game codes become editable layers. VALORANT uses the primary profile.

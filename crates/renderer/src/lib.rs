@@ -9,7 +9,7 @@ mod geometry;
 mod svg;
 mod text;
 
-pub use assets::{AssetData, AssetInfo, AssetSource, inspect_asset};
+pub use assets::{AssetData, AssetInfo, AssetSource, decode_background, inspect_asset};
 pub use canvas::{CanvasBounds, CanvasFrame, CanvasHitMap, CanvasView};
 pub use geometry::LayerBounds;
 

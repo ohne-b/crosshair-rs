@@ -361,6 +361,15 @@ impl App {
             "export-png" => self.export_draft(DraftFormat::Png)?,
             "export-svg" => self.export_draft(DraftFormat::Svg)?,
             "export-draft" => self.export_draft(DraftFormat::Preset)?,
+            "copy-native-code" => {
+                let draft = self
+                    .document
+                    .draft
+                    .as_ref()
+                    .context("Open a crosshair first")?;
+                self.preview
+                    .native_code(draft.clone(), dialogs::clipboard_sequence())?;
+            }
             "copy-cs2-code" | "copy-valorant-code" => {
                 let draft = self
                     .document
@@ -386,7 +395,10 @@ impl App {
             }
             "export-all" => self.export(ExportKind::All)?,
             "paste-game-code" => {
-                let code = dialogs::paste_limited(self.hwnd()?, 2 * (4096 + 1))?;
+                let code = dialogs::paste_limited(
+                    self.hwnd()?,
+                    2 * (crate::features::game_codes::native::MAX_CODE + 64),
+                )?;
                 self.preview_game_code(&code)?;
             }
             "import" => {
@@ -576,6 +588,36 @@ impl App {
                     store.set_error(SharedString::default());
                     self.save_document()?;
                 }
+            }
+            "background" => {
+                ensure!(
+                    !store.get_scene_loading(),
+                    "Wait for the background to load."
+                );
+                let document = self
+                    .document
+                    .draft
+                    .as_ref()
+                    .context("Open a crosshair first")?
+                    .id;
+                let path = if value == "Screenshot" {
+                    let Some(path) =
+                        dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Background, "")?
+                    else {
+                        return Ok(());
+                    };
+                    Some(path)
+                } else {
+                    None
+                };
+                let name = value.to_owned();
+                std::thread::Builder::new()
+                    .name("preview-background".into())
+                    .spawn(move || {
+                        let result = crate::features::scenes::load(&name, path.as_deref());
+                        post(Event::Background(document, name, result));
+                    })?;
+                store.set_scene_loading(true);
             }
             "zoom-step" => {
                 let values: Vec<f32> = value
