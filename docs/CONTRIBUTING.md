@@ -2,31 +2,37 @@
 
 ## Open a pull request
 
-1. Start a branch from `main` in your fork or checkout. Pick a name that describes the change.
-2. Make one focused change. For a large feature or refactor, discuss the approach first.
-3. [Check your work](#validation) and open a PR against [`main`](https://github.com/ohne-b/crosshair-rs).
-   Give it a clear title and explain what changed, why, and how you checked it.
+1. Start from the latest [`main`](https://github.com/ohne-b/crosshair-rs) (`upstream/main` on a fork).
+   We prefer descriptive `feat/` or `fix/` branches, such as `fix/held-key-repeats`.
+2. Address **one problem per PR**. Keep commits focused and discuss large
+   features or refactors before starting.
+3. Use **Conventional Commits** for every commit and PR title. Start with a
+   type such as `feat`, `fix` or `docs`. The scope is optional.
+   For example, `fix(input): ignore held-key repeats`.
+4. [Check your work](#validation) and open a PR against `main`. Explain what
+   changed and why, and link any related issue. Describe **what you tested
+   and what you observed**. Mention anything you couldn't check.
 
-A few lines are enough. For a typo fix, just say where you spotted it and
-that you checked the wording. If you couldn't test something, mention it.
-Use a draft if you're still working. You can ask for review while CI runs.
+For visible UI changes, attach **before and after screenshots** of the same
+view to the PR. Use sample designs and hide personal details.
 
-Plain English titles and commit messages are fine. Conventional Commits are
-welcome too. Update your branch if you hit a conflict or a change on `main`
-affects your work. Maintainers handle review and merging.
+Use a draft for work in progress. You can ask for review while CI runs.
+If `main` changes affect your work or cause conflicts, update your branch
+and rerun the relevant checks. Maintainers handle review and merging.
 
 [Build locally](#development) · [Architecture](architecture.md) · [Releases](#releases) · [Website](#website)
 
 ## Workspace and privacy
 
-- Check your diff and include only intended files. Preserve other people's
+- Check `git status` and your diff. Stage only intended files. Preserve other people's
   work and published history.
 - Use temporary storage and synthetic profiles. Leave live settings, running
   games and gameplay input alone. Avoid heavy builds during gameplay.
 - Keep personal details, machine paths and credentials out of commits, logs
   and screenshots. Never copy CLI credentials into automation.
 - Write in English. Keep the README short, preserve credits and licenses,
-  and put user instructions in [docs](README.md).
+  and put user instructions in [docs](README.md). Leave contributor tables
+  and automated README rewrites out of the project.
 
 ## Development
 
@@ -116,10 +122,11 @@ selected license and redistribution terms separately.
 
 ## For maintainers
 
-Review the diff, relevant checks and unresolved feedback before merging.
-Ask for another review when a change could affect saved data, input or
-updates. Use a merge commit with a short subject and PR number, such as
-`fix(input): ignore held-key repeats (#123)`. Keep changes to `main` in PRs.
+Review the diff, checks and outstanding feedback against current `main`.
+Ask for another review when a change could affect saved data, input or updates.
+Merge through a PR using a merge commit with a conventional subject and the
+PR number, such as `fix(input): ignore held-key repeats (#123)`.
+Preserve published history.
 
 For maintainer commits, verify the public `ohne-b` identity and noreply
 address. Merging, publishing a release and deploying the site are separate
@@ -133,8 +140,9 @@ Pushes, merges and tags never publish a release.
    version. It updates `Cargo.toml` and `Cargo.lock` and opens a draft
    `feat/release-VERSION` PR. Product crates inherit `workspace.package.version`.
    Check the [Windows version mapping](architecture.md#packaging-and-publication).
-2. Review `CHANGELOG.md`. Cover each user-facing change with a short typed bullet
-   ending in one PR link in parentheses. Group related changes from each PR.
+2. Review `CHANGELOG.md`. Group related changes from each PR. Give each distinct
+   user-facing change a short bullet starting with a type like `feat:` or `fix:`
+   and ending with one PR link in parentheses.
    Stable notes cover everything since the last stable release. The workflow
    adds one comparison link and one issue link, so omit those footers.
 3. Review, validate and merge when authorized. Require successful Validation

@@ -7,10 +7,12 @@ branding out of the repository.
 
 Read the affected sections of [Architecture](docs/architecture.md) before
 changing code. Preserve process ownership, input, rendering and persistence.
-Discuss substantial changes first unless already authorized. Prefer existing
-code and platform features. Avoid speculative features or crates.
+Discuss substantial changes first unless already authorized. Use measurements to justify performance changes.
+Prefer existing code and platform features. Avoid speculative features or crates.
 
-Use clear commit and PR titles. Follow the [release guide](docs/CONTRIBUTING.md#releases) for changelog entries.
+Prefer `feat/` or `fix/` branches and use Conventional Commits for commits and
+PR titles. Check the diff before staging and preserve unrelated work.
+Follow the [release guide](docs/CONTRIBUTING.md#releases) for changelog entries.
 Only edit `CHANGELOG.md` when requested.
 
 Keep README a short product introduction with setup links and required credits.
@@ -21,5 +23,8 @@ roadmaps, status reports, exhaustive control lists and repeated UI descriptions.
 
 Keep this entry point short. Extend existing documents rather than creating
 alternate instructions or planning files.
-Summarize changes, checks, limitations and any Git or PR actions. Get separate
+
+Use a separate read-only reviewer for independent review. Share the goal,
+acceptance criteria, final diff and actual check results. Summarize changes,
+checks, review findings, limitations and Git or PR actions. Get separate
 authorization for merges, releases and deployments.
