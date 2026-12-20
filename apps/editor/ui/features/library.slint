@@ -57,7 +57,7 @@ export component Library inherits Rectangle {
                         height: 38px; vertical-stretch: 0;
                         ActionButton {
                             width: parent.width; height: 38px; quiet: true; align-left: true;
-                            content-width: self.width - 26px; text: title; selected: Store.browse-section == index;
+                            right-padding: 36px; text: title; selected: Store.browse-section == index;
                             clicked => { Store.action("browse-section", index); }
                         }
                         Text { x: parent.width - 36px; width: 24px; text: Store.browse-counts[index]; color: Theme.muted; font-size: 11px * Theme.text-scale; horizontal-alignment: right; vertical-alignment: center; }
