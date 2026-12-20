@@ -96,9 +96,7 @@ impl App {
                     self.state.preset(preset).is_none(),
                     "Crosshair ID is already saved"
                 );
-                let preset = browse::presets()
-                    .into_iter()
-                    .find(|p| p.id == preset)
+                let preset = browse::preset(preset)
                     .ok_or_else(|| anyhow::anyhow!("Unknown built-in crosshair"))?;
                 if self.input.capturing() {
                     self.reset_input();

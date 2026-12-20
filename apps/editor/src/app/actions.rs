@@ -222,6 +222,15 @@ impl App {
                 store.set_preset_drop_index(-1);
                 self.refresh_library();
             }
+            "browse-section" => {
+                let section = value.parse()?;
+                ensure!((0..3).contains(&section), "Unknown Browse section");
+                store.set_browse_section(section);
+                self.request_missing_browse_previews();
+                store.set_search("".into());
+                store.set_browse_saved("".into());
+                self.refresh_library();
+            }
             "save-browse" => {
                 ensure!(
                     !store.get_browse_saving(),
