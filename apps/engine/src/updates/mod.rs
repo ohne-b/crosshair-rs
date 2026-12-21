@@ -1,30 +1,37 @@
 mod discovery;
+#[cfg_attr(target_os = "linux", path = "linux/helper.rs")]
+#[cfg_attr(windows, path = "windows/helper.rs")]
 mod helper;
 mod http;
 pub(crate) mod manifest;
+#[cfg_attr(target_os = "linux", path = "linux/package.rs")]
+#[cfg_attr(windows, path = "windows/package.rs")]
 mod package;
-#[cfg(test)]
+#[cfg(all(test, windows))]
+#[path = "windows/tests.rs"]
 mod tests;
-
-use std::{
-    fs::{File, OpenOptions},
-    io::{Seek, SeekFrom},
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
 
 use anyhow::{Context, Result, ensure};
 use crosshair_core::{
     Id,
     protocol::{PRODUCT_VERSION, UpdatePhase, UpdateStatus},
 };
-
-pub use helper::{
-    RestartIntent, VerifiedHandoff, acknowledge_recovery, launch_handoff, recover, run_helper,
+use std::{
+    fs::{File, OpenOptions},
+    io::{Seek, SeekFrom},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
+
+pub use helper::{VerifiedHandoff, acknowledge_recovery, launch_handoff, recover, run_helper};
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestartIntent {
+    pub visible: bool,
+    pub reopen_editor: bool,
+}
 
 #[derive(Clone)]
 pub struct Updates(Arc<Inner>);
@@ -48,6 +55,14 @@ struct Ready {
 }
 
 pub fn build_configuration() -> serde_json::Value {
+    #[cfg(target_os = "linux")]
+    return serde_json::json!({
+        "version": PRODUCT_VERSION,
+        "packageName": manifest::PACKAGE_NAME,
+        "updatePublicKey": option_env!("CROSSHAIR_UPDATE_PUBLIC_KEY"),
+        "updatesConfigured": manifest::public_key().is_ok() && package::release_build(),
+    });
+    #[cfg(windows)]
     serde_json::json!({
         "version": PRODUCT_VERSION,
         "packageName": manifest::PACKAGE_NAME,
@@ -292,7 +307,7 @@ impl Updates {
         let job = Id::new_v4();
         let directory = self.0.root.join(job.to_string());
         std::fs::create_dir(&directory)?;
-        let setup_path = directory.join("setup.exe");
+        let setup_path = directory.join(package::DOWNLOAD);
         let result = (|| {
             let mut file = OpenOptions::new()
                 .write(true)
@@ -363,35 +378,4 @@ impl Updates {
         };
         (self.0.notify)(status);
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum SetupResult {
-    Complete,
-    RebootRequired,
-}
-
-impl SetupResult {
-    fn from_code(code: Option<i32>) -> Result<Self> {
-        match code {
-            Some(0) => Ok(Self::Complete),
-            Some(3010 | 1641) => Ok(Self::RebootRequired),
-            Some(code) => anyhow::bail!("Setup was cancelled or failed (exit code {code})."),
-            None => anyhow::bail!("Setup stopped without returning an exit code."),
-        }
-    }
-}
-
-// The caller holds a verified file handle denying writes and deletion until exit.
-fn run_update_setup(setup: &Path) -> Result<SetupResult> {
-    let status = Command::new(setup)
-        .args(["/S", "/UPDATE"])
-        .current_dir(setup.parent().context("Missing installer directory")?)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(0x0800_0000)
-        .status()
-        .context("Could not start setup")?;
-    SetupResult::from_code(status.code())
 }

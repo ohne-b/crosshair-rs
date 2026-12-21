@@ -38,7 +38,7 @@ fn latest_in_page(bytes: &[u8], latest: &mut Option<Version>) -> Result<bool> {
             || !release
                 .assets
                 .iter()
-                .any(|asset| asset.name == "latest.json")
+                .any(|asset| asset.name == manifest::FILENAME)
         {
             continue;
         }
@@ -78,6 +78,25 @@ fn discover(
                 match fetch(&format!("{API}/latest"), MAX_API) {
                     Err(missing) if http::is_not_found(&missing) => return Ok(None),
                     Err(other) => return Err(other),
+                    #[cfg(target_os = "linux")]
+                    Ok(body) => {
+                        // A Linux preview may predate the first stable Linux release.
+                        let release: Release = serde_json::from_slice(&body)?;
+                        if !release.draft
+                            && !release.assets.iter().any(|a| a.name == manifest::FILENAME)
+                            && let Some(tag) = release.tag_name.strip_prefix('v')
+                            && let Ok(version) = manifest::release_version(tag)
+                            && version.pre.is_empty()
+                            && version
+                                <= manifest::release_version(
+                                    crosshair_core::protocol::PRODUCT_VERSION,
+                                )?
+                        {
+                            return Ok(None);
+                        }
+                        return Err(error);
+                    }
+                    #[cfg(windows)]
                     Ok(_) => return Err(error),
                 }
             }
@@ -100,8 +119,10 @@ fn discover(
     let Some(version) = latest else {
         return Ok(None);
     };
-    let url =
-        format!("https://github.com/ohne-b/crosshair-rs/releases/download/v{version}/latest.json");
+    let url = format!(
+        "https://github.com/ohne-b/crosshair-rs/releases/download/v{version}/{}",
+        manifest::FILENAME
+    );
     available_manifest(&fetch(&url, manifest::MAX_MANIFEST)?, Some(&version), true)
 }
 
@@ -210,6 +231,24 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_older_windows_only_release_does_not_break_linux_previews() {
+        let check = |tag: &str| {
+            discover(false, |url, _| {
+                if url == manifest::ENDPOINT {
+                    Err(http::HttpStatus(404).into())
+                } else {
+                    Ok(serde_json::to_vec(&serde_json::json!({
+                        "tag_name": tag, "draft": false, "assets": [{"name": "latest.json"}]
+                    }))?)
+                }
+            })
+        };
+        assert!(check("v0.1.0").unwrap().is_none());
+        assert!(check("v65535.0.0").is_err());
+    }
+
     #[test]
     fn release_pages_are_bounded_and_empty_history_is_normal() {
         assert!(discover(true, |_, _| Ok(b"[]".to_vec())).unwrap().is_none());
@@ -232,17 +271,17 @@ mod tests {
     #[test]
     fn discovery_uses_semver_and_ignores_drafts_invalid_tags_and_non_app_releases() {
         let page = serde_json::json!([
-            {"tag_name":"v0.1.0-alpha.9", "draft":false,"assets":[{"name":"latest.json"}]},
-            {"tag_name":"v0.1.0-alpha.10","draft":false,"assets":[{"name":"latest.json"}]},
-            {"tag_name":"v9.0.0","draft":true,"assets":[{"name":"latest.json"}]},
+            {"tag_name":"v0.1.0-alpha.9", "draft":false,"assets":[{"name":manifest::FILENAME}]},
+            {"tag_name":"v0.1.0-alpha.10","draft":false,"assets":[{"name":manifest::FILENAME}]},
+            {"tag_name":"v9.0.0","draft":true,"assets":[{"name":manifest::FILENAME}]},
             {"tag_name":"v8.0.0","draft":false,"assets":[]},
-            {"tag_name":"v7.0.0/../x","draft":false,"assets":[{"name":"latest.json"}]}
+            {"tag_name":"v7.0.0/../x","draft":false,"assets":[{"name":manifest::FILENAME}]}
         ]);
         let mut latest = None;
         assert!(!latest_in_page(&serde_json::to_vec(&page).unwrap(), &mut latest).unwrap());
         assert_eq!(latest.as_ref().unwrap().to_string(), "0.1.0-alpha.10");
         for version in ["0.1.0-beta.1", "0.1.0-rc.1", "0.1.0"] {
-            let page = serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"assets":[{"name":"latest.json"}]}]);
+            let page = serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"assets":[{"name":manifest::FILENAME}]}]);
             latest_in_page(&serde_json::to_vec(&page).unwrap(), &mut latest).unwrap();
             assert_eq!(latest.as_ref().unwrap().to_string(), version);
         }

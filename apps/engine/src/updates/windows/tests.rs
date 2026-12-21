@@ -379,19 +379,3 @@ fn public_github_release_discovery() -> anyhow::Result<()> {
     }
     Ok(())
 }
-
-#[test]
-fn setup_exit_codes_distinguish_hot_restart_from_reboot() {
-    use super::SetupResult;
-    assert_eq!(
-        SetupResult::from_code(Some(0)).unwrap(),
-        SetupResult::Complete
-    );
-    for code in [1641, 3010] {
-        assert_eq!(
-            SetupResult::from_code(Some(code)).unwrap(),
-            SetupResult::RebootRequired
-        );
-    }
-    assert!(SetupResult::from_code(Some(1602)).is_err());
-}
