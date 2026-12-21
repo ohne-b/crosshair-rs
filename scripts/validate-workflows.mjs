@@ -17,8 +17,10 @@ for (const name of readdirSync(directory).filter(value => /\.ya?ml$/.test(value)
       if (step.uses && !/^[\w-]+\/[\w-]+@[a-f0-9]{40}$/.test(step.uses)) throw new Error(`${name}: pin action revisions`);
       if (step.run && /\$\{\{\s*(?:inputs\.|github\.event\.)/.test(step.run)) throw new Error(`${name}: pass user input through environment variables, not shell source`);
       if (step.run) {
-        if ((step.shell ?? job.defaults?.run?.shell) !== 'pwsh') throw new Error(`${name}: expected an explicit PowerShell shell`);
-        writeFileSync(join(snippets, `${name}-${jobName}-${index}.ps1`), step.run);
+        const shell = step.shell ?? job.defaults?.run?.shell;
+        const linux = job['runs-on']?.startsWith('ubuntu-') && name === 'validation.yml';
+        if (shell !== (linux ? 'bash' : 'pwsh')) throw new Error(`${name}: expected an explicit validation shell`);
+        writeFileSync(join(snippets, `${name}-${jobName}-${index}.${linux ? 'sh' : 'ps1'}`), step.run);
       }
     }
   }
