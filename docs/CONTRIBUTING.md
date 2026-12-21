@@ -178,9 +178,9 @@ validated setup without rebuilding and creates a draft titled `crosshair-rs vVER
 | Draft asset | Verification |
 | --- | --- |
 | `crosshair-rs-VERSION-windows-x64-setup.exe` | Check integrity with `/S /VERIFYONLY`. Use `/S /EXPORTGAMEBAR` to check the extracted widget against the validated MSIX hash, x64 identity, publisher and version. |
-| `latest.json` | Verify the [version-bound signature](architecture.md#manifest-and-authenticity). |
+| `latest.json` | Keep only the Windows installer and verify the [version-bound signature](architecture.md#manifest-and-authenticity). |
 | Linux x64 AppImage and Debian package | Match both validated artifacts byte-for-byte. |
-| `latest-linux.json` | Check both Linux package signatures, types and release versions. |
+| `latest-v2.json` | Match the Windows entry to `latest.json` and check both Linux package signatures, types and release versions. |
 | `SHA256SUMS` | Check the downloaded files against the hashes. |
 
 The workflow downloads and verifies the draft before publishing. Investigate

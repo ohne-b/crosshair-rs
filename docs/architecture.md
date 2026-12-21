@@ -521,11 +521,13 @@ explicit user action.
 
 ### Manifest and authenticity
 
-- **Stable.** Fetch [latest.json](https://github.com/ohne-b/crosshair-rs/releases/latest/download/latest.json).
+- **Stable.** Fetch `latest-v2.json` from the latest GitHub release. Only an
+  HTTP 404 permits trying `latest.json`. Invalid metadata stops the check.
   Use GitHub's latest-release API to distinguish a missing stable release
   from a missing asset.
 - **Include prereleases.** Choose the highest supported SemVer with a manifest
-  from GitHub Releases. Ignore drafts and unrelated releases. Keep suffixes,
+  from GitHub Releases. Prefer `latest-v2.json` within that release, then
+  `latest.json`. Ignore drafts and unrelated releases. Keep suffixes,
   require tag and manifest versions to agree and never downgrade. Limit each
   page to 100 entries and 2 MiB, with ten pages and 20 seconds total. Fail on
   truncated history. Change channels only while idle, block checks during
@@ -539,8 +541,11 @@ explicit user action.
 
 ### Linux packages and updates
 
-Keep the Windows schema and exact platform key intact. Linux clients use
-`latest-linux.json` for stable and prerelease discovery. Bind each verified
+Publish schema 2 for all three installers in `latest-v2.json`. Readers ignore
+unrecognized fields and platforms and validate their own packages. Generate
+a Windows-only `latest.json` from the same data while supporting older Windows
+clients that reject extra fields. Once support for those clients ends, publish
+the unified content as `latest.json` alone. Bind each verified
 Minisign comment to the package kind, architecture and release version.
 The manual publisher authenticates the validated x64 AppImage and Debian
 package alongside the Windows setup. Never rebuild them during publication.

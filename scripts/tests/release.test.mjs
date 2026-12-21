@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets, validateLinuxBuild, linuxManifest, digest } from '../release.mjs';
+import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets, validateLinuxBuild, digest } from '../release.mjs';
 
 test('release versions preserve SemVer order in unsigned MSIX package versions', () => {
   const versions = ['0.1.0-alpha.0', '0.1.0-alpha.1', '0.1.0-alpha.19999', '0.1.0-beta.0', '0.1.0-beta.19999', '0.1.0-rc.0', '0.1.0-rc.19999', '0.1.0', '0.1.1-alpha.0'];
@@ -107,9 +107,17 @@ test('release asset verification rejects changed installers, missing files and e
       writeFileSync(join(root, `${domain}.minisig`), signatures[domain]);
       writeFileSync(join(directory, `crosshair-rs-${version}-linux-x64.${extension}`), extension);
     }
-    assert.throws(() => linuxManifest(version, { ...signatures, 'linux-x86_64-deb': signatures['linux-x86_64-appimage'] }, '2026-11-11T12:00:00Z'));
+    const debSignature = join(root, 'linux-x86_64-deb.minisig');
+    writeFileSync(debSignature, signatures['linux-x86_64-appimage']);
+    assert.throws(() => metadata(directory, version, signatureFile, root));
+    writeFileSync(debSignature, signatures['linux-x86_64-deb']);
     metadata(directory, version, signatureFile, root);
     verifyAssets(directory, version);
+    const legacy = JSON.parse(readFileSync(join(directory, 'latest.json')));
+    const unified = JSON.parse(readFileSync(join(directory, 'latest-v2.json')));
+    assert.deepEqual(legacy, manifest(version, signature, unified.pub_date));
+    assert.deepEqual(Object.keys(unified.platforms).sort(), ['linux-x86_64-appimage', 'linux-x86_64-deb', 'windows-x86_64-nsis']);
+    assert.deepEqual(unified.platforms['windows-x86_64-nsis'], legacy.platforms['windows-x86_64-nsis']);
     const deb = join(directory, `crosshair-rs-${version}-linux-x64.deb`);
     writeFileSync(deb, 'changed');
     assert.throws(() => verifyAssets(directory, version));

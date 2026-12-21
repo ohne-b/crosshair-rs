@@ -14,7 +14,7 @@ const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, 
 const setupFilename = version => `crosshair-rs-${version}-windows-x64-setup.exe`;
 const linuxPackages = { 'linux-x86_64-appimage': 'AppImage', 'linux-x86_64-deb': 'deb' };
 const linuxFilename = (version, extension) => `crosshair-rs-${version}-linux-x64.${extension}`;
-const releaseFiles = version => [setupFilename(version), 'latest.json', 'latest-linux.json',
+const releaseFiles = version => [setupFilename(version), 'latest.json', 'latest-v2.json',
   ...Object.values(linuxPackages).map(extension => linuxFilename(version, extension))];
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -109,11 +109,10 @@ export function manifest(version, signature, date) {
     'windows-x86_64-nsis': signedArtifact(version, signature, 'desktop', setupFilename(version)) } };
 }
 
-// Windows schema 2 readers reject unknown keys, including additional platforms.
-export function linuxManifest(version, signatures, date) {
-  return { ...header(version, date), platforms: Object.fromEntries(
-    Object.entries(linuxPackages).map(([domain, extension]) =>
-      [domain, signedArtifact(version, signatures[domain], domain, linuxFilename(version, extension))])) };
+function unifiedManifest(windows, signatures) {
+  const linux = Object.fromEntries(Object.entries(linuxPackages).map(([domain, extension]) =>
+    [domain, signedArtifact(windows.version, signatures[domain], domain, linuxFilename(windows.version, extension))]));
+  return { ...windows, platforms: { ...windows.platforms, ...linux } };
 }
 
 function linuxBuild(directory, configuration) {
@@ -224,10 +223,12 @@ function gate(requested, expectedArtifact, phase) {
 export function metadata(directory, value, setupSignature, signatureDirectory) {
   releaseVersion(value);
   const date = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  writeJson(join(directory, 'latest.json'), manifest(value, readFileSync(setupSignature, 'utf8'), date));
+  // Older Windows clients reject additional platforms in latest.json.
+  const windows = manifest(value, readFileSync(setupSignature, 'utf8'), date);
+  writeJson(join(directory, 'latest.json'), windows);
   const signatures = Object.fromEntries(Object.keys(linuxPackages).map(domain =>
     [domain, readFileSync(join(signatureDirectory, `${domain}.minisig`), 'utf8')]));
-  writeJson(join(directory, 'latest-linux.json'), linuxManifest(value, signatures, date));
+  writeJson(join(directory, 'latest-v2.json'), unifiedManifest(windows, signatures));
   const files = releaseFiles(value);
   writeFileSync(join(directory, 'SHA256SUMS'), files.map(name => `${digest(readFileSync(join(directory, name)))}  ${name}\n`).join(''));
 }
@@ -248,11 +249,11 @@ export function verifyAssets(directory, value) {
   const artifact = actual.platforms?.['windows-x86_64-nsis'];
   const generated = manifest(value, Buffer.from(artifact.signature, 'base64').toString('utf8'), actual.pub_date);
   if (JSON.stringify(actual) !== JSON.stringify(generated)) throw new Error('Updater metadata does not match the signed release.');
-  const linux = json(join(directory, 'latest-linux.json'));
+  const unified = json(join(directory, 'latest-v2.json'));
   const signatures = Object.fromEntries(Object.keys(linuxPackages).map(domain =>
-    [domain, Buffer.from(linux.platforms[domain].signature, 'base64').toString('utf8')]));
-  if (JSON.stringify(linux) !== JSON.stringify(linuxManifest(value, signatures, actual.pub_date))) {
-    throw new Error('Linux updater metadata does not match the signed release.');
+    [domain, Buffer.from(unified.platforms[domain].signature, 'base64').toString('utf8')]));
+  if (JSON.stringify(unified) !== JSON.stringify(unifiedManifest(generated, signatures))) {
+    throw new Error('Unified updater metadata does not match the signed release.');
   }
 }
 
