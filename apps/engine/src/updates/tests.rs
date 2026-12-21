@@ -104,11 +104,22 @@ fn cancellation_and_reader_failures_never_verify() {
 }
 
 #[test]
+fn metadata_accepts_new_platforms_and_optional_fields() {
+    let mut value = serde_json::to_value(release()).unwrap();
+    value["extra"] = true.into();
+    value["platforms"]["linux-x86_64-deb"] = serde_json::json!({});
+    value["platforms"]["windows-x86_64-nsis"]["size"] = 42.into();
+    Manifest::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    value["platforms"]["windows-x86_64-nsis"]
+        .as_object_mut()
+        .unwrap()
+        .remove("signature");
+    assert!(Manifest::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+}
+
+#[test]
 fn metadata_rejects_oversize_unknown_schema_and_relabeled_versions() {
     assert!(Manifest::parse(&vec![b' '; manifest::MAX_MANIFEST as usize + 1]).is_err());
-    let mut value = serde_json::to_value(release()).unwrap();
-    value["unknown"] = true.into();
-    assert!(Manifest::parse(&serde_json::to_vec(&value).unwrap()).is_err());
     let mut value = release();
     value.schema_version = 1;
     assert!(value.validate().is_err());

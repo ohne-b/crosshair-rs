@@ -15,7 +15,6 @@ pub const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
 const RELEASES: &str = "https://github.com/ohne-b/crosshair-rs/releases/";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Manifest {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
@@ -26,14 +25,12 @@ pub struct Manifest {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Platforms {
     #[serde(rename = "windows-x86_64-nsis")]
     pub windows: Artifact,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Artifact {
     pub url: String,
     pub signature: String,
