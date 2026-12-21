@@ -18,7 +18,9 @@ export { Theme } from "shared/tokens.slint";
 
 export component AppWindow inherits Window {
     no-frame: Store.linux && !Store.system-title-bar;
-    resize-border-width: root.no-frame && !root.maximized ? 5px : 0px;
+    property <bool> floating-frame: root.no-frame && !root.maximized && !root.full-screen;
+    property <length> frame-radius: root.floating-frame && Store.transparent-frame ? 8px : 0px;
+    resize-border-width: root.floating-frame ? 5px : 0px;
     changed maximized => { if Store.linux { Store.window-maximized = root.maximized; } }
     title: Store.linux ? "Crosshair-RS" : "crosshair-editor";
     icon: @image-url("../../../packaging/windows/Assets/Square150x150Logo.png");
@@ -79,7 +81,7 @@ export component AppWindow inherits Window {
         x: 0px; y: 0px; width: root.width; height: root.height;
         close-policy: no-auto-close; forward-focus: panel;
         Rectangle {
-            background: #00000080;
+            background: #00000080; border-radius: root.frame-radius;
             panel := AppFilterDialog {
                 available-height: parent.height - 32px;
                 width: min(440px * Theme.text-scale, parent.width - 32px);
@@ -132,48 +134,54 @@ export component AppWindow inherits Window {
         }
     }
     changed width => { Store.wide = root.width > 1056px; }
-    Rectangle { x: 0px; y: 48px; width: root.width; height: root.height - 48px; background: Theme.surface; }
     keys := FocusScope {
-    width: root.width; height: root.height;
-    focus-on-click: false;
-    focus-on-tab-navigation: false;
-    Rectangle { width: root.width; height: root.height;
-    VerticalLayout {
-        spacing: 0px;
-        TitleBar { z: 1; }
-        HorizontalLayout {
-            spacing: 0px;
-            Navigation {}
-            Rectangle { border-top-left-radius: 13px; clip: true; background: Theme.border;
-            VerticalLayout {
-                padding-left: 1px; padding-top: 1px; spacing: 0px;
-                if Store.activity != "": Rectangle { height: 28px; background: Theme.surface; Text { x: 16px; text: Store.activity; color: Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; } }
-                if Store.error != "": Rectangle {
-                    height: max(44px, warning-content.preferred-height); vertical-stretch: 0; background: Theme.warning-fill; border-top-left-radius: Store.activity == "" ? 12px : 0px;
-                    warning-content := HorizontalLayout { padding-left: 16px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 8px;
-                        Text { text: Store.error; color: Theme.warning; font-size: 12px * Theme.text-scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-                        if !Store.connected: Rectangle { width: reconnect.preferred-width; min-height: reconnect.height; reconnect := ActionButton { y: (parent.height - self.height) / 2; text: "Reconnect"; clicked => { Store.action("reconnect", ""); } } }
-                        if Store.save-paused: Rectangle { width: retry.preferred-width; min-height: retry.height; retry := ActionButton { y: (parent.height - self.height) / 2; text: "Retry"; clicked => { Store.action("retry-edit", ""); } } }
-                        Rectangle { width: 32px; min-height: 32px; ActionButton { y: (parent.height - self.height) / 2; icon: @image-url("../../../assets/icons/x.svg"); label: "Dismiss message"; quiet: true; clicked => { Store.action("dismiss-error", ""); } } }
-                    }
-                }
-                Rectangle { background: Store.error != "" ? Theme.warning-fill : transparent;
-                if Store.page == 0: Library { import-requested => { root.show-import(false); } }
-                if Store.page == 1: Designer { import-requested(image-layer) => { root.show-import(image-layer); } }
-                if Store.page == 2: Keybinds {}
-                if Store.page == 3: Settings {}
-                if Store.page == 4: HelpCenter {}
-                }
-            }
-            }
-        }
-    }
-    }
+        width: root.width; height: root.height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
         key-pressed(event) => {
             Store.keyboard-navigation = true;
             if Store.shortcut(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) { return accept; }
             return reject;
         }
-    if Store.modal-kind == 1 || Store.modal-kind == 2 || Store.modal-kind == 4 || Store.modal-kind == 7: Modal {}
+        Rectangle {
+            width: root.width; height: root.height;
+            border-radius: root.frame-radius; clip: root.frame-radius > 0px;
+            Rectangle { y: 48px; width: root.width; height: root.height - 48px; background: Theme.surface; }
+            VerticalLayout {
+                spacing: 0px;
+                TitleBar { z: 1; }
+                HorizontalLayout {
+                    spacing: 0px;
+                    Navigation {}
+                    Rectangle { border-top-left-radius: 13px; clip: true; background: Theme.border;
+                        VerticalLayout {
+                            padding-left: 1px; padding-top: 1px; spacing: 0px;
+                            if Store.activity != "": Rectangle { height: 28px; background: Theme.surface; Text { x: 16px; text: Store.activity; color: Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; } }
+                            if Store.error != "": Rectangle {
+                                height: max(44px, warning-content.preferred-height); vertical-stretch: 0; background: Theme.warning-fill; border-top-left-radius: Store.activity == "" ? 12px : 0px;
+                                warning-content := HorizontalLayout { padding-left: 16px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 8px;
+                                    Text { text: Store.error; color: Theme.warning; font-size: 12px * Theme.text-scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                                    if !Store.connected: Rectangle { width: reconnect.preferred-width; min-height: reconnect.height; reconnect := ActionButton { y: (parent.height - self.height) / 2; text: "Reconnect"; clicked => { Store.action("reconnect", ""); } } }
+                                    if Store.save-paused: Rectangle { width: retry.preferred-width; min-height: retry.height; retry := ActionButton { y: (parent.height - self.height) / 2; text: "Retry"; clicked => { Store.action("retry-edit", ""); } } }
+                                    Rectangle { width: 32px; min-height: 32px; ActionButton { y: (parent.height - self.height) / 2; icon: @image-url("../../../assets/icons/x.svg"); label: "Dismiss message"; quiet: true; clicked => { Store.action("dismiss-error", ""); } } }
+                                }
+                            }
+                            Rectangle { background: Store.error != "" ? Theme.warning-fill : transparent;
+                                if Store.page == 0: Library { import-requested => { root.show-import(false); } }
+                                if Store.page == 1: Designer { import-requested(image-layer) => { root.show-import(image-layer); } }
+                                if Store.page == 2: Keybinds {}
+                                if Store.page == 3: Settings {}
+                                if Store.page == 4: HelpCenter {}
+                            }
+                        }
+                    }
+                }
+            }
+            if Store.modal-kind == 1 || Store.modal-kind == 2 || Store.modal-kind == 4 || Store.modal-kind == 7: Modal {}
+        }
+    }
+    if root.floating-frame: Rectangle {
+        width: root.width; height: root.height;
+        border-radius: root.frame-radius; border-width: 1phx; border-color: Theme.border;
     }
 }

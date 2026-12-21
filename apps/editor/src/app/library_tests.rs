@@ -151,6 +151,46 @@ fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
 }
 
 #[test]
+fn only_floating_linux_frames_have_transparent_corners_and_an_outline() -> Result<()> {
+    let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let theme = ui.global::<crate::Theme>();
+    ui.show()?;
+
+    let check = |outlined: bool, rounded: bool| -> Result<()> {
+        let frame = ui.window().take_snapshot()?;
+        let pixels = frame.as_slice();
+        let width = frame.width() as usize;
+        for i in [0, width - 1, pixels.len() - width, pixels.len() - 1] {
+            assert_eq!(pixels[i].a, if rounded { 0 } else { 255 });
+        }
+        let edge = if outlined {
+            theme.get_border()
+        } else {
+            theme.get_surface()
+        };
+        let pixel = pixels[width / 2];
+        assert_eq!(
+            [pixel.r, pixel.g, pixel.b],
+            [edge.red(), edge.green(), edge.blue()]
+        );
+        Ok(())
+    };
+
+    check(false, false)?;
+    store.set_linux(true);
+    check(true, false)?;
+    store.set_transparent_frame(true);
+    check(true, true)?;
+    ui.window().set_maximized(true);
+    check(false, false)?;
+    ui.window().set_maximized(false);
+    check(true, true)?;
+    store.set_system_title_bar(true);
+    check(false, false)
+}
+
+#[test]
 fn linux_title_bar_keeps_one_set_of_window_controls() -> Result<()> {
     let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();

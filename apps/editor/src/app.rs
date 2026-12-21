@@ -352,6 +352,8 @@ fn run_window(
     let ui = AppWindow::new().context("Could not create the editor interface")?;
     ui.global::<Store>()
         .set_software_fallback(startup.renderer == renderer::Renderer::SoftwareFallback);
+    #[cfg(target_os = "linux")]
+    let accelerated = startup.renderer == renderer::Renderer::FemtoVG;
     startup.forward();
     let preview = preview::Preview::start(
         client.clone(),
@@ -445,6 +447,8 @@ fn run_window(
             std::env::var_os("WAYLAND_DISPLAY").is_some()
                 || std::env::var_os("WAYLAND_SOCKET").is_some(),
         );
+        // Softbuffer presents opaque XRGB buffers on Wayland.
+        store.set_transparent_frame(!store.get_wayland() || accelerated);
         store.set_appimage(std::env::var_os("APPIMAGE").is_some());
     }
     #[cfg(windows)]
