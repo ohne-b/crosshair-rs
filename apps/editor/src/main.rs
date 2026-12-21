@@ -11,7 +11,9 @@ fn main() {
     if let Err(error) = app::run() {
         let message = format!("crosshair-rs could not start.\n\n{error:#}");
         eprintln!("{message}");
+        #[cfg(windows)]
         let text = crosshair_platform::identity::wide(&message);
+        #[cfg(windows)]
         unsafe {
             use windows::{
                 Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
@@ -24,6 +26,12 @@ fn main() {
                 MB_OK | MB_ICONERROR,
             );
         }
+        #[cfg(target_os = "linux")]
+        rfd::MessageDialog::new()
+            .set_title("Crosshair-RS")
+            .set_level(rfd::MessageLevel::Error)
+            .set_description(&message)
+            .show();
         std::process::exit(1);
     }
 }

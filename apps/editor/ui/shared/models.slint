@@ -1,4 +1,5 @@
 export struct AppPickerRow { name: string, icon: image }
+export struct AppFilterRow { key: string, label: string }
 export struct PresetRow { id: string, name: string, thumbnail: image, selected: bool, favorite: bool }
 export struct PresetGroup { items: [PresetRow] }
 export struct LayerRow { id: string, name: string, kind: string, selected: bool, shown: bool, locked: bool }
@@ -154,7 +155,7 @@ export global Store {
     in-out property <int> monitor-index: 0;
     in-out property <int> output-mode: 0;
     in-out property <int> app-filter-mode;
-    in-out property <[string]> selected-apps;
+    in-out property <[AppFilterRow]> selected-apps;
     in-out property <bool> app-filter-unavailable;
     callback app-picker-options(int) -> [AppPickerRow];
     in-out property <float> output-scale: 1;
@@ -181,6 +182,11 @@ export global Store {
     in-out property <bool> gamebar-setup;
     in-out property <bool> switching-output;
     in-out property <bool> installed;
+    in-out property <bool> linux;
+    in-out property <bool> wayland;
+    in-out property <bool> game-input;
+    in-out property <string> game-input-error;
+    in-out property <bool> appimage;
     in-out property <string> version;
     in-out property <int> update-phase: 0;
     in-out property <float> update-progress: 0;

@@ -196,6 +196,137 @@ fn launch_at_sign_in_is_read_only_when_general_settings_are_visible() -> Result<
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_filters_present_the_app_id_and_keep_platform_identity() -> Result<()> {
+    let ui = window();
+    let store = ui.global::<Store>();
+    store.set_linux(true);
+    store.set_connected(true);
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    app.state.settings.app_filter.mode = AppFilterMode::Only;
+    assert!(app.action("app-filter-add", "/tmp/file").is_err());
+    app.action("app-filter-add", "org.example.Game")?;
+    let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
+        anyhow::bail!("Expected a settings transaction");
+    };
+    app.state.settings = settings;
+    app.refresh();
+    let row = store.get_selected_apps().row_data(0).unwrap();
+    assert_eq!(row.label, "org.example.Game");
+    assert_eq!(row.key, "linux:org.example.Game");
+    app.action("app-filter-add", &row.label)?;
+    assert!(commands().is_empty());
+    app.action("app-filter-remove", &row.key)?;
+    assert!(
+        matches!(commands().as_slice(), [Command::SetSettings { settings, .. }] if settings.app_filter.apps.is_empty())
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wayland_pointer_recording_requires_the_current_capture_region_and_token() -> Result<()> {
+    use slint::winit_030::winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
+
+    let ui = window();
+    let store = ui.global::<Store>();
+    store.set_linux(true);
+    store.set_wayland(true);
+    store.set_connected(true);
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    let device_id = DeviceId::dummy();
+    let press = WindowEvent::MouseInput {
+        device_id,
+        state: ElementState::Pressed,
+        button: MouseButton::Right,
+    };
+    assert!(!app.record_focused_input(&press)?);
+    assert!(commands().is_empty());
+    app.begin_capture(
+        Capture::Existing(crate::features::keybinds::Target::Global),
+        InputSource::KeyboardMouse,
+    )?;
+    let token = app.capture_token.unwrap();
+    commands();
+    app.capture_region = Some([0.0, 0.0, 32.0, 32.0]);
+    frame::observe(
+        ui.window(),
+        &WindowEvent::CursorMoved {
+            device_id,
+            position: (12.0, 16.0).into(),
+        },
+    );
+    assert!(app.record_focused_input(&press)?);
+    assert!(
+        matches!(commands().as_slice(), [Command::CaptureInput { token: current, key: InputKey::Mouse { button: 2 }, down: true }] if *current == token)
+    );
+    frame::observe(ui.window(), &WindowEvent::CursorLeft { device_id });
+    assert!(!app.record_focused_input(&press)?);
+    assert!(
+        matches!(commands().as_slice(), [Command::CancelCapture { token: current }] if *current == token)
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wayland_access_is_explicit_and_never_part_of_saved_settings() -> Result<()> {
+    let ui = window();
+    let store = ui.global::<Store>();
+    store.set_linux(true);
+    store.set_wayland(true);
+    store.set_connected(true);
+    let mut app = app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    let target = Capture::Existing(crate::features::keybinds::Target::Global);
+    app.begin_capture(target.clone(), InputSource::KeyboardMouse)?;
+    assert!(matches!(
+        commands().as_slice(),
+        [Command::BeginCapture { .. }]
+    ));
+    app.cancel_capture()?;
+    assert!(matches!(
+        commands().as_slice(),
+        [Command::CancelCapture { .. }]
+    ));
+    app.action("game-input", "true")?;
+    assert!(matches!(
+        commands().as_slice(),
+        [Command::SetGameInput { enabled: true }]
+    ));
+    assert!(!store.get_game_input());
+    app.status.game_input = true;
+    app.refresh_status();
+    assert!(store.get_game_input());
+    app.begin_capture(target, InputSource::KeyboardMouse)?;
+    assert!(matches!(
+        commands().as_slice(),
+        [Command::BeginCapture { .. }]
+    ));
+    app.action("game-input", "false")?;
+    assert!(matches!(
+        commands().as_slice(),
+        [
+            Command::CancelCapture { .. },
+            Command::SetGameInput { enabled: false }
+        ]
+    ));
+    app.action("quit", "")?;
+    assert!(matches!(
+        commands().as_slice(),
+        [Command::Quit {
+            discard_unsaved: false
+        }]
+    ));
+    Ok(())
+}
+
 #[test]
 fn startup_toggle_uses_windows_state_and_always_requests_reconciliation() -> Result<()> {
     let ui = window();

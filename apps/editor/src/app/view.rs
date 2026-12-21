@@ -106,7 +106,16 @@ impl App {
             AppFilterMode::Except => 2,
         });
         if filter.mode != AppFilterMode::Everywhere {
-            store.set_selected_apps(strings(filter.apps.iter().cloned()));
+            store.set_selected_apps(model(
+                filter
+                    .apps
+                    .iter()
+                    .map(|name| crate::AppFilterRow {
+                        key: name.as_str().into(),
+                        label: name.strip_prefix("linux:").unwrap_or(name).into(),
+                    })
+                    .collect(),
+            ));
         } else if store.get_selected_apps().row_count() != 0 {
             store.set_selected_apps(ModelRc::default());
         }
@@ -267,6 +276,17 @@ impl App {
         };
         let store = ui.global::<Store>();
         store.set_visible(self.status.enabled);
+        #[cfg(target_os = "linux")]
+        {
+            store.set_game_input(self.status.game_input);
+            store.set_game_input_error(
+                self.status
+                    .game_input_error
+                    .as_deref()
+                    .unwrap_or_default()
+                    .into(),
+            );
+        }
         store.set_startup(self.status.startup_enabled.unwrap_or(false));
         store.set_startup_known(self.status.startup_enabled.is_some());
         store.set_app_filter_unavailable(self.status.app_filter_unavailable);

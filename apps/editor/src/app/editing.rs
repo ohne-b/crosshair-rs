@@ -458,7 +458,10 @@ impl App {
             })?,
             "duplicate-layers" | "paste-layers" => {
                 let source: Vec<Layer> = if action == "paste-layers" {
-                    designer::parse_clipboard(&dialogs::paste(self.hwnd()?)?, &self.state.assets)?
+                    designer::parse_clipboard(
+                        &dialogs::paste(self.native_window()?)?,
+                        &self.state.assets,
+                    )?
                 } else {
                     self.document
                         .draft
@@ -495,7 +498,7 @@ impl App {
             "copy-layers" | "cut-layers" => {
                 self.document.copy_selection();
                 dialogs::copy(
-                    self.hwnd()?,
+                    self.native_window()?,
                     &serde_json::to_string(
                         &serde_json::json!({"format":"crosshair-rs-layers-4","layers":self.document.clipboard}),
                     )?,
@@ -584,7 +587,8 @@ impl App {
 
     pub(super) fn import_image(&mut self) -> Result<()> {
         let result = (|| -> Result<bool> {
-            if let Some(path) = dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Image, "")?
+            if let Some(path) =
+                dialogs::choose(self.native_window()?, false, dialogs::FileKind::Image, "")?
             {
                 self.client
                     .stage_file(path, StagingPurpose::Image, "image")?;

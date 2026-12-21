@@ -251,6 +251,7 @@ fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Resul
     Ok(())
 }
 
+#[cfg(windows)]
 #[test]
 fn display_app_filter_edits_and_visibility() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;

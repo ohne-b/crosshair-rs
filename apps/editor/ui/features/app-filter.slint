@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { AppPickerRow, Store } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
-import { ActionButton, Divider } from "../shared/controls.slint";
+import { ActionButton, Divider, EditField } from "../shared/controls.slint";
 import { MenuPanel } from "../shared/menu.slint";
 
 component ModeChoice inherits FocusScope {
@@ -75,7 +75,7 @@ export component AppFilterDialog inherits Rectangle {
                 Divider {}
                 HorizontalLayout { spacing: 8px;
                     Text { text: Store.app-filter-mode == 1 ? "Included apps" : "Excluded apps"; color: Theme.text; font-size: 12px * Theme.text-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                    add := ActionButton {
+                    if !Store.linux: add := ActionButton {
                         property <[AppPickerRow]> options;
                         property <bool> picker-open: picker.is-open;
                         changed picker-open => { if !self.picker-open { self.options = []; } }
@@ -101,6 +101,20 @@ export component AppFilterDialog inherits Rectangle {
                         }
                     }
                 }
+                if Store.linux: HorizontalLayout {
+                    property <string> app-id;
+                    spacing: 8px;
+                    EditField {
+                        text: parent.app-id; placeholder: "App ID or X11 window class"; horizontal-stretch: 1;
+                        enabled: root.editable;
+                        edited(value) => { parent.app-id = value; }
+                        accepted(value) => { if value != "" { Store.action("app-filter-add", value); parent.app-id = ""; } }
+                    }
+                    ActionButton {
+                        text: "Add app"; enabled: root.editable && parent.app-id != "";
+                        clicked => { Store.action("app-filter-add", parent.app-id); parent.app-id = ""; }
+                    }
+                }
                 if Store.selected-apps.length == 0: Text {
                     text: Store.app-filter-mode == 1 ? "Add an app to show the crosshair there." : "No apps excluded.";
                     color: Theme.muted; font-size: 12px * Theme.text-scale; wrap: word-wrap;
@@ -111,14 +125,14 @@ export component AppFilterDialog inherits Rectangle {
                     ListView {
                         x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
                         horizontal-scrollbar-policy: always-off;
-                        for name in Store.selected-apps: row := TouchArea {
+                        for app in Store.selected-apps: row := TouchArea {
                             height: root.row-height;
                             HorizontalLayout { padding-left: 8px; spacing: 8px;
-                                Text { text: name; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Text { text: app.label; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                 ActionButton {
-                                    icon: @image-url("../../../../assets/icons/trash.svg"); label: "Remove " + name;
+                                    icon: @image-url("../../../../assets/icons/trash.svg"); label: "Remove " + app.label;
                                     quiet: true; enabled: root.editable; opacity: row.has-hover || self.focus-visible ? 1 : 0;
-                                    clicked => { Store.action("app-filter-remove", name); }
+                                    clicked => { Store.action("app-filter-remove", app.key); }
                                 }
                             }
                         }

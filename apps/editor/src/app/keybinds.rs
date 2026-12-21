@@ -2,6 +2,38 @@ use super::*;
 use crate::features::keybinds::{self, Target};
 
 impl App {
+    #[cfg(target_os = "linux")]
+    pub(super) fn record_focused_input(
+        &mut self,
+        event: &slint::winit_030::winit::event::WindowEvent,
+    ) -> Result<bool> {
+        use slint::winit_030::winit::event::WindowEvent;
+        let (Some(token), Some((_, InputSource::KeyboardMouse))) =
+            (self.capture_token, &self.capture)
+        else {
+            return Ok(false);
+        };
+        if !self.window()?.global::<Store>().get_wayland() {
+            return Ok(false);
+        }
+        let Some((key, down)) = frame::shortcut_event(event) else {
+            return Ok(false);
+        };
+        if matches!(
+            event,
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+        ) && self.pointer_outside_capture()?
+        {
+            self.cancel_capture()?;
+            return Ok(false);
+        }
+        self.send(
+            &format!("capture-input:{token}"),
+            Command::CaptureInput { token, key, down },
+        )?;
+        Ok(true)
+    }
+
     pub(super) fn begin_capture(&mut self, target: Capture, source: InputSource) -> Result<()> {
         self.cancel_capture()?;
         let label = match &target {
@@ -41,7 +73,7 @@ impl App {
         Ok(())
     }
     fn pointer_outside_capture(&self) -> Result<bool> {
-        let pointer = frame::pointer_position(self.hwnd()?)?;
+        let pointer = frame::pointer_position(self.native_window()?)?;
         let scale = self.window()?.window().scale_factor();
         Ok(self.capture_region.is_none_or(|[x, y, width, height]| {
             pointer[0] / scale < x

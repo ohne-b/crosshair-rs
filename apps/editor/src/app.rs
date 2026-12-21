@@ -33,15 +33,9 @@ use std::{
     rc::{Rc, Weak},
     sync::Arc,
 };
-use windows::Win32::{
-    Foundation::HWND,
-    System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
-};
-
 thread_local! { static APPLICATION: RefCell<Weak<RefCell<App>>> = const { RefCell::new(Weak::new()) }; }
 thread_local! { static EVENTS: RefCell<VecDeque<Event>> = const { RefCell::new(VecDeque::new()) }; }
 enum Event {
-    #[cfg(windows)]
     Showcase(Result<Vec<u8>>),
     Background(Id, String, Result<crosshair_renderer::Raster>),
     ViewportChanged,
@@ -49,7 +43,9 @@ enum Event {
     Preview(preview::Event),
     Appearance(crate::platform::accessibility::Appearance),
     WorkArea([f32; 2]),
+    #[cfg(windows)]
     Maximized(bool),
+    #[cfg(windows)]
     CaptionHover(i32),
     Ui(UiEvent),
 }
@@ -71,6 +67,7 @@ fn post(event: Event) {
         drain_events();
     });
 }
+#[cfg(windows)]
 pub(crate) fn system_appearance_changed() {
     let _ = slint::invoke_from_event_loop(|| {
         if let Ok(appearance) = crate::platform::accessibility::current() {
@@ -79,17 +76,35 @@ pub(crate) fn system_appearance_changed() {
         }
     });
 }
-pub(crate) fn work_area_changed(hwnd: HWND) {
+#[cfg(windows)]
+pub(crate) fn work_area_changed(hwnd: frame::Owner) {
     if let Ok(size) = frame::work_area(hwnd) {
         post(Event::WorkArea(size));
     }
 }
+#[cfg(windows)]
 pub(crate) fn window_maximized_changed(maximized: bool) {
     post(Event::Maximized(maximized));
 }
+#[cfg(windows)]
 pub(crate) fn caption_hover_changed(index: i32) {
     post(Event::CaptionHover(index));
 }
+#[cfg(target_os = "linux")]
+pub(crate) fn focus_editor() {
+    let _ = slint::invoke_from_event_loop(|| {
+        dispatch(|app| {
+            frame::focus(app.window()?);
+            Ok(())
+        })
+    });
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn monitor_size_changed(size: [f32; 2]) {
+    post(Event::WorkArea(size));
+}
+
 fn drain_events() {
     APPLICATION.with(|application| {
         let Some(application) = application.borrow().upgrade() else {
@@ -278,28 +293,19 @@ pub fn run() -> Result<()> {
     else {
         if let Some(link) = link {
             crate::platform::showcase::forward(&link)?;
+        } else if cfg!(target_os = "linux") && normal {
+            crate::platform::showcase::forward("")?;
         }
         return Ok(());
     };
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
-            .ok()
-            .context("Could not initialize Windows COM")?;
-    }
-    struct Com;
-    impl Drop for Com {
-        fn drop(&mut self) {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-    let _com = Com;
+    #[cfg(windows)]
+    let _com = crate::platform::Com::initialize()?;
     let (client, startup) = renderer::connect(options);
     let renderer = startup.renderer;
     let ready = Rc::new(std::cell::Cell::new(false));
     let result = renderer.run(&ready, || {
         run_window(
+            #[cfg(windows)]
             scope,
             client.clone(),
             startup,
@@ -313,7 +319,12 @@ pub fn run() -> Result<()> {
     {
         // Slint installs its backend once per process. Retry once with a fresh event loop.
         drop(instance);
-        std::process::Command::new(std::env::current_exe()?)
+        let executable = std::env::current_exe()?;
+        #[cfg(target_os = "linux")]
+        let executable = std::env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or(executable);
+        std::process::Command::new(executable)
             .args(std::env::args_os().skip(1))
             .arg("--software-rendering")
             .spawn()
@@ -326,7 +337,7 @@ pub fn run() -> Result<()> {
 }
 
 fn run_window(
-    scope: String,
+    #[cfg(windows)] scope: String,
     client: Client,
     startup: renderer::Startup,
     ready: Rc<std::cell::Cell<bool>>,
@@ -335,15 +346,7 @@ fn run_window(
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name(startup.renderer.name().into())
-        .with_winit_window_attributes_hook(|attributes| {
-            use slint::winit_030::winit::{
-                platform::windows::{IconExtWindows, WindowAttributesExtWindows},
-                window::Icon,
-            };
-            attributes
-                .with_transparent(true)
-                .with_taskbar_icon(Icon::from_resource(1, None).ok())
-        })
+        .with_winit_window_attributes_hook(frame::window_attributes)
         .select()
         .context("Could not initialize the editor renderer")?;
     let ui = AppWindow::new().context("Could not create the editor interface")?;
@@ -431,9 +434,20 @@ fn run_window(
     let _accessibility = crate::platform::accessibility::Watcher::new(Arc::new(|appearance| {
         post(Event::Appearance(appearance))
     }))
-    .context("Could not read Windows accessibility settings")?;
+    .context("Could not read accessibility settings")?;
     ui.global::<Store>()
         .set_version(env!("CARGO_PKG_VERSION").into());
+    #[cfg(target_os = "linux")]
+    {
+        let store = ui.global::<Store>();
+        store.set_linux(true);
+        store.set_wayland(
+            std::env::var_os("WAYLAND_DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_SOCKET").is_some(),
+        );
+        store.set_appimage(std::env::var_os("APPIMAGE").is_some());
+    }
+    #[cfg(windows)]
     ui.global::<Store>().set_installed(
         crosshair_platform::desktop::current_installation()
             .ok()
@@ -445,6 +459,7 @@ fn run_window(
     ui.global::<Store>()
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
     ui.global::<Store>().on_copy_frame(copy_tick::frame);
+    #[cfg(windows)]
     ui.global::<Store>().on_app_picker_options(|icon_size| {
         let mut apps = Vec::new();
         dispatch(|app| {
@@ -529,14 +544,34 @@ fn run_window(
             return (-1.0, -1.0);
         };
         let window = ui.window();
-        let [x, y] = frame::handle(window)
-            .and_then(frame::pointer_position)
-            .unwrap_or([-1.0, -1.0]);
+        let position = frame::owner(ui.clone_strong()).and_then(frame::pointer_position);
+        let [x, y] = position.unwrap_or([-1.0, -1.0]);
         (x / window.scale_factor(), y / window.scale_factor())
     });
 
     // A zero-delay timer may run before Winit has created its native window.
     ui.window().on_winit_window_event(move |window, event| {
+        #[cfg(target_os = "linux")]
+        {
+            use slint::winit_030::winit::event::WindowEvent;
+            frame::observe(window, event);
+            if matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+            ) && window.with_winit_window(|native| native.has_focus()) == Some(true)
+            {
+                let mut recorded = false;
+                dispatch(|app| {
+                    recorded = app.record_focused_input(event)?;
+                    Ok(())
+                });
+                if recorded {
+                    return EventResult::PreventDefault;
+                }
+            }
+        }
         if matches!(
             event,
             slint::winit_030::winit::event::WindowEvent::Focused(false)
@@ -568,12 +603,15 @@ fn run_window(
         }
         if !ready.get() && window.has_winit_window() {
             ready.set(true);
+            #[cfg(windows)]
             if let Err(error) = frame::install(window, &scope) {
                 dispatch(|app| {
                     app.error(format!("Could not initialize the window frame: {error}"));
                     Ok(())
                 });
-            } else if let Some(ui) = drop_ui.upgrade() {
+            }
+            #[cfg(windows)]
+            if let Some(ui) = drop_ui.upgrade() {
                 frame::apply_colors(&ui);
             }
         }
@@ -594,8 +632,8 @@ impl App {
     fn window(&self) -> Result<AppWindow> {
         self.ui.upgrade().context("The editor window has closed")
     }
-    fn hwnd(&self) -> Result<HWND> {
-        frame::handle(self.window()?.window())
+    fn native_window(&self) -> Result<frame::Owner> {
+        frame::owner(self.window()?)
     }
     fn error(&self, message: String) {
         if let Some(ui) = self.ui.upgrade() {
@@ -792,7 +830,7 @@ impl App {
     fn export(&self, kind: ExportKind) -> Result<()> {
         let png = matches!(kind, ExportKind::Png { .. });
         if let Some(path) = dialogs::choose(
-            self.hwnd()?,
+            self.native_window()?,
             true,
             if png {
                 dialogs::FileKind::Png

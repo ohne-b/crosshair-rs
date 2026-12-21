@@ -20,7 +20,6 @@ impl App {
             }
         }
         match event {
-            #[cfg(windows)]
             Event::Showcase(result) => {
                 let bytes = result?;
                 anyhow::ensure!(
@@ -44,7 +43,9 @@ impl App {
                     store.set_scene_name(name.into());
                 }
             }
+            #[cfg(windows)]
             Event::Maximized(value) => self.window()?.global::<Store>().set_window_maximized(value),
+            #[cfg(windows)]
             Event::CaptionHover(value) => {
                 let ui = self.window()?;
                 let store = ui.global::<Store>();
@@ -105,6 +106,7 @@ impl App {
                     theme.set_system_on_accent(color(accent_text));
                 }
                 theme.set_high_contrast(appearance.colors.is_some());
+                #[cfg(windows)]
                 frame::apply_colors(&ui);
             }
             Event::WorkArea([width, height]) => {
@@ -256,7 +258,7 @@ impl App {
                     }
                 }
                 ServerMessage::FocusEditor => {
-                    frame::focus(self.hwnd()?);
+                    frame::focus(self.native_window()?);
                 }
                 ServerMessage::PrepareClose { updating } => {
                     self.shutdown_requested = Some(updating);
@@ -462,6 +464,16 @@ impl App {
                     conflict,
                 },
             ) => {
+                #[cfg(target_os = "linux")]
+                if let Some(token) = tag.strip_prefix("capture-input:") {
+                    // A release can be in flight when the preceding press finishes capture.
+                    if token.parse::<Id>().ok() != self.capture_token {
+                        return Ok(());
+                    }
+                    self.clear_capture()?;
+                    self.error(message);
+                    return Ok(());
+                }
                 if tag == "read-startup" {
                     self.window()?
                         .global::<Store>()
@@ -811,7 +823,11 @@ impl App {
                         .is_some_and(|p| crate::features::designer::same_design(p, &original))
                 {
                     let code = result.map_err(anyhow::Error::msg)?;
-                    dialogs::copy_if_current(self.hwnd()?, &code, Some(clipboard_sequence))?;
+                    dialogs::copy_if_current(
+                        self.native_window()?,
+                        &code,
+                        Some(clipboard_sequence),
+                    )?;
                     store.set_game_code_copied(true);
                     store.set_error(SharedString::default());
                 }

@@ -53,14 +53,14 @@ component CaptionButton inherits Rectangle {
 
 export component TitleBar inherits Rectangle {
     height: 48px; background: Theme.surface;
-    HorizontalLayout { x: parent.width - 138px; width: 138px; height: 48px; spacing: 0px;
+    if !Store.linux: HorizontalLayout { x: parent.width - 138px; width: 138px; height: 48px; spacing: 0px;
         CaptionButton { action: "window-minimize"; label: "Minimize"; kind: 0; }
         CaptionButton { action: "window-maximize"; label: Store.window-maximized ? "Restore" : "Maximize"; kind: 1; }
         CaptionButton { action: "window-close"; label: "Close"; kind: 2; }
     }
     Image { x: 13px; y: 9px; source: @image-url("../../../../assets/logo.svg"); width: 30px; height: 30px; }
     // Caption hit testing and system actions remain in the native frame adapter.
-    Rectangle { x: parent.width - 440px; width: 286px; height: 48px;
+    Rectangle { x: parent.width - (Store.linux ? 302px : 440px); width: 286px; height: 48px;
         DropDown {
             x: 0px; y: 8px; width: 152px; model: Store.profiles; current-index: Store.profile-index; accessible-label: "Active profile";
             menu-title: "PROFILES"; item-spacing: 4px; footer-text: "Profile Settings"; footer-icon: @image-url("../../../../assets/icons/settings.svg");

@@ -83,6 +83,24 @@ unsafe extern "system" fn focus_existing(hwnd: HWND, scope: LPARAM) -> BOOL {
     }
 }
 
+pub type Owner = HWND;
+
+pub fn owner(ui: AppWindow) -> Result<Owner> {
+    handle(ui.window())
+}
+
+pub fn window_attributes(
+    attributes: slint::winit_030::winit::window::WindowAttributes,
+) -> slint::winit_030::winit::window::WindowAttributes {
+    use slint::winit_030::winit::{
+        platform::windows::{IconExtWindows, WindowAttributesExtWindows},
+        window::Icon,
+    };
+    attributes
+        .with_transparent(true)
+        .with_taskbar_icon(Icon::from_resource(1, None).ok())
+}
+
 pub fn handle(window: &slint::Window) -> Result<HWND> {
     match window.window_handle().window_handle()?.as_raw() {
         RawWindowHandle::Win32(handle) => Ok(HWND(handle.hwnd.get() as *mut _)),

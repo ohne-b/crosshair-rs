@@ -13,11 +13,11 @@ import { Keybinds } from "features/keybinds.slint";
 import { Settings } from "features/settings.slint";
 import { HelpCenter } from "features/help.slint";
 import { AppFilterDialog } from "features/app-filter.slint";
-export { Store, StartupRead, PresetRow, PresetGroup, LayerRow, FieldRow, FieldGroup, BindingRow, SelectionBounds, CanvasTile, AppPickerRow } from "shared/models.slint";
+export { Store, StartupRead, PresetRow, PresetGroup, LayerRow, FieldRow, FieldGroup, BindingRow, SelectionBounds, CanvasTile, AppPickerRow, AppFilterRow } from "shared/models.slint";
 export { Theme } from "shared/tokens.slint";
 
 export component AppWindow inherits Window {
-    title: "crosshair-editor";
+    title: Store.linux ? "Crosshair-RS" : "crosshair-editor";
     icon: @image-url("../../../packaging/windows/Assets/Square150x150Logo.png");
     preferred-width: 1280px; preferred-height: 800px;
     min-width: min(960px, Store.work-width * 1px); min-height: min(640px, Store.work-height * 1px);

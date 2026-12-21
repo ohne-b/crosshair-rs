@@ -1,6 +1,8 @@
+#[cfg_attr(target_os = "linux", path = "diagnostics/linux.rs")]
 mod system;
 
 use crate::{AppWindow, Store};
+#[cfg(windows)]
 use arboard::SetExtWindows;
 use crosshair_core::{AppFilterMode, AppState, OutputMode, protocol::EngineStatus};
 use slint::ComponentHandle;
@@ -50,6 +52,9 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
         if !store.get_diagnostics_open() || text.is_empty() {
             return;
         }
+        #[cfg(target_os = "linux")]
+        let result = crate::platform::dialogs::copy(ui.clone_strong(), text.as_str());
+        #[cfg(windows)]
         let result = arboard::Clipboard::new().and_then(|mut clipboard| {
             clipboard
                 .set()

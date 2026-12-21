@@ -20,6 +20,12 @@ use crosshair_platform::{
 };
 use crosshair_renderer::AssetData;
 
+const ENGINE_BINARY: &str = if cfg!(windows) {
+    "crosshair-engine.exe"
+} else {
+    "crosshair-engine"
+};
+
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub scope: String,
@@ -39,8 +45,17 @@ impl Options {
             ..Default::default()
         };
         let mut arguments = args.peekable();
-        if arguments.peek().map(|arg| arg.as_os_str()) == Some(std::ffi::OsStr::new("--protocol")) {
-            arguments.next();
+        let protocol_flag = arguments
+            .next_if_eq(&std::ffi::OsString::from("--protocol"))
+            .is_some();
+        let desktop_uri = cfg!(target_os = "linux")
+            && arguments
+                .peek()
+                .and_then(|arg| arg.to_str())
+                .is_some_and(|uri| {
+                    uri.starts_with("crosshair-rs://") || uri.starts_with("crosshair-rs-preview://")
+                });
+        if protocol_flag || desktop_uri {
             let uri = arguments
                 .next()
                 .and_then(|v| v.into_string().ok())
@@ -103,6 +118,13 @@ fn protocol_arguments_are_isolated_from_editor_flags() {
     assert!(parse(&["--protocol", "--no-input"]).is_err());
     assert!(parse(&["--protocol", "file:///test.json"]).is_err());
     assert!(parse(&["--protocol"]).is_err());
+    #[cfg(target_os = "linux")]
+    {
+        assert!(parse(&["crosshair-rs://open"]).is_ok());
+        assert!(parse(&["crosshair-rs-preview://open"]).is_ok());
+        assert!(parse(&["crosshair-rs://open", "--ipc-scope", "other"]).is_err());
+        assert!(parse(&["file:///test.json"]).is_err());
+    }
 }
 
 pub enum Event {
@@ -357,7 +379,7 @@ impl Connection {
     ) -> Result<Self> {
         let identity = Identity::current()?;
         let name = control_pipe_name(&options.scope)?;
-        let mut pipe = Pipe::connect(&name, &identity, &["crosshair-engine.exe"]);
+        let mut pipe = Pipe::connect(&name, &identity, &[ENGINE_BINARY]);
         if pipe.is_err() && launch {
             ensure!(
                 !stopped.load(Ordering::Acquire),
@@ -370,7 +392,7 @@ impl Connection {
                     !stopped.load(Ordering::Acquire),
                     "The editor connection has closed"
                 );
-                pipe = Pipe::connect(&name, &identity, &["crosshair-engine.exe"]);
+                pipe = Pipe::connect(&name, &identity, &[ENGINE_BINARY]);
                 if pipe.is_ok() {
                     break;
                 }
@@ -604,13 +626,25 @@ impl Connection {
 }
 
 fn launch_engine(options: &Options) -> Result<()> {
+    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
-    let engine = std::env::current_exe()?.with_file_name("crosshair-engine.exe");
+    let engine = std::env::current_exe()?.with_file_name(ENGINE_BINARY);
     ensure!(
         engine.is_file(),
-        "crosshair-engine.exe is missing. Reinstall the application."
+        "The engine is missing. Reinstall the application."
     );
+    #[cfg(target_os = "linux")]
+    let mut process = if let Some(path) = std::env::var_os("APPIMAGE") {
+        // Keep the engine mounted independently after the editor exits.
+        let mut process = std::process::Command::new(path);
+        process.arg("--engine");
+        process
+    } else {
+        std::process::Command::new(engine)
+    };
+    #[cfg(windows)]
     let mut process = std::process::Command::new(engine);
+    #[cfg(windows)]
     process.creation_flags(0x0800_0000);
     if options.scope != "app" {
         process.arg("--ipc-scope").arg(&options.scope);
@@ -889,12 +923,14 @@ mod tests {
 
     #[test]
     fn staged_writer_closes_before_commit_even_when_input_exceeds_limit() {
+        #[cfg(windows)]
         use std::os::windows::fs::OpenOptionsExt;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("transfer");
         std::fs::write(&path, []).unwrap();
         write_staged(&path, &b"abc"[..], 3).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        #[cfg(windows)]
         drop(
             OpenOptions::new()
                 .read(true)
@@ -903,6 +939,7 @@ mod tests {
                 .unwrap(),
         );
         assert!(write_staged(&path, &b"abcd"[..], 3).is_err());
+        #[cfg(windows)]
         drop(
             OpenOptions::new()
                 .read(true)
