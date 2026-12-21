@@ -987,7 +987,12 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]

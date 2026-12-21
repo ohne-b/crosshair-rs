@@ -1,7 +1,11 @@
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod render;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "linux")]
+pub use linux::DesktopOverlay;
 #[cfg(windows)]
 pub use windows::{DesktopOverlay, enumerate_monitors, widget};
 
