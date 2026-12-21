@@ -30,6 +30,10 @@ lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
 
+# aws-lc-sys skips C source path remapping at the lower optimization level used in PRs.
+[profile.release.package.aws-lc-sys]
+opt-level = 3
+
 # Build SDL with the same MSVC runtime as Rust's debug binaries.
 [profile.dev.package.sdl3-sys]
 opt-level = 1
