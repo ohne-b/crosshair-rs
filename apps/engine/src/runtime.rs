@@ -939,8 +939,7 @@ impl Runtime {
                 let _ = self.open_editor();
             }
             tray::Action::Toggle if !self.app.status.recovery_required => {
-                self.app.input.toggle_visibility(&mut self.app.state);
-                self.app.reset_playback();
+                self.app.toggle_visibility();
                 self.app.dirty();
                 self.app.changed(None, false);
             }

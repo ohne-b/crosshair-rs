@@ -810,3 +810,25 @@ fn stale_cancel_does_not_stop_a_replacement_capture() -> Result<()> {
     assert!(!app.input.capturing());
     Ok(())
 }
+
+#[test]
+fn visibility_toggle_releases_the_capture_lease() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    let owner = Id::new_v4();
+    let begin = || Command::BeginCapture {
+        source: InputSource::KeyboardMouse,
+        token: Id::new_v4(),
+    };
+    app.command(owner, begin())?;
+    app.command(Id::nil(), Command::ToggleVisibility)?;
+    assert_eq!(app.capture_owner, None);
+    app.command(owner, begin())?;
+    assert!(app.input.capturing());
+    app.input(InputEvent {
+        device: 42,
+        key: InputChord::key(0x20).trigger,
+        down: true,
+    });
+    assert!(!app.input.capturing());
+    Ok(())
+}

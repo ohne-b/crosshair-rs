@@ -191,10 +191,20 @@ impl App {
         }
     }
 
-    pub fn reset_input(&mut self) {
+    fn cancel_capture(&mut self) {
         if let Some(outcome) = self.input.cancel_capture() {
             self.captured(outcome);
         }
+    }
+
+    pub fn toggle_visibility(&mut self) {
+        self.cancel_capture();
+        self.input.toggle_visibility(&mut self.state);
+        self.reset_playback();
+    }
+
+    pub fn reset_input(&mut self) {
+        self.cancel_capture();
         self.input.reset();
         self.reset_playback();
     }
@@ -207,8 +217,7 @@ impl App {
     pub fn disconnect(&mut self, id: Id) {
         self.clients.remove(&id);
         if self.capture_owner.is_some_and(|(owner, _)| owner == id) {
-            self.input.cancel_capture();
-            self.capture_owner = None;
+            self.cancel_capture();
             self.reset_playback();
         }
         if self.edit_owner == Some(id) {

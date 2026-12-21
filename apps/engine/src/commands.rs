@@ -105,10 +105,7 @@ impl App {
                 self.browse_preset = Some(preset);
                 self.changed(None, false);
             }
-            Command::ToggleVisibility => {
-                self.input.toggle_visibility(&mut self.state);
-                self.reset_playback();
-            }
+            Command::ToggleVisibility => self.toggle_visibility(),
             Command::SetVisibility { visible } => {
                 self.reset_input();
                 self.state.base_visible = visible;
