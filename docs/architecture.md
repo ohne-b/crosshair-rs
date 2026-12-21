@@ -1,6 +1,6 @@
 # Architecture
 
-Crosshair-RS runs on Windows 11 x64. The engine can run alone. Closing the
+Crosshair-RS targets Windows 11 x64 and Linux x64. The engine can run alone. Closing the
 editor leaves shortcuts, animations and the overlay working.
 
 [Editing](#editing) · [Animation](#animation) · [Input](#global-input) · [Rendering](#rendering-and-presentation) · [Storage](#ipc-storage-and-lifecycle) · [Updates](#updates-and-release-packaging) · [Validation](#performance-and-validation)
@@ -14,11 +14,10 @@ editor leaves shortcuts, animations and the overlay working.
 | [Game Bar widget](../apps/gamebar) | C++/WinRT UWP XAML host for activation, connection and pixel presentation. The engine supplies finished frames. |
 | [Core](../crates/core/src) | Documents, IDs, catalog, validation, bindings, animation and protocol. Independent of Slint, windows and files. |
 | [Renderer](../crates/renderer/src) | Geometry, fonts, assets, effects, rasterization and caches. No input or persistence. |
-| [Platform](../crates/platform/src) | Shared Windows identity and authenticated pipes. |
+| [Platform](../crates/platform/src) | Native identity, authenticated local transport and HTTP. |
 | [Share codes](../crates/crosshair-sharecodes/src) | Offline conversion of CS2 and VALORANT codes. |
 
-Keep validation in core. Pin dependencies and commit the lockfile. Use Windows
-HTTP APIs, maintained SemVer and Minisign libraries and event-driven workers.
+Keep validation in core. Pin dependencies and commit the lockfile. Use native Windows HTTP and Linux rustls, maintained SemVer and Minisign libraries and event-driven workers.
 
 ### Editor window
 
@@ -256,6 +255,20 @@ Observe input globally and pass it through. Never suppress, inject, reserve
 gameplay keys, poll key state or log keys or foreground apps. The app filter
 controls visibility only.
 
+### Linux desktop input
+
+On X11 use XI 2.1 raw key and button events, without grabs or motion.
+Translate Xorg evdev positions into the same scan codes and sided modifiers
+as Windows. Both platforms share chord dispatch, controller handling and
+animation state.
+
+Wayland binding capture is limited to the focused editor and its current
+capture token. The optional gameplay reader uses a system-installed executable
+and an explicit authorization prompt. It opens local seat keyboards and mice
+read-only and drops privileges before processing requests. Subscribe to configured
+controls with per-client evdev masks. Session loss, lock, suspend or broken
+transport ends access. Never expose device handles through editor IPC.
+
 ### Capture and dispatch
 
 1. Pin each capture token and pending Aim picker to the initiating profile.
@@ -287,7 +300,7 @@ A second device can keep the same trigger held.
   Master Off clears overrides and playback. Only the master controls and Aim
   toggle can reenable it. Hold to hide overrides Aim. Animation opacity never
   changes the switch. See [Aim actions](usage.md#aim).
-- Subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or committed filter
+- On Windows subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or committed filter
   needs a match. Cache the result on focus or settings changes for both outputs.
   Unknown focus hides either filtered mode with a nonempty list. Keep only the
   current executable name in memory. Report visibility reason or hook failure
@@ -347,6 +360,23 @@ to primary on disconnect and restore the preferred display on return.
 Recalculate on DPI, resolution, orientation or display changes. Avoid full-screen
 buffers, continuous timers and attempts to draw on the secure desktop.
 
+### Linux presentation
+
+Use one compact, input-transparent surface on a Wayland compositor with
+Layer Shell, or an ARGB window with an empty X11 input shape. The display
+worker owns its connection. Coalesce superseded frames. On Wayland, account
+for fractional scale and viewport padding and wait for buffer release before
+reuse. A static overlay needs no refresh timer.
+
+Linux text uses Parley for shaping and Skrifa for outlines. Both renderers
+use the bundled Manrope face, the same placement rules and tiny-skia paths.
+System font availability can differ between machines.
+
+Keep Windows executable rules and case-sensitive `linux:` identities distinct.
+For nonempty rules watch the X11 active window, the optional Plasma script
+or advertised foreign toplevel activation. Keep live handle mappings only
+while needed. Unknown focus hides the overlay for either filtered mode.
+
 ### Game Bar
 
 The [widget][gamebar-ipc] receives bounded binary frames carrying version,
@@ -390,6 +420,7 @@ preview to Slint's event loop without blocking it on I/O.
 | Connection | Admission and identity |
 | --- | --- |
 | Desktop control | Up to two clients with bounded readers and writers. Reserve the first pipe instance, reject remote clients and restrict access to the user's logon session. Verify peer executable names, shared directory, user, session, build and protocol. Separate instance names for source, Preview and release. |
+| Linux control | Use a private, session-scoped Unix socket under `$XDG_RUNTIME_DIR`. Verify peer credentials, session and sibling executables. Separate AppImage mounts must match the expected sibling bytes. |
 | Widget | One AppContainer pipe connection. Check registered package, version, path and logon session. The widget checks server user, session and executable against the desktop installation record. |
 
 **Control protocol v14** uses length-prefixed UTF-8 JSON with 1 MiB frames,
@@ -405,7 +436,9 @@ abandoned tokens. No periodic state polling.
 
 ### Durable state
 
-Resolve the [data directory](data-and-privacy.md) through Windows Local AppData.
+Resolve the [data directory](data-and-privacy.md) through Windows Local AppData
+or the Linux XDG data home. Linux uses an exclusive file lock across sessions,
+syncs the containing directory on replacement and uses XDG autostart entries.
 Check legacy package data before first installed use. Only the engine writes
 state and assets. The editor may write staging files.
 
@@ -501,7 +534,22 @@ explicit user action.
   signature with the compiled public key and require trusted comment
   `desktop:VERSION`. Key rotation needs a reviewed trust transition.
 
-### Install and restart
+### Linux packages and updates
+
+Keep the Windows schema and exact platform key intact. Linux clients use
+`latest-linux.json` for stable and prerelease discovery. Bind each verified
+Minisign comment to the package kind, architecture and release version.
+The manual publisher authenticates the validated x64 AppImage and Debian
+package alongside the Windows setup. Never rebuild them during publication.
+
+Replace an AppImage only after matching the running file identity and
+validating a staged sibling. Retain the previous image until startup is
+acknowledged. For Debian upgrades, the installed helper verifies the private
+copy again under system authorization before invoking the package manager.
+Release the state lock before restarting. Restore visibility and editor
+intent from the update journal.
+
+### Windows install and restart
 
 1. **Download** streams to private staging for at most ten minutes and 512 MiB
    received. Show bytes and a percentage only for known totals. Cancel removes
@@ -585,6 +633,16 @@ Document measurements before changing a budget.
 | Packaging | Derived version, files/notices, stable identity, signatures, install/upgrade fixtures. |
 
 </details>
+
+### Linux checks
+
+Run the synthetic suite under a composited X server and headless Wayland.
+Check monitor selection, offset, hiding, input transparency and the surviving
+engine after editor close. In real Plasma and X11 sessions compare game-only,
+hidden, static and animated frame times. Test fractional scaling, display
+changes, session lock, local permission revocation and controller removal.
+Record compositor, driver, direct scanout and VRR alongside the process budgets.
+A headless test cannot qualify fullscreen games or displayed latency.
 
 ### Optional Windows checks
 

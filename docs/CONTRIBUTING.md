@@ -56,6 +56,25 @@ For interactive testing or measurements, add `--release` to the build command
 and run `./target/release/crosshair-editor.exe`. Debug builds make software
 rendering and previews substantially slower.
 
+### Linux development
+
+Use x86-64 Linux, the pinned Rust toolchain, Node 24, CMake, Ninja, Fontconfig,
+X11 and Wayland development headers. The [Linux job](../.github/workflows/validation.yml)
+lists the build and headless test packages. From the repository root run
+
+```bash
+bash scripts/build-linux-sdl.sh
+export LIBRARY_PATH="$PWD/target/linux-sdl/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$PWD/target/linux-sdl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cargo build --locked --release -p crosshair-engine -p crosshair-editor
+./target/release/crosshair-editor
+```
+
+Use a disposable session for desktop tests. Run `cargo test --locked --workspace`
+and `cargo clippy --locked --workspace --all-targets -- -D warnings`. Run
+`bash scripts/package-linux.sh` for local Preview packages. Leave signing
+variables unset. Keep privileged input and real-game tests separate.
+
 ## Validation
 
 For docs, check the wording and links. For code, run the tests closest to
@@ -160,6 +179,8 @@ validated setup without rebuilding and creates a draft titled `crosshair-rs vVER
 | --- | --- |
 | `crosshair-rs-VERSION-windows-x64-setup.exe` | Check integrity with `/S /VERIFYONLY`. Use `/S /EXPORTGAMEBAR` to check the extracted widget against the validated MSIX hash, x64 identity, publisher and version. |
 | `latest.json` | Verify the [version-bound signature](architecture.md#manifest-and-authenticity). |
+| Linux x64 AppImage and Debian package | Match both validated artifacts byte-for-byte. |
+| `latest-linux.json` | Check both Linux package signatures, types and release versions. |
 | `SHA256SUMS` | Check the downloaded files against the hashes. |
 
 The workflow downloads and verifies the draft before publishing. Investigate

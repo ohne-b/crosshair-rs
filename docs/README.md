@@ -1,6 +1,6 @@
 # Crosshair-RS guides
 
-[Install on Windows 11](installation.md) · [Download a release](https://github.com/ohne-b/crosshair-rs/releases) · [Troubleshooting](troubleshooting.md)
+[Windows 11](installation.md) ? [Linux](installation.md#linux-x64) · [Download a release](https://github.com/ohne-b/crosshair-rs/releases) · [Troubleshooting](troubleshooting.md)
 
 | I want to… | Guide |
 | --- | --- |
