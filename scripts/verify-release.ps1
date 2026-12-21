@@ -29,6 +29,14 @@ try {
     [IO.File]::WriteAllBytes($signature, [Convert]::FromBase64String($artifact.signature))
     & $minisign -V -H -P $env:CROSSHAIR_UPDATE_PUBLIC_KEY -m $installer -x $signature
     if ($LASTEXITCODE) { throw 'Installer signature verification failed.' }
+    $linux = Get-Content -LiteralPath (Join-Path $Directory 'latest-linux.json') -Raw | ConvertFrom-Json
+    foreach ($domain in @('linux-x86_64-appimage', 'linux-x86_64-deb')) {
+        $artifact = $linux.platforms.$domain
+        $file = Join-Path $Directory ($artifact.url.Split('/')[-1])
+        [IO.File]::WriteAllBytes($signature, [Convert]::FromBase64String($artifact.signature))
+        & $minisign -V -H -P $env:CROSSHAIR_UPDATE_PUBLIC_KEY -m $file -x $signature
+        if ($LASTEXITCODE) { throw 'Linux package signature verification failed.' }
+    }
     Test-SetupMode $installer '/VERIFYONLY'
     Test-SetupMode $installer '/EXPORTGAMEBAR'
     $gamebar = Join-Path $temporary 'gamebar.exe'

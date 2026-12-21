@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets } from '../release.mjs';
+import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets, validateLinuxBuild, linuxManifest, digest } from '../release.mjs';
 
 test('release versions preserve SemVer order in unsigned MSIX package versions', () => {
   const versions = ['0.1.0-alpha.0', '0.1.0-alpha.1', '0.1.0-alpha.19999', '0.1.0-beta.0', '0.1.0-beta.19999', '0.1.0-rc.0', '0.1.0-rc.19999', '0.1.0', '0.1.1-alpha.0'];
@@ -100,7 +100,20 @@ test('release asset verification rejects changed installers, missing files and e
     writeFileSync(join(directory, filename), 'fixture');
     const signatureFile = join(root, 'private.minisig');
     writeFileSync(signatureFile, signature);
-    metadata(directory, version, signatureFile);
+    const signatures = {};
+    for (const [platform, extension] of [['appimage', 'AppImage'], ['deb', 'deb']]) {
+      const domain = `linux-x86_64-${platform}`;
+      signatures[domain] = signature.replace('desktop:', `${domain}:`);
+      writeFileSync(join(root, `${domain}.minisig`), signatures[domain]);
+      writeFileSync(join(directory, `crosshair-rs-${version}-linux-x64.${extension}`), extension);
+    }
+    assert.throws(() => linuxManifest(version, { ...signatures, 'linux-x86_64-deb': signatures['linux-x86_64-appimage'] }, '2026-11-11T12:00:00Z'));
+    metadata(directory, version, signatureFile, root);
+    verifyAssets(directory, version);
+    const deb = join(directory, `crosshair-rs-${version}-linux-x64.deb`);
+    writeFileSync(deb, 'changed');
+    assert.throws(() => verifyAssets(directory, version));
+    writeFileSync(deb, 'deb');
     verifyAssets(directory, version);
     writeFileSync(join(directory, filename), 'changed');
     assert.throws(() => verifyAssets(directory, version));
@@ -118,4 +131,29 @@ test('release asset verification rejects changed installers, missing files and e
     rmSync(join(directory, filename));
     assert.throws(() => verifyAssets(directory, version));
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Linux release binds both payloads to the same clean build and compiled key', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'crosshair-linux-'));
+  try {
+    const version = '1.2.3-rc.2';
+    const commit = 'a'.repeat(40);
+    const files = {};
+    for (const ext of ['AppImage', 'deb']) {
+      const name = `crosshair-rs-${version}-linux-x64.${ext}`;
+      writeFileSync(join(directory, name), ext);
+      files[name] = digest(ext);
+    }
+    const build = { schemaVersion: 1, version, commit, dirty: false, platform: 'linux-x86_64', releaseCandidate: true,
+      configuration: { updatesConfigured: true, updatePublicKey: 'fixture', version, packageName: 'crosshair-rs' }, files };
+    const check = changes => {
+      writeFileSync(join(directory, 'linux.json'), JSON.stringify({ ...build, ...changes }));
+      validateLinuxBuild(directory, version, commit, 'fixture');
+    };
+    check({});
+    for (const change of [{ dirty: true }, { commit: 'bad' }, { files: {} }, { releaseCandidate: false },
+      { configuration: { ...build.configuration, updatePublicKey: 'other' } }]) assert.throws(() => check(change));
+    writeFileSync(join(directory, `crosshair-rs-${version}-linux-x64.AppImage`), 'changed');
+    assert.throws(() => check({}));
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
