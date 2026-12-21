@@ -1,16 +1,22 @@
 use super::*;
-use crosshair_platform::foreground::current_executable;
-use windows::{
+use ::windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_FOREGROUND, PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP,
+    },
+};
+use ::windows::{
     Win32::{
         System::Threading::GetCurrentThreadId,
         UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook},
     },
     core::Owned,
 };
+use crosshair_platform::foreground::current_executable;
 
-pub(super) const CHANGED: u32 = WM_APP + 7;
+pub(in crate::runtime) const CHANGED: u32 = WM_APP + 7;
 
-pub(super) struct Foreground {
+pub(in crate::runtime) struct Foreground {
     _hook: Owned<HWINEVENTHOOK>,
     executable: Option<String>,
 }
@@ -29,7 +35,10 @@ unsafe extern "system" fn changed(
     let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), CHANGED, WPARAM(0), LPARAM(0)) };
 }
 
-pub(super) fn visibility(rule: &AppFilter, watch: &mut Option<Foreground>) -> Result<bool> {
+pub(in crate::runtime) fn visibility(
+    rule: &AppFilter,
+    watch: &mut Option<Foreground>,
+) -> Result<bool> {
     if let Some(visible) = rule.constant_visibility() {
         return Ok(visible);
     }
@@ -61,7 +70,7 @@ pub(super) fn visibility(rule: &AppFilter, watch: &mut Option<Foreground>) -> Re
 }
 
 // At startup and after a transaction, only the committed rule owns the hook.
-pub(super) fn restore(app: &mut App, watch: &mut Option<Foreground>) {
+pub(in crate::runtime) fn restore(app: &mut App, watch: &mut Option<Foreground>) {
     let rule = &app.state.settings.app_filter;
     if rule.constant_visibility().is_some() {
         *watch = None;
@@ -72,7 +81,7 @@ pub(super) fn restore(app: &mut App, watch: &mut Option<Foreground>) {
 }
 
 impl Runtime {
-    pub(super) fn sample_foreground(&mut self) -> bool {
+    pub(in crate::runtime) fn sample_foreground(&mut self) -> bool {
         let Some(watch) = &mut self.foreground else {
             return false;
         };

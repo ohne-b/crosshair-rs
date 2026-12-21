@@ -1,8 +1,16 @@
 mod animation;
 mod commands;
 mod completion;
-mod foreground;
+#[cfg(target_os = "linux")]
+mod linux;
 mod output;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux::{Dispatcher, dispatch, foreground, open_directory};
+#[cfg(windows)]
+use windows::{Dispatcher, dispatch, foreground, open_directory};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -14,57 +22,45 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, ensure};
-use crosshair_core::{protocol::*, *};
-use crosshair_platform::identity::{Identity, control_pipe_name};
-use windows::{
-    Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WAIT_FAILED, WPARAM},
-        System::{
-            Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
-            LibraryLoader::GetModuleHandleW,
-            RemoteDesktop::{
-                NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
-                WTSUnRegisterSessionNotification,
-            },
-        },
-        UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::*,
-        },
-    },
-    core::w,
+#[cfg(windows)]
+use crate::lifecycle;
+#[cfg(windows)]
+use crate::overlay::{
+    enumerate_monitors,
+    widget::{self, Widget},
 };
-
 use crate::{
     app::{App, Connection},
     input, ipc,
-    lifecycle::{self, Options},
-    overlay::{
-        DesktopOverlay, enumerate_monitors, render,
-        widget::{self, Widget},
-    },
+    lifecycle::Options,
+    overlay::{DesktopOverlay, render},
     storage::{Store, default_data_directory},
     tray,
     updates::{self, Updates},
     work::{self, Job, Work, WorkReply},
 };
+use anyhow::{Result, ensure};
 use commands::{After, Pending, SaveNext};
+use crosshair_core::{protocol::*, *};
+use crosshair_platform::identity::{Identity, control_pipe_name};
 
-const WORK: u32 = WM_APP + 1;
-const DISPLAYS: u32 = WM_APP + 2;
-const SESSION: u32 = WM_APP + 3;
-const POWER: u32 = WM_APP + 4;
-const END_SESSION: u32 = WM_APP + 5;
 const SAVE_TIMER: usize = 1;
 const CAPTURE_TIMER: usize = 2;
 const CLOSE_TIMER: usize = 3;
+#[cfg(windows)]
 const OUTPUT_TIMER: usize = 4;
 const ANIMATION_TIMER: usize = 5;
 
 enum Event {
     Ipc(ipc::Event),
+    #[cfg(windows)]
     Widget(widget::Status),
+    #[cfg(target_os = "linux")]
+    Display(crate::overlay::linux::Event),
+    #[cfg(target_os = "linux")]
+    Input(u64, input::Change),
+    #[cfg(target_os = "linux")]
+    Session(crate::lifecycle::session::Event),
     Update(UpdateStatus),
     Work(work::Completed),
     Render(render::Completed),
@@ -75,6 +71,7 @@ enum Event {
 #[derive(Clone)]
 struct Wake {
     sender: SyncSender<Event>,
+    #[cfg(windows)]
     hwnd: usize,
 }
 impl Wake {
@@ -82,41 +79,26 @@ impl Wake {
         if self.sender.try_send(event).is_err() {
             return false;
         }
-        self.post()
+        #[cfg(windows)]
+        return self.post();
+        #[cfg(target_os = "linux")]
+        true
     }
     fn complete(&self, event: Event) {
         if self.sender.send(event).is_ok() {
+            #[cfg(windows)]
             self.post();
-        }
-    }
-    fn post(&self) -> bool {
-        unsafe { PostMessageW(Some(HWND(self.hwnd as *mut _)), WORK, WPARAM(0), LPARAM(0)).is_ok() }
-    }
-}
-
-struct Window(HWND);
-impl Drop for Window {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = WTSUnRegisterSessionNotification(self.0);
-            let _ = DestroyWindow(self.0);
-        }
-    }
-}
-struct Com;
-impl Drop for Com {
-    fn drop(&mut self) {
-        unsafe {
-            CoUninitialize();
         }
     }
 }
 
 struct Runtime {
+    // Disconnect before dropping any worker that may be posting a completion.
+    events: Receiver<Event>,
     discord: crate::discord::Presence,
     app: App,
     root: PathBuf,
-    window: Window,
+    dispatcher: Dispatcher,
     foreground: Option<foreground::Foreground>,
     overlay: DesktopOverlay,
     input: Option<input::Registration>,
@@ -125,7 +107,6 @@ struct Runtime {
     gamepad_epoch: u64,
     tray: tray::Worker,
     server: ipc::Server,
-    events: Receiver<Event>,
     wake: Wake,
     options: Options,
     stopped: bool,
@@ -134,11 +115,8 @@ struct Runtime {
     suspended: bool,
     last_image: Option<(Arc<crosshair_renderer::Raster>, [i32; 2])>,
     capture_timer: bool,
-    widget: Option<Widget>,
-    widget_channel: Option<crosshair_platform::desktop::Channel>,
-    window_presence: Option<widget::presence::WindowPresence>,
-    widget_start_error: Option<String>,
-    widget_center: bool,
+    #[cfg(windows)]
+    game_bar: windows::GameBar,
     updates: Updates,
     work: Work,
     pending: BTreeMap<u64, Pending>,
@@ -151,8 +129,6 @@ struct Runtime {
     warmed_profile: Option<(Id, Vec<render::Key>)>,
     close_request: Option<SaveNext>,
     change: Option<output::Change>,
-    widget_status: widget::Status,
-    widget_clear_required: Option<u64>,
     preview: Option<LivePreview>,
     preview_generation: u64,
     animation: animation::AnimationOutput,
@@ -166,6 +142,7 @@ struct LivePreview {
 }
 
 pub fn run(options: Options) -> Result<()> {
+    #[cfg(windows)]
     if options.configure_startup.is_some() {
         return lifecycle::configure_startup(&options);
     }
@@ -173,31 +150,29 @@ pub fn run(options: Options) -> Result<()> {
     if options.existing(&identity)? {
         return Ok(());
     }
-    unsafe {
-        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-    }
-    let _com = Com;
-    if options.test_data.is_none() {
-        lifecycle::migrate_user()?;
-    }
-    unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
-    }
+    #[cfg(windows)]
+    let _com = windows::initialize(&options)?;
     let root = options
         .test_data
         .clone()
         .map_or_else(default_data_directory, Ok)?;
+    #[cfg(windows)]
     let widget_channel =
         crosshair_platform::desktop::current_installation()?.map(|app| app.channel);
+    #[cfg(windows)]
     let registration = widget::installed(widget_channel);
+    #[cfg(windows)]
     let recovery = updates::recover(&root)?;
     let store = Store::open(&root)?;
+    #[cfg(target_os = "linux")]
+    let recovery = updates::recover(store.root())?;
     let root = store.root().to_path_buf();
     let mut app = App::open(&store, options.restore_visibility || recovery.is_some())?;
     if let Some(recovery) = &recovery {
         app.state.base_visible = recovery.restart.visible;
     }
     if !app.status.recovery_required {
+        #[cfg(windows)]
         if app.state.settings.output_mode == OutputMode::GameBar
             && widget_channel.is_some()
             && matches!(&registration, Ok(None))
@@ -209,9 +184,14 @@ pub fn run(options: Options) -> Result<()> {
                 .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("Settings revision exhausted"))?;
         }
+        #[cfg(target_os = "linux")]
+        {
+            app.state.settings.output_mode = OutputMode::Desktop;
+        }
         match store.save(&app.state) {
             Ok(()) => {
                 app.saved(app.state.revision);
+                #[cfg(windows)]
                 if let Some(recovery) = &recovery {
                     updates::acknowledge_recovery(&root, recovery)?;
                 }
@@ -219,46 +199,32 @@ pub fn run(options: Options) -> Result<()> {
             Err(error) => app.save_failed(format!("{error:#}")),
         }
     }
-    let window = unsafe {
-        let instance = HINSTANCE(GetModuleHandleW(None)?.0);
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(window_proc),
-            hInstance: instance,
-            lpszClassName: w!("CrosshairRs.Engine"),
-            ..Default::default()
-        };
-        ensure!(
-            RegisterClassW(&class) != 0,
-            "Could not register the engine window"
-        );
-        Window(CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            class.lpszClassName,
-            w!("crosshair-rs engine"),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            Some(instance),
-            None,
-        )?)
-    };
+    #[cfg(windows)]
+    let dispatcher = windows::create_dispatcher()?;
+    #[cfg(windows)]
     let overlay = DesktopOverlay::new()?;
+    #[cfg(windows)]
     let input = if options.no_input {
         None
     } else {
-        Some(input::Registration::new(window.0)?)
+        Some(input::Registration::new(dispatcher.0)?)
     };
     let (sender, events) = mpsc::sync_channel(64);
     let wake = Wake {
         sender,
-        hwnd: window.0.0 as usize,
+        #[cfg(windows)]
+        hwnd: dispatcher.0.0 as usize,
     };
+    #[cfg(target_os = "linux")]
+    let (dispatcher, overlay, input, monitors) = linux::initialize(&options, &wake)?;
     let tray_wake = wake.clone();
-    let tray = tray::Worker::start(move |action| tray_wake.complete(Event::Tray(action)))?;
+    let tray = tray::Worker::start(move |action| {
+        #[cfg(windows)]
+        tray_wake.complete(Event::Tray(action));
+        // StatusNotifier callbacks hold the same lock as Worker::update.
+        #[cfg(target_os = "linux")]
+        tray_wake.send(Event::Tray(action));
+    })?;
     let update_wake = wake.clone();
     let updates = Updates::new(root.clone(), move |status| {
         update_wake.complete(Event::Update(status));
@@ -281,14 +247,11 @@ pub fn run(options: Options) -> Result<()> {
             control_wake.send(Event::Ipc(event))
         }
     })?;
-    unsafe {
-        WTSRegisterSessionNotification(window.0, NOTIFY_FOR_THIS_SESSION)?;
-    }
     let mut runtime = Runtime {
         discord: crate::discord::Presence::default(),
         app,
         root,
-        window,
+        dispatcher,
         foreground: None,
         overlay,
         input,
@@ -306,11 +269,8 @@ pub fn run(options: Options) -> Result<()> {
         suspended: false,
         last_image: None,
         capture_timer: false,
-        widget: None,
-        widget_channel,
-        window_presence: None,
-        widget_start_error: None,
-        widget_center: true,
+        #[cfg(windows)]
+        game_bar: windows::GameBar::new(widget_channel),
         updates,
         work,
         pending: BTreeMap::new(),
@@ -323,8 +283,6 @@ pub fn run(options: Options) -> Result<()> {
         warmed_profile: None,
         close_request: None,
         change: None,
-        widget_status: widget::Status::default(),
-        widget_clear_required: None,
         preview: None,
         preview_generation: 0,
         animation: animation::AnimationOutput::default(),
@@ -333,130 +291,26 @@ pub fn run(options: Options) -> Result<()> {
     if recovery.as_ref().is_some_and(|r| r.restart.reopen_editor) {
         runtime.open_editor()?;
     }
+    #[cfg(windows)]
     if let Err(error) = registration.and_then(|registration| runtime.connect_widget(registration)) {
         runtime.widget_error(error);
     }
+    #[cfg(windows)]
     runtime.displays();
+    #[cfg(target_os = "linux")]
+    runtime.set_monitors(monitors);
     runtime.refresh();
-    let mut message = MSG::default();
-    while !runtime.stopped {
-        if let Some(deadline) = runtime.next_gamepad_poll {
-            let now = Instant::now();
-            if now >= deadline && runtime.poll_gamepads() {
-                runtime.refresh();
-            }
-            // Check the deadline even when high-rate Raw Input keeps the queue nonempty.
-            if !unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
-                if let Some(deadline) = runtime.next_gamepad_poll {
-                    let wait = deadline.saturating_duration_since(Instant::now());
-                    let timeout = wait.as_millis().saturating_add(1) as u32;
-                    let result = unsafe {
-                        MsgWaitForMultipleObjectsEx(None, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
-                    };
-                    ensure!(result != WAIT_FAILED, "Windows input wait failed");
-                }
-                continue;
-            }
-        } else {
-            let result = unsafe { GetMessageW(&mut message, None, 0, 0) }.0;
-            ensure!(result != -1, "Windows message dispatch failed");
-        }
-        if message.message == WM_QUIT {
-            break;
-        }
-        if message.hwnd == runtime.window.0 {
-            match message.message {
-                WORK => {
-                    for _ in 0..32 {
-                        if let Ok(event) = runtime.events.try_recv() {
-                            runtime.event(event);
-                        } else {
-                            break;
-                        }
-                        if runtime.stopped {
-                            break;
-                        }
-                    }
-                }
-                WM_INPUT => {
-                    let mut changed = false;
-                    let _ = input::read(message.lParam, |event| {
-                        changed |= runtime.input_event(event);
-                    });
-                    if changed {
-                        runtime.refresh();
-                    }
-                    unsafe {
-                        DefWindowProcW(
-                            message.hwnd,
-                            message.message,
-                            message.wParam,
-                            message.lParam,
-                        );
-                    }
-                }
-                WM_INPUT_DEVICE_CHANGE => {
-                    if message.wParam.0 == 2 {
-                        runtime.app.remove_input_device(
-                            InputSource::KeyboardMouse,
-                            message.lParam.0 as u64,
-                        );
-                        runtime.refresh();
-                    }
-                }
-                WM_TIMER => runtime.timer(message.wParam.0),
-                widget::presence::CHANGED => {
-                    if let Some(watch) = &runtime.window_presence {
-                        let watching = watch.rearm().is_ok();
-                        let open = watching && watch.is_open();
-                        if runtime.app.status.widget.window_open != open {
-                            runtime.app.status.widget.window_open = open;
-                            runtime.app.changed(None, false);
-                        }
-                        if !watching {
-                            runtime.window_presence = None;
-                        }
-                    }
-                }
-                DISPLAYS => {
-                    runtime.displays();
-                    runtime.refresh();
-                }
-                SESSION | POWER => {
-                    runtime.app.reset_input();
-                    runtime.suspended = if message.message == SESSION {
-                        matches!(message.wParam.0, 4 | 7)
-                    } else {
-                        message.wParam.0 == PBT_APMSUSPEND as usize
-                    };
-                    if !runtime.suspended {
-                        runtime.sample_foreground();
-                    }
-                    runtime.displays();
-                    runtime.refresh();
-                }
-                END_SESSION => {
-                    let _ = runtime.save(None, SaveNext::Quit { tray: false });
-                }
-                WM_CLOSE => runtime.quit_from_tray(),
-                _ => unsafe {
-                    let _ = TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                },
-            }
-        } else if message.message == foreground::CHANGED && message.hwnd.is_invalid() {
-            if !runtime.suspended && runtime.sample_foreground() {
-                runtime.refresh();
-            }
-        } else {
-            unsafe {
-                let _ = TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-        }
+    #[cfg(target_os = "linux")]
+    if let Some(recovery) = &recovery
+        && !runtime.app.status.recovery_required
+        && runtime.app.status.save_error.is_none()
+    {
+        updates::acknowledge_recovery(&runtime.root, recovery)?;
     }
+    dispatch(&mut runtime)?;
     runtime.overlay.hide();
-    if let Some(widget) = &runtime.widget {
+    #[cfg(windows)]
+    if let Some(widget) = &runtime.game_bar.widget {
         widget.close();
     }
     runtime.updates.cancel();
@@ -531,57 +385,6 @@ impl Runtime {
         changed
     }
 
-    fn ensure_widget(&mut self) -> Result<()> {
-        if self.widget.is_none() {
-            self.connect_widget(widget::installed(self.widget_channel)?)?;
-            ensure!(self.widget.is_some(), "{}", self.widget_unavailable());
-            self.app.changed(None, false);
-        }
-        Ok(())
-    }
-
-    fn connect_widget(&mut self, package: Option<widget::Package>) -> Result<()> {
-        let Some(package) = package else {
-            return Ok(());
-        };
-        let identity = Identity::current()?;
-        let session = identity.session;
-        let wake = self.wake.clone();
-        self.widget = Some(Widget::start(identity, package, move |status| {
-            wake.complete(Event::Widget(status))
-        })?);
-        self.app.status.widget.installed = true;
-        if self.app.status.render_error == self.widget_start_error {
-            self.app.status.render_error = None;
-        }
-        self.widget_start_error = None;
-        if let Some(channel) = self.widget_channel {
-            self.window_presence = widget::presence::WindowPresence::for_package(
-                channel.widget_family(),
-                session,
-                self.window.0,
-            )
-            .ok();
-            self.app.status.widget.window_open =
-                self.window_presence.as_ref().is_some_and(|w| w.is_open());
-        }
-        Ok(())
-    }
-
-    fn widget_error(&mut self, error: anyhow::Error) {
-        self.widget_start_error = Some(format!("{error:#}"));
-        self.app
-            .status
-            .render_error
-            .clone_from(&self.widget_start_error);
-    }
-
-    fn widget_unavailable(&self) -> &str {
-        self.widget_start_error
-            .as_deref()
-            .unwrap_or(WidgetStatus::SETUP_REQUIRED)
-    }
-
     fn event(&mut self, event: Event) {
         match event {
             Event::Tray(action) => self.tray_action(action),
@@ -627,11 +430,18 @@ impl Runtime {
                     self.app.broadcast(ServerMessage::CloseCancelled);
                 }
             },
+            #[cfg(target_os = "linux")]
+            Event::Display(event) => self.display_event(event),
+            #[cfg(target_os = "linux")]
+            Event::Input(epoch, event) => self.linux_input(epoch, event),
+            #[cfg(target_os = "linux")]
+            Event::Session(event) => self.session_event(event),
+            #[cfg(windows)]
             Event::Widget(mut status) => {
                 status.widget.window_open = self.app.status.widget.window_open;
                 let semantic = self.app.status.widget != status.widget;
                 self.app.status.widget = status.widget.clone();
-                self.widget_status = status;
+                self.game_bar.status = status;
                 if semantic || self.changing_output() {
                     self.refresh();
                     self.app.changed(None, false);
@@ -684,39 +494,18 @@ impl Runtime {
         }
     }
 
-    fn displays(&mut self) {
-        self.app.reset_input();
-        self.widget_center = true;
-        self.failed_render.clear();
-        self.invalidate_output_geometry();
-        match enumerate_monitors() {
-            Ok(monitors) => {
-                self.app.status.monitors = monitors
-                    .into_iter()
-                    .map(|m| DisplayInfo {
-                        id: m.id,
-                        name: m.name,
-                        bounds: m.bounds,
-                        primary: m.primary,
-                    })
-                    .collect()
-            }
-            Err(error) => {
-                self.app.status.monitors.clear();
-                self.app.status.render_error = Some(error.to_string());
-            }
-        }
-    }
-
     fn hide(&mut self) {
         self.overlay.hide();
         self.last_image = None;
-        if let Some(widget) = &self.widget {
+        #[cfg(windows)]
+        if let Some(widget) = &self.game_bar.widget {
             widget.present(None, [0, 0], false);
         }
     }
 
     fn refresh(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.overlay.watch_focus(self.foreground.is_some());
         self.sync_animation();
         self.discord.update(
             &self.app.state.settings,
@@ -732,6 +521,16 @@ impl Runtime {
             self.app.input.capturing(),
             self.app.input.mouse_buttons_held(),
         );
+        #[cfg(target_os = "linux")]
+        if let Some(input) = &mut self.input
+            && let Err(error) = input.update(mouse, &self.app.state, self.app.input.capturing())
+        {
+            self.release_game_controls();
+            self.app.status.game_input = false;
+            self.app.status.game_input_error = Some(error.to_string().into());
+            self.app.changed(None, false);
+        }
+        #[cfg(windows)]
         if let Some(input) = &mut self.input
             && let Err(error) = input.update(mouse)
         {
@@ -765,12 +564,23 @@ impl Runtime {
     }
 
     fn refresh_presentation(&mut self) {
+        #[cfg(windows)]
         self.acknowledge_widget_blank();
         self.stop_animation_timer();
+        #[cfg(target_os = "linux")]
+        if let Some(error) = &self.overlay.error {
+            self.app.status.render_error = Some(error.clone());
+            self.cancel_animation_frame();
+            self.last_image = None;
+            return;
+        }
         if self.suspended || self.frozen {
             self.cancel_animation_frame();
             self.hide();
-        } else if self.widget_clear_required.is_some()
+            return;
+        }
+        #[cfg(windows)]
+        if self.game_bar.clear_required.is_some()
             && self.app.state.settings.output_mode == OutputMode::Desktop
         {
             self.cancel_animation_frame();
@@ -780,7 +590,9 @@ impl Runtime {
                 "Reconnect the Game Bar widget so it can confirm its previous crosshair is hidden"
                     .into(),
             );
-        } else if !self.previous_output_hidden() {
+            return;
+        }
+        if !self.previous_output_hidden() {
             if let Some((key, center)) = self.app.presentation() {
                 if self.animation.active() && !self.changing_output() {
                     self.present_animation(key, center);
@@ -800,8 +612,9 @@ impl Runtime {
                 self.cancel_animation_frame();
                 self.overlay.hide();
                 self.last_image = None;
+                #[cfg(windows)]
                 if !self.preparing_widget()
-                    && let Some(widget) = &self.widget
+                    && let Some(widget) = &self.game_bar.widget
                 {
                     widget.present(None, [0, 0], false);
                 }
@@ -810,27 +623,23 @@ impl Runtime {
     }
 
     fn refresh_timers(&mut self) {
-        unsafe {
-            let _ = KillTimer(Some(self.window.0), SAVE_TIMER);
-            if self.change.is_none()
-                && let Some(when) = self.app.save_at
-            {
-                SetTimer(
-                    Some(self.window.0),
-                    SAVE_TIMER,
-                    when.saturating_duration_since(Instant::now())
-                        .as_millis()
-                        .clamp(1, 2000) as u32,
-                    None,
-                );
-            }
-            if self.app.input.capturing() && !self.capture_timer {
-                SetTimer(Some(self.window.0), CAPTURE_TIMER, 30_000, None);
-                self.capture_timer = true;
-            } else if !self.app.input.capturing() {
-                let _ = KillTimer(Some(self.window.0), CAPTURE_TIMER);
-                self.capture_timer = false;
-            }
+        self.dispatcher.cancel(SAVE_TIMER);
+        if self.change.is_none()
+            && let Some(when) = self.app.save_at
+        {
+            self.dispatcher.set(
+                SAVE_TIMER,
+                when.saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .clamp(1, 2000) as u32,
+            );
+        }
+        if self.app.input.capturing() && !self.capture_timer {
+            self.dispatcher.set(CAPTURE_TIMER, 30_000);
+            self.capture_timer = true;
+        } else if !self.app.input.capturing() {
+            self.dispatcher.cancel(CAPTURE_TIMER);
+            self.capture_timer = false;
         }
     }
 
@@ -892,9 +701,7 @@ impl Runtime {
     }
 
     fn timer(&mut self, timer: usize) {
-        unsafe {
-            let _ = KillTimer(Some(self.window.0), timer);
-        }
+        self.dispatcher.cancel(timer);
         if timer == SAVE_TIMER {
             self.app.save_at = None;
             if let Err(error) = self.save(None, SaveNext::None) {
@@ -913,6 +720,7 @@ impl Runtime {
             self.close_request = None;
             self.app.broadcast(ServerMessage::CloseCancelled);
         }
+        #[cfg(windows)]
         if timer == OUTPUT_TIMER {
             self.output_timeout();
         }
@@ -970,25 +778,4 @@ impl Runtime {
         self.frozen = false;
         self.tray.save_error(error);
     }
-}
-
-unsafe extern "system" fn window_proc(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let forwarded = match message {
-        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => Some(DISPLAYS),
-        WM_WTSSESSION_CHANGE => Some(SESSION),
-        WM_POWERBROADCAST => Some(POWER),
-        WM_ENDSESSION if wparam.0 != 0 => Some(END_SESSION),
-        _ => None,
-    };
-    if let Some(forwarded) = forwarded {
-        unsafe {
-            let _ = PostMessageW(Some(hwnd), forwarded, wparam, lparam);
-        }
-    }
-    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
