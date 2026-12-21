@@ -75,11 +75,19 @@ test('latest manifest rejects wrong signed version and legacy signatures', () =>
   const data = Buffer.alloc(74); data.write('ED');
   const signature = `untrusted comment: fixture\n${data.toString('base64')}\ntrusted comment: desktop:1.2.3\n${Buffer.alloc(64).toString('base64')}\n`;
   const result = manifest('1.2.3', signature, '2026-11-11T12:00:00Z');
-  assert.equal(result.notes, '[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)');
-  assert.deepEqual(Object.keys(result.platforms), ['windows-x86_64-nsis']);
-  assert.equal(result.platforms['windows-x86_64-nsis'].url,
-    'https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe');
-  assert.equal(Buffer.from(result.platforms['windows-x86_64-nsis'].signature, 'base64').toString(), signature);
+  // The v0.9.0 reader rejects extra fields at every level of this document.
+  assert.deepEqual(result, {
+    schemaVersion: 2,
+    version: '1.2.3',
+    notes: '[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)',
+    pub_date: '2026-11-11T12:00:00Z',
+    platforms: {
+      'windows-x86_64-nsis': {
+        url: 'https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe',
+        signature: Buffer.from(signature).toString('base64'),
+      },
+    },
+  });
   assert.throws(() => manifest('1.2.3', undefined, result.pub_date));
   assert.throws(() => manifest('1.2.4', signature, result.pub_date));
   assert.throws(() => manifest('1.2.3', signature, '2026-02-31T12:00:00Z'));
@@ -118,6 +126,18 @@ test('release asset verification rejects changed installers, missing files and e
     assert.deepEqual(legacy, manifest(version, signature, unified.pub_date));
     assert.deepEqual(Object.keys(unified.platforms).sort(), ['linux-x86_64-appimage', 'linux-x86_64-deb', 'windows-x86_64-nsis']);
     assert.deepEqual(unified.platforms['windows-x86_64-nsis'], legacy.platforms['windows-x86_64-nsis']);
+    // Even a matching checksum must not let the two Windows offers diverge.
+    const unifiedPath = join(directory, 'latest-v2.json');
+    const sumsPath = join(directory, 'SHA256SUMS');
+    const originalUnified = readFileSync(unifiedPath);
+    const sums = readFileSync(sumsPath, 'utf8');
+    unified.platforms['windows-x86_64-nsis'].url += '?other';
+    const changed = JSON.stringify(unified);
+    writeFileSync(unifiedPath, changed);
+    writeFileSync(sumsPath, sums.replace(digest(originalUnified), digest(changed)));
+    assert.throws(() => verifyAssets(directory, version), /Unified updater metadata/);
+    writeFileSync(unifiedPath, originalUnified);
+    writeFileSync(sumsPath, sums);
     const deb = join(directory, `crosshair-rs-${version}-linux-x64.deb`);
     writeFileSync(deb, 'changed');
     assert.throws(() => verifyAssets(directory, version));

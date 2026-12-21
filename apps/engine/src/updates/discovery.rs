@@ -237,12 +237,14 @@ mod tests {
         assert!(check("65535.0.0").is_err());
     }
 
+    #[cfg(windows)]
+    use super::super::tests::release;
+    #[cfg(target_os = "linux")]
+    use manifest::tests::release;
+
     #[test]
     fn stable_falls_back_only_on_missing_metadata() {
-        #[cfg(windows)]
-        let release = super::super::tests::release();
-        #[cfg(target_os = "linux")]
-        let release = manifest::tests::release();
+        let release = release();
         for filename in manifest::FILENAMES {
             let mut calls = Vec::new();
             let result = discover(false, |url, _| {
@@ -263,16 +265,35 @@ mod tests {
     }
 
     #[test]
-    fn release_selection_prefers_unified_metadata_at_the_highest_version() {
-        let mut latest = None;
-        latest_in_page(br#"[{"tag_name":"v1.0.0","draft":false,"assets":[{"name":"latest.json"},{"name":"latest-v2.json"}]}]"#, &mut latest).unwrap();
-        assert_eq!(latest, Some((Version::new(1, 0, 0), "latest-v2.json")));
-        latest_in_page(
-            br#"[{"tag_name":"v1.1.0","draft":false,"assets":[{"name":"latest.json"}]}]"#,
-            &mut latest,
-        )
-        .unwrap();
-        assert_eq!(latest, Some((Version::new(1, 1, 0), "latest.json")));
+    fn prerelease_checks_follow_the_selected_tag_through_manifest_migration() {
+        let release = release();
+        let tag = format!("v{}", release.version);
+        for (assets, expected) in [
+            (vec!["latest.json", "latest-v2.json"], "latest-v2.json"),
+            (vec!["latest.json"], "latest.json"),
+        ] {
+            let assets: Vec<_> = assets
+                .into_iter()
+                .map(|name| serde_json::json!({"name": name}))
+                .collect();
+            let page = serde_json::json!([
+                {"tag_name": tag, "draft": false, "assets": assets},
+                {"tag_name": "v1.2.3-rc.1", "draft": false, "assets": [{"name": "latest-v2.json"}]}
+            ]);
+            let selected = discover(true, |url, _| {
+                if url == format!("{API}?per_page=100&page=1") {
+                    return Ok(serde_json::to_vec(&page)?);
+                }
+                assert_eq!(
+                    url,
+                    format!("{}download/{tag}/{expected}", manifest::RELEASES)
+                );
+                Ok(serde_json::to_vec(&release)?)
+            })
+            .unwrap()
+            .unwrap();
+            assert_eq!(selected.version, release.version);
+        }
     }
 
     #[test]
