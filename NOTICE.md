@@ -40,7 +40,7 @@ The original artwork belongs to Valve and is outside this project's GPL grant.
 
 ## Slint and Rust dependencies
 
-The Windows editor uses Slint **1.19.0** under its
+The editor uses Slint **1.19.0** under its
 [GNU GPL version 3 license](https://github.com/slint-ui/slint/blob/e436f546f71481d786cbc2a74316b1be1ef678c1/LICENSES/GPL-3.0-only.txt).
 Slint's other offered license texts remain intact in the bundled upstream
 notices. The README retains its public attribution badge.
@@ -50,7 +50,7 @@ The unmodified light and dark attribution badges come from
 licensed under [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/).
 
 Every package contains `Licenses/third-party-rust.md`, generated from the exact
-locked Windows dependency graph reachable from the engine and editor. It lists
+locked dependency graph for its target platform. It lists
 crate versions, declared license expressions, repositories/source links and the
 full supplied license files, including build dependencies. Development-only and
 unreachable platform dependencies are excluded. The file preserves upstream
@@ -61,6 +61,9 @@ reviewed overrides must identify an exact crate version and original source.
 The engine uses SDL 3 through the Rust `sdl3` crate for gamepad input. The
 bundled notices include SDL's zlib license and the license files for its
 embedded HIDAPI and yuv2rgb code. [SDL source](https://github.com/libsdl-org/SDL).
+
+The Linux AppImage includes the [Type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
+Its MIT license is included in `Licenses/AppImage-runtime.txt`.
 
 ## Game crosshair codes
 

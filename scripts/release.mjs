@@ -12,6 +12,8 @@ const run = (command, args, options = {}) => execFileSync(command, args, { cwd: 
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const setupFilename = version => `crosshair-rs-${version}-windows-x64-setup.exe`;
+const linuxPackages = { 'linux-x86_64-appimage': 'AppImage', 'linux-x86_64-deb': 'deb' };
+const linuxFilename = (version, extension) => `crosshair-rs-${version}-linux-x64.${extension}`;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function releaseVersion(value, previous) {
@@ -96,6 +98,23 @@ export function manifest(version, signature, date) {
   return { schemaVersion: 2, version, notes: `[Check release notes on GitHub](${url}/releases/tag/v${version})`, pub_date: date,
     platforms: { 'windows-x86_64-nsis': { url: `${url}/releases/download/v${version}/${setupFilename(version)}`,
       signature: Buffer.from(signature).toString('base64') } } };
+}
+
+function linuxBuild(directory, configuration) {
+  const value = releaseVersion(version());
+  const config = json(configuration);
+  const releaseCandidate = process.env.CROSSHAIR_LINUX_CHANNEL === 'release';
+  if (config.updatesConfigured !== releaseCandidate || config.version !== value ||
+      config.packageName !== 'crosshair-rs' || (releaseCandidate && config.updatePublicKey !== process.env.CROSSHAIR_UPDATE_PUBLIC_KEY)) {
+    throw new Error('Linux binaries differ from the requested configuration.');
+  }
+  const files = Object.fromEntries(Object.values(linuxPackages).map(extension => {
+    const name = linuxFilename(value, extension);
+    return [name, digest(readFileSync(join(directory, name)))];
+  }));
+  writeJson(join(directory, 'linux.json'), { schemaVersion: 1, version: value, platform: 'linux-x86_64',
+    commit: run('git', ['rev-parse', 'HEAD']), dirty: Boolean(run('git', ['status', '--porcelain'])),
+    releaseCandidate, configuration: config, files });
 }
 
 function version() {
@@ -202,6 +221,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       case 'body': writeFileSync(args[1], notesFor(args[0])); break;
       case 'metadata': metadata(...args); break;
       case 'verify-assets': verifyAssets(...args); break;
+      case 'linux-build': linuxBuild(...args); break;
       case 'verify-build': {
         const [directory, requested, commit] = args;
         const build = json(join(directory, 'build.json'));
