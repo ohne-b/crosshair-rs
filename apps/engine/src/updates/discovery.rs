@@ -25,7 +25,7 @@ struct Asset {
     name: String,
 }
 
-fn latest_in_page(bytes: &[u8], latest: &mut Option<Version>) -> Result<bool> {
+fn latest_in_page(bytes: &[u8], latest: &mut Option<(Version, &'static str)>) -> Result<bool> {
     let releases: Vec<Release> =
         serde_json::from_slice(bytes).context("Invalid GitHub release list")?;
     ensure!(
@@ -34,19 +34,15 @@ fn latest_in_page(bytes: &[u8], latest: &mut Option<Version>) -> Result<bool> {
     );
     let more = releases.len() == 100;
     for release in releases {
-        if release.draft
-            || !release
-                .assets
-                .iter()
-                .any(|asset| asset.name == manifest::FILENAME)
-        {
-            continue;
-        }
-        if let Some(tag) = release.tag_name.strip_prefix('v')
+        if !release.draft
+            && let Some(tag) = release.tag_name.strip_prefix('v')
             && let Ok(version) = manifest::release_version(tag)
-            && latest.as_ref().is_none_or(|old| version > *old)
+            && latest.as_ref().is_none_or(|(old, _)| version > *old)
+            && let Some(filename) = manifest::FILENAMES
+                .into_iter()
+                .find(|name| release.assets.iter().any(|asset| asset.name == *name))
         {
-            *latest = Some(version);
+            *latest = Some((version, filename));
         }
     }
     Ok(more)
@@ -71,38 +67,19 @@ fn discover(
     mut fetch: impl FnMut(&str, u64) -> Result<Vec<u8>>,
 ) -> Result<Option<Manifest>> {
     if !allow_prereleases {
-        let bytes = match fetch(manifest::ENDPOINT, manifest::MAX_MANIFEST) {
-            Ok(bytes) => bytes,
-            Err(error) if http::is_not_found(&error) => {
-                // A missing stable release is normal; a missing asset on an existing release isn't.
-                match fetch(&format!("{API}/latest"), MAX_API) {
-                    Err(missing) if http::is_not_found(&missing) => return Ok(None),
-                    Err(other) => return Err(other),
-                    #[cfg(target_os = "linux")]
-                    Ok(body) => {
-                        // A Linux preview may predate the first stable Linux release.
-                        let release: Release = serde_json::from_slice(&body)?;
-                        if !release.draft
-                            && !release.assets.iter().any(|a| a.name == manifest::FILENAME)
-                            && let Some(tag) = release.tag_name.strip_prefix('v')
-                            && let Ok(version) = manifest::release_version(tag)
-                            && version.pre.is_empty()
-                            && version
-                                <= manifest::release_version(
-                                    crosshair_core::protocol::PRODUCT_VERSION,
-                                )?
-                        {
-                            return Ok(None);
-                        }
-                        return Err(error);
-                    }
-                    #[cfg(windows)]
-                    Ok(_) => return Err(error),
-                }
+        // A missing transition asset can mean the publisher has returned to latest.json.
+        for filename in manifest::FILENAMES {
+            match fetch(&manifest::stable_endpoint(filename), manifest::MAX_MANIFEST) {
+                Ok(bytes) => return available_manifest(&bytes, None, false),
+                Err(error) if http::is_not_found(&error) => continue,
+                Err(error) => return Err(error),
             }
-            Err(error) => return Err(error),
+        }
+        return match fetch(&format!("{API}/latest"), MAX_API) {
+            Err(error) if http::is_not_found(&error) => Ok(None),
+            Err(error) => Err(error),
+            Ok(_) => anyhow::bail!("The latest release is missing update metadata"),
         };
-        return available_manifest(&bytes, None, false);
     }
 
     let mut latest = None;
@@ -116,13 +93,10 @@ fn discover(
             "GitHub release history exceeds the update check limit"
         );
     }
-    let Some(version) = latest else {
+    let Some((version, filename)) = latest else {
         return Ok(None);
     };
-    let url = format!(
-        "https://github.com/ohne-b/crosshair-rs/releases/download/v{version}/{}",
-        manifest::FILENAME
-    );
+    let url = format!("{}download/v{version}/{filename}", manifest::RELEASES);
     available_manifest(&fetch(&url, manifest::MAX_MANIFEST)?, Some(&version), true)
 }
 
@@ -138,13 +112,23 @@ fn available_manifest(
         #[serde(rename = "schemaVersion")]
         schema: u32,
         version: String,
+        #[cfg(target_os = "linux")]
+        #[serde(default)]
+        platforms: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
     }
     ensure!(
         bytes.len() as u64 <= manifest::MAX_MANIFEST,
         "Update metadata exceeds 64 KiB"
     );
     let header: Header = serde_json::from_slice(bytes)?;
-    if header.schema == 1 {
+    let legacy = header.schema == 1;
+    // A Linux preview may predate the first stable release with Linux packages.
+    #[cfg(target_os = "linux")]
+    let legacy = legacy
+        || (header.schema == 2
+            && header.platforms.len() == 1
+            && header.platforms.contains_key("windows-x86_64-nsis"));
+    if legacy {
         let version = manifest::release_version(&header.version)?;
         ensure!(
             expected.is_none_or(|v| *v == version) && (allow_prereleases || version.pre.is_empty()),
@@ -152,7 +136,7 @@ fn available_manifest(
         );
         ensure!(
             version <= manifest::release_version(crosshair_core::protocol::PRODUCT_VERSION)?,
-            "This release uses the previous installer format. Open Releases for installation instructions."
+            "This release has no compatible installer. Open Releases for installation instructions."
         );
         return Ok(None);
     }
@@ -213,12 +197,16 @@ mod tests {
         assert!(result.is_none());
         assert_eq!(
             calls,
-            [manifest::ENDPOINT.to_owned(), format!("{API}/latest")]
+            [
+                manifest::stable_endpoint("latest-v2.json"),
+                manifest::stable_endpoint("latest.json"),
+                format!("{API}/latest")
+            ]
         );
         for api_status in [200, 403, 500] {
             assert!(
                 discover(false, |url, _| {
-                    if url == manifest::ENDPOINT {
+                    if url != format!("{API}/latest") {
                         Err(http::HttpStatus(404).into())
                     } else if api_status == 200 {
                         Ok(b"{}".to_vec())
@@ -234,19 +222,57 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn an_older_windows_only_release_does_not_break_linux_previews() {
-        let check = |tag: &str| {
+        let check = |version: &str| {
             discover(false, |url, _| {
-                if url == manifest::ENDPOINT {
+                if url == manifest::stable_endpoint("latest-v2.json") {
                     Err(http::HttpStatus(404).into())
                 } else {
                     Ok(serde_json::to_vec(&serde_json::json!({
-                        "tag_name": tag, "draft": false, "assets": [{"name": "latest.json"}]
+                        "schemaVersion": 2, "version": version, "platforms": {"windows-x86_64-nsis": {}}
                     }))?)
                 }
             })
         };
-        assert!(check("v0.1.0").unwrap().is_none());
-        assert!(check("v65535.0.0").is_err());
+        assert!(check("0.1.0").unwrap().is_none());
+        assert!(check("65535.0.0").is_err());
+    }
+
+    #[test]
+    fn stable_falls_back_only_on_missing_metadata() {
+        #[cfg(windows)]
+        let release = super::super::tests::release();
+        #[cfg(target_os = "linux")]
+        let release = manifest::tests::release();
+        for filename in manifest::FILENAMES {
+            let mut calls = Vec::new();
+            let result = discover(false, |url, _| {
+                calls.push(url.to_owned());
+                if url != manifest::stable_endpoint(filename) {
+                    return Err(http::HttpStatus(404).into());
+                }
+                Ok(serde_json::to_vec(&release)?)
+            });
+            assert_eq!(result.unwrap().unwrap().version, release.version);
+            let endpoints = manifest::FILENAMES.map(manifest::stable_endpoint);
+            assert!(endpoints.starts_with(&calls));
+        }
+        for response in [Ok(b"{}".to_vec()), Err(http::HttpStatus(500).into())] {
+            let mut response = Some(response);
+            assert!(discover(false, |_, _| response.take().unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn release_selection_prefers_unified_metadata_at_the_highest_version() {
+        let mut latest = None;
+        latest_in_page(br#"[{"tag_name":"v1.0.0","draft":false,"assets":[{"name":"latest.json"},{"name":"latest-v2.json"}]}]"#, &mut latest).unwrap();
+        assert_eq!(latest, Some((Version::new(1, 0, 0), "latest-v2.json")));
+        latest_in_page(
+            br#"[{"tag_name":"v1.1.0","draft":false,"assets":[{"name":"latest.json"}]}]"#,
+            &mut latest,
+        )
+        .unwrap();
+        assert_eq!(latest, Some((Version::new(1, 1, 0), "latest.json")));
     }
 
     #[test]
@@ -271,19 +297,19 @@ mod tests {
     #[test]
     fn discovery_uses_semver_and_ignores_drafts_invalid_tags_and_non_app_releases() {
         let page = serde_json::json!([
-            {"tag_name":"v0.1.0-alpha.9", "draft":false,"assets":[{"name":manifest::FILENAME}]},
-            {"tag_name":"v0.1.0-alpha.10","draft":false,"assets":[{"name":manifest::FILENAME}]},
-            {"tag_name":"v9.0.0","draft":true,"assets":[{"name":manifest::FILENAME}]},
+            {"tag_name":"v0.1.0-alpha.9", "draft":false,"assets":[{"name":"latest-v2.json"}]},
+            {"tag_name":"v0.1.0-alpha.10","draft":false,"assets":[{"name":"latest-v2.json"}]},
+            {"tag_name":"v9.0.0","draft":true,"assets":[{"name":"latest-v2.json"}]},
             {"tag_name":"v8.0.0","draft":false,"assets":[]},
-            {"tag_name":"v7.0.0/../x","draft":false,"assets":[{"name":manifest::FILENAME}]}
+            {"tag_name":"v7.0.0/../x","draft":false,"assets":[{"name":"latest-v2.json"}]}
         ]);
         let mut latest = None;
         assert!(!latest_in_page(&serde_json::to_vec(&page).unwrap(), &mut latest).unwrap());
-        assert_eq!(latest.as_ref().unwrap().to_string(), "0.1.0-alpha.10");
+        assert_eq!(latest.as_ref().unwrap().0.to_string(), "0.1.0-alpha.10");
         for version in ["0.1.0-beta.1", "0.1.0-rc.1", "0.1.0"] {
-            let page = serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"assets":[{"name":manifest::FILENAME}]}]);
+            let page = serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"assets":[{"name":"latest-v2.json"}]}]);
             latest_in_page(&serde_json::to_vec(&page).unwrap(), &mut latest).unwrap();
-            assert_eq!(latest.as_ref().unwrap().to_string(), version);
+            assert_eq!(latest.as_ref().unwrap().0.to_string(), version);
         }
         assert!(latest_in_page(b"{}", &mut latest).is_err());
     }

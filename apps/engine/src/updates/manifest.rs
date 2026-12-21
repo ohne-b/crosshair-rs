@@ -7,26 +7,21 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[cfg(windows)]
-pub const ENDPOINT: &str =
-    "https://github.com/ohne-b/crosshair-rs/releases/latest/download/latest.json";
-#[cfg(windows)]
-pub const FILENAME: &str = "latest.json";
+pub const FILENAMES: [&str; 2] = ["latest-v2.json", "latest.json"];
+pub const RELEASES: &str = "https://github.com/ohne-b/crosshair-rs/releases/";
+
+pub fn stable_endpoint(filename: &str) -> String {
+    format!("{RELEASES}latest/download/{filename}")
+}
+
 #[cfg(windows)]
 pub const PACKAGE_NAME: &str = "OhneB.crosshair-rs";
-#[cfg(target_os = "linux")]
-pub const ENDPOINT: &str =
-    "https://github.com/ohne-b/crosshair-rs/releases/latest/download/latest-linux.json";
-#[cfg(target_os = "linux")]
-pub const FILENAME: &str = "latest-linux.json";
 #[cfg(target_os = "linux")]
 pub const PACKAGE_NAME: &str = "crosshair-rs";
 pub const MAX_MANIFEST: u64 = 64 * 1024;
 pub const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
-const RELEASES: &str = "https://github.com/ohne-b/crosshair-rs/releases/";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Manifest {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
@@ -37,7 +32,6 @@ pub struct Manifest {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Platforms {
     #[cfg(windows)]
     #[serde(rename = "windows-x86_64-nsis")]
@@ -51,7 +45,6 @@ pub struct Platforms {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Artifact {
     pub url: String,
     pub signature: String,
@@ -317,6 +310,9 @@ pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'sta
                 .any(|b| b <= b' ' || b == 127 || b == b'\\' || b == b'#'),
         "Invalid update URL"
     );
+    let stable = initial
+        .strip_prefix(&format!("{RELEASES}latest/download/"))
+        .filter(|file| FILENAMES.contains(file));
     if url == initial {
         if let Some(path) = super::discovery::api_target(initial) {
             ensure!(!redirect, "GitHub API redirects are not accepted");
@@ -331,13 +327,13 @@ pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'sta
                 #[cfg(target_os = "linux")]
                 let suffixes = ["linux-x64.AppImage", "linux-x64.deb"];
                 release_version(version).is_ok()
-                    && (file == FILENAME
+                    && (FILENAMES.contains(&file)
                         || suffixes
                             .iter()
                             .any(|suffix| file == format!("crosshair-rs-{version}-{suffix}")))
             });
         ensure!(
-            initial == ENDPOINT || asset,
+            stable.is_some() || asset,
             "Unexpected initial update origin"
         );
         return Ok(("github.com", url["https://github.com".len()..].into()));
@@ -347,11 +343,11 @@ pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'sta
         super::discovery::api_target(initial).is_none(),
         "GitHub API redirects are not accepted"
     );
-    if initial == ENDPOINT
+    if let Some(filename) = stable
         && let Some(path) = url.strip_prefix(&format!("{RELEASES}download/v"))
     {
         let tag = path
-            .strip_suffix(&format!("/{FILENAME}"))
+            .strip_suffix(&format!("/{filename}"))
             .context("Unexpected metadata redirect")?;
         release_version(tag)?;
         return Ok(("github.com", url["https://github.com".len()..].into()));
@@ -370,8 +366,23 @@ pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'sta
     anyhow::bail!("Update redirected outside the allowed GitHub asset origins")
 }
 
+#[test]
+fn metadata_redirects_keep_the_requested_filename() {
+    for name in FILENAMES {
+        let endpoint = stable_endpoint(name);
+        assert!(request_target(&endpoint, &endpoint, false).is_ok());
+        for target in ["latest-v2.json", "latest.json", "other.json"] {
+            let url = format!("{RELEASES}download/v1.2.3/{target}");
+            assert_eq!(
+                request_target(&url, &endpoint, true).is_ok(),
+                target == name
+            );
+        }
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     // Minisign 0.12 public test fixtures. The test signing key was discarded.
@@ -379,13 +390,12 @@ mod tests {
     const DEB: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IGNyb3NzaGFpci1ycyB0ZXN0IGZpeHR1cmUNClJVU2lodjUwcy8xbUMxLzVMVWNCV1VTWUt5bHN0VlJwZkR5MVlWSmRzZndLZlhHR0pTemhYTnNaeG44cGtRV1p0a3BHckNLMERWazRob0VWR0pQTTFOOG5HYjZHUnFHR2t3QT0NCnRydXN0ZWQgY29tbWVudDogbGludXgteDg2XzY0LWRlYjoxLjIuMw0KVjFtTG5SclZ3TncvbHlCZjloVkxKOWxtOHhDZUNBd0dqeDZ3Y3l4VlgrTi9BQjlwZUdmMjRUdENmWGFwa2U2Q0lSQ2VVSGNjTFZMdDRzZWRTejFQQ3c9PQ0K";
     const IMAGE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IGNyb3NzaGFpci1ycyB0ZXN0IGZpeHR1cmUNClJVU2lodjUwcy8xbUM0MFJlTHJya1ZRRHZrbjFYZmkzd2Q2UWc0Z0thdjF3Z1d3aVlGTVhEc09teGZwd09TalUyOE1vOEZWWXNsVnNRYjhuK0lWejlSWkZMSG14cGx0cUZRST0NCnRydXN0ZWQgY29tbWVudDogbGludXgteDg2XzY0LWFwcGltYWdlOjEuMi4zDQprL1FkWWtuWlJLeUxlUDhRV2RMZFVzYkYrb0I0bjFuK0EzVmlEVzZLbUdyZm9jWHNBUzhNb0c3U2NVZENnWks4UjFlbnhkRkZmM3pWV0ZpVE1XUkhEdz09DQo=";
 
-    #[test]
-    fn linux_artifacts_are_bound_to_their_format_and_version() {
+    pub(in crate::updates) fn release() -> Manifest {
         let artifact = |ext: &str, signature: &str| Artifact {
             url: format!("{RELEASES}download/v1.2.3/crosshair-rs-1.2.3-linux-x64.{ext}"),
             signature: signature.into(),
         };
-        let mut release = Manifest {
+        Manifest {
             schema_version: 2,
             version: "1.2.3".into(),
             notes: format!("[Check release notes on GitHub]({RELEASES}tag/v1.2.3)"),
@@ -394,8 +404,18 @@ mod tests {
                 deb: artifact("deb", DEB),
                 appimage: artifact("AppImage", IMAGE),
             },
-        };
+        }
+    }
+
+    #[test]
+    fn linux_artifacts_are_bound_to_their_format_and_version() {
+        let mut release = release();
         release.validate().unwrap();
+        let mut json = serde_json::to_value(&release).unwrap();
+        json["platforms"]["windows-x86_64-nsis"] = serde_json::json!({});
+        json["platforms"]["linux-x86_64-deb"]["size"] = 42.into();
+        json["extra"] = true.into();
+        Manifest::parse(&serde_json::to_vec(&json).unwrap()).unwrap();
         let key = PublicKey::from_base64(KEY).unwrap();
         for (domain, encoded) in [("linux-x86_64-deb", DEB), ("linux-x86_64-appimage", IMAGE)] {
             let sig = signature(encoded).unwrap();
@@ -408,13 +428,5 @@ mod tests {
             &mut release.platforms.appimage.signature,
         );
         assert!(release.validate().is_err());
-    }
-
-    #[test]
-    fn linux_checks_use_only_the_linux_feed() {
-        let url = format!("{RELEASES}download/v1.2.3/latest-linux.json");
-        assert!(request_target(&url, ENDPOINT, true).is_ok());
-        assert!(request_target(&url.replace("-linux", ""), ENDPOINT, true).is_err());
-        assert!(request_target("https://example.com/asset", ENDPOINT, true).is_err());
     }
 }
