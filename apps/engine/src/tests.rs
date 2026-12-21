@@ -831,7 +831,7 @@ fn stale_cancel_does_not_stop_a_replacement_capture() -> Result<()> {
 }
 
 #[test]
-fn visibility_toggle_releases_the_capture_lease() -> Result<()> {
+fn visibility_toggle_releases_the_capture_lease_and_editor_modifiers() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let owner = Id::new_v4();
     let begin = || Command::BeginCapture {
@@ -839,6 +839,12 @@ fn visibility_toggle_releases_the_capture_lease() -> Result<()> {
         token: Id::new_v4(),
     };
     app.command(owner, begin())?;
+    #[cfg(target_os = "linux")]
+    app.input(InputEvent {
+        device: crate::app::EDITOR_INPUT,
+        key: InputChord::key(0x2a).trigger,
+        down: true,
+    });
     app.command(Id::nil(), Command::ToggleVisibility)?;
     assert_eq!(app.capture_owner, None);
     app.command(owner, begin())?;

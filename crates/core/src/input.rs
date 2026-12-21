@@ -176,6 +176,16 @@ impl InputState {
         self.latched_preset = None;
     }
 
+    /// A disconnected input source cannot send its outstanding releases.
+    #[cfg(target_os = "linux")]
+    pub fn clear_keyboard_mouse(&mut self) {
+        self.pressed
+            .retain(|(_, key)| key.source() == InputSource::Controller);
+        self.blocked
+            .retain(|(_, key)| key.source() == InputSource::Controller);
+        self.reconcile_holds();
+    }
+
     pub fn remove_device(&mut self, source: InputSource, device: u64) -> Vec<AnimationEvent> {
         let surviving = |(id, key): &(u64, InputKey)| *id != device || key.source() != source;
         self.pressed.retain(surviving);
@@ -445,6 +455,48 @@ fn resolve_action(state: &AppState, key: InputKey, bits: u8) -> Option<(InputCho
         .chain(global)
         .chain(actions)
         .max_by_key(|(chord, _)| chord_specificity(chord))
+}
+
+// Xorg's evdev keycodes have an offset of eight. Both native sources use the
+// same physical mapping to the saved Set 1 position and extended-key bit.
+#[cfg(target_os = "linux")]
+pub fn linux_keyboard(code: u16) -> Option<InputKey> {
+    let (scan_code, extended) = match code {
+        1..=83 | 86..=88 => (code, false),
+        96 => (0x1c, true),
+        97 => (0x1d, true),
+        98 => (0x35, true),
+        99 => (0x37, true),
+        100 => (0x38, true),
+        102 => (0x47, true),
+        103 => (0x48, true),
+        104 => (0x49, true),
+        105 => (0x4b, true),
+        106 => (0x4d, true),
+        107 => (0x4f, true),
+        108 => (0x50, true),
+        109 => (0x51, true),
+        110 => (0x52, true),
+        111 => (0x53, true),
+        113 => (0x20, true),
+        114 => (0x2e, true),
+        115 => (0x30, true),
+        119 => return Some(InputKey::Pause),
+        125 => (0x5b, true),
+        126 => (0x5c, true),
+        127 => (0x5d, true),
+        163 => (0x19, true),
+        164 => (0x22, true),
+        165 => (0x10, true),
+        166 => (0x24, true),
+        183..=193 => (code - 183 + 0x64, false),
+        194 => (0x76, false),
+        _ => return None,
+    };
+    Some(InputKey::Keyboard {
+        scan_code,
+        extended,
+    })
 }
 
 pub fn modifier_bit(key: InputKey) -> Option<u8> {

@@ -116,6 +116,16 @@ pub enum Command {
     SetStartup {
         enabled: bool,
     },
+    #[cfg(target_os = "linux")]
+    SetGameInput {
+        enabled: bool,
+    },
+    #[cfg(target_os = "linux")]
+    CaptureInput {
+        token: Id,
+        key: crate::InputKey,
+        down: bool,
+    },
     BeginCapture {
         token: Id,
         source: InputSource,
@@ -329,6 +339,12 @@ pub struct EngineStatus {
     pub save_error: Option<String>,
     pub render_error: Option<String>,
     pub controller_error: Option<String>,
+    #[cfg(target_os = "linux")]
+    #[serde(default)]
+    pub game_input: bool,
+    #[cfg(target_os = "linux")]
+    #[serde(default)]
+    pub game_input_error: Option<Box<str>>,
     pub update: UpdateStatus,
 }
 

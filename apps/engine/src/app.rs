@@ -14,6 +14,9 @@ pub struct Connection {
     pub snapshot: Option<(Id, Vec<u8>, Instant)>,
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) const EDITOR_INPUT: u64 = u64::MAX;
+
 pub struct App {
     pub state: AppState,
     pub history: History,
@@ -175,6 +178,11 @@ impl App {
     }
 
     pub fn captured(&mut self, outcome: CaptureOutcome) {
+        // The focused editor stops forwarding releases as soon as capture
+        // ends, including timeout, cancellation and client disconnect.
+        #[cfg(target_os = "linux")]
+        self.input
+            .remove_device(InputSource::KeyboardMouse, EDITOR_INPUT);
         let (chord, cancelled) = match outcome {
             CaptureOutcome::Captured(chord) => (Some(chord), false),
             CaptureOutcome::Cleared => (None, false),

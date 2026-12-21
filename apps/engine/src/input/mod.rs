@@ -3,6 +3,10 @@ pub mod gamepad;
 mod windows;
 #[cfg(windows)]
 pub use windows::{Registration, read};
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{Change, Registration, run_helper};
 
 use crosshair_core::{AimAction, AnimationTrigger, AppState, InputKey, Preset};
 
