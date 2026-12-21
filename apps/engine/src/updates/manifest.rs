@@ -31,17 +31,54 @@ pub struct Manifest {
     pub platforms: Platforms,
 }
 
+#[cfg(windows)]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Platforms {
-    #[cfg(windows)]
     #[serde(rename = "windows-x86_64-nsis")]
     pub windows: Artifact,
-    #[cfg(target_os = "linux")]
+}
+
+// Retain only the installed format, including when forwarding metadata to pkexec.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, Serialize)]
+pub enum Platforms {
     #[serde(rename = "linux-x86_64-deb")]
-    pub deb: Artifact,
-    #[cfg(target_os = "linux")]
+    Deb(Artifact),
     #[serde(rename = "linux-x86_64-appimage")]
-    pub appimage: Artifact,
+    AppImage(Artifact),
+}
+
+#[cfg(target_os = "linux")]
+impl<'de> Deserialize<'de> for Platforms {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::select(deserializer, super::package::is_deb())
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Platforms {
+    fn select<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+        deb: bool,
+    ) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Debian {
+            #[serde(rename = "linux-x86_64-deb")]
+            artifact: Artifact,
+        }
+        #[derive(Deserialize)]
+        struct AppImage {
+            #[serde(rename = "linux-x86_64-appimage")]
+            artifact: Artifact,
+        }
+        if deb {
+            Ok(Self::Deb(Debian::deserialize(deserializer)?.artifact))
+        } else {
+            Ok(Self::AppImage(
+                AppImage::deserialize(deserializer)?.artifact,
+            ))
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -79,13 +116,13 @@ impl Manifest {
         #[cfg(windows)]
         self.validate_artifact(self.artifact(), "windows-x64-setup.exe", "desktop")?;
         #[cfg(target_os = "linux")]
-        {
-            self.validate_artifact(&self.platforms.deb, "linux-x64.deb", "linux-x86_64-deb")?;
-            self.validate_artifact(
-                &self.platforms.appimage,
-                "linux-x64.AppImage",
-                "linux-x86_64-appimage",
-            )?;
+        match &self.platforms {
+            Platforms::Deb(artifact) => {
+                self.validate_artifact(artifact, "linux-x64.deb", "linux-x86_64-deb")?
+            }
+            Platforms::AppImage(artifact) => {
+                self.validate_artifact(artifact, "linux-x64.AppImage", "linux-x86_64-appimage")?
+            }
         }
         Ok(version)
     }
@@ -117,10 +154,8 @@ impl Manifest {
             &self.platforms.windows
         }
         #[cfg(target_os = "linux")]
-        if super::package::is_deb() {
-            &self.platforms.deb
-        } else {
-            &self.platforms.appimage
+        match &self.platforms {
+            Platforms::Deb(artifact) | Platforms::AppImage(artifact) => artifact,
         }
     }
 }
@@ -391,31 +426,66 @@ pub(super) mod tests {
     const IMAGE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IGNyb3NzaGFpci1ycyB0ZXN0IGZpeHR1cmUNClJVU2lodjUwcy8xbUM0MFJlTHJya1ZRRHZrbjFYZmkzd2Q2UWc0Z0thdjF3Z1d3aVlGTVhEc09teGZwd09TalUyOE1vOEZWWXNsVnNRYjhuK0lWejlSWkZMSG14cGx0cUZRST0NCnRydXN0ZWQgY29tbWVudDogbGludXgteDg2XzY0LWFwcGltYWdlOjEuMi4zDQprL1FkWWtuWlJLeUxlUDhRV2RMZFVzYkYrb0I0bjFuK0EzVmlEVzZLbUdyZm9jWHNBUzhNb0c3U2NVZENnWks4UjFlbnhkRkZmM3pWV0ZpVE1XUkhEdz09DQo=";
 
     pub(in crate::updates) fn release() -> Manifest {
-        let artifact = |ext: &str, signature: &str| Artifact {
-            url: format!("{RELEASES}download/v1.2.3/crosshair-rs-1.2.3-linux-x64.{ext}"),
-            signature: signature.into(),
+        let artifact = Artifact {
+            url: format!("{RELEASES}download/v1.2.3/crosshair-rs-1.2.3-linux-x64.AppImage"),
+            signature: IMAGE.into(),
         };
         Manifest {
             schema_version: 2,
             version: "1.2.3".into(),
             notes: format!("[Check release notes on GitHub]({RELEASES}tag/v1.2.3)"),
             pub_date: "2026-12-01T10:00:00Z".into(),
-            platforms: Platforms {
-                deb: artifact("deb", DEB),
-                appimage: artifact("AppImage", IMAGE),
-            },
+            platforms: Platforms::AppImage(artifact),
         }
     }
 
     #[test]
-    fn linux_artifacts_are_bound_to_their_format_and_version() {
-        let mut release = release();
-        release.validate().unwrap();
-        let mut json = serde_json::to_value(&release).unwrap();
-        json["platforms"]["windows-x86_64-nsis"] = serde_json::json!({});
-        json["platforms"]["linux-x86_64-deb"]["size"] = 42.into();
-        json["extra"] = true.into();
-        Manifest::parse(&serde_json::to_vec(&json).unwrap()).unwrap();
+    fn linux_reads_only_the_installed_package_and_preserves_it_for_handoff() {
+        let deb = "linux-x86_64-deb";
+        let image = "linux-x86_64-appimage";
+        let mut metadata = serde_json::to_value(release()).unwrap();
+        metadata["extra"] = true.into();
+        metadata["platforms"][deb] = serde_json::json!({
+            "url": format!("{RELEASES}download/v1.2.3/crosshair-rs-1.2.3-linux-x64.deb"),
+            "signature": DEB,
+        });
+        metadata["platforms"]["future-platform"] = true.into();
+        Manifest::parse(&serde_json::to_vec(&metadata).unwrap()).unwrap();
+        for (target, other) in [(deb, image), (image, deb)] {
+            let mut platforms = metadata["platforms"].clone();
+            platforms[target]["size"] = 42.into();
+            platforms[other] = false.into();
+            let select = |value| Platforms::select(value, target == deb);
+            let mut update = release();
+            update.platforms = select(platforms.clone()).unwrap();
+            update.validate().unwrap();
+            let forwarded = serde_json::to_value(&update.platforms).unwrap();
+            assert_eq!(forwarded.as_object().unwrap().len(), 1);
+            assert_eq!(forwarded[target], metadata["platforms"][target]);
+            select(forwarded).unwrap();
+            platforms[target]["signature"] = metadata["platforms"][other]["signature"].clone();
+            update.platforms = select(platforms.clone()).unwrap();
+            assert!(update.validate().is_err());
+            platforms.as_object_mut().unwrap().remove(target);
+            assert!(select(platforms).is_err());
+        }
+    }
+
+    #[test]
+    fn linux_rejects_duplicate_installed_package_entries() {
+        for (deb, name) in [(true, "linux-x86_64-deb"), (false, "linux-x86_64-appimage")] {
+            let artifact = r#"{"url":"url","signature":"signature"}"#;
+            let one = format!(r#""{name}":{artifact}"#);
+            let duplicate = format!("{{{one},{one}}}");
+            assert!(
+                Platforms::select(&mut serde_json::Deserializer::from_str(&duplicate), deb)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn linux_signatures_authenticate_the_payload() {
         let key = PublicKey::from_base64(KEY).unwrap();
         for (domain, encoded) in [("linux-x86_64-deb", DEB), ("linux-x86_64-appimage", IMAGE)] {
             let sig = signature(encoded).unwrap();
@@ -423,10 +493,5 @@ pub(super) mod tests {
             verify_payload(&mut data.as_bytes(), &sig, &key, || Ok(())).unwrap();
             assert!(verify_payload(&mut b"changed".as_slice(), &sig, &key, || Ok(())).is_err());
         }
-        std::mem::swap(
-            &mut release.platforms.deb.signature,
-            &mut release.platforms.appimage.signature,
-        );
-        assert!(release.validate().is_err());
     }
 }

@@ -541,12 +541,18 @@ explicit user action.
 
 ### Linux packages and updates
 
-Publish schema 2 for all three installers in `latest-v2.json`. Readers ignore
-unrecognized fields and platforms and validate their own packages. Generate
-a Windows-only `latest.json` from the same data while supporting older Windows
-clients that reject extra fields. Once support for those clients ends, publish
-the unified content as `latest.json` alone. Bind each verified
-Minisign comment to the package kind, architecture and release version.
+Publish schema 2 for all three installers in `latest-v2.json`. Readers select
+only the installed package format and ignore additional fields and platforms.
+Keep required fields and their meanings stable. New optional fields and
+platforms need no schema change.
+
+Generate a Windows-only `latest.json` from the same data while supporting
+older Windows clients that reject extra fields. Once support for those builds
+ends, publish the unified content as `latest.json` alone. Clients that shipped
+during the transition already recognize both names.
+
+Bind each verified Minisign comment to the package kind, architecture and
+release version.
 The manual publisher authenticates the validated x64 AppImage and Debian
 package alongside the Windows setup. Never rebuild them during publication.
 
