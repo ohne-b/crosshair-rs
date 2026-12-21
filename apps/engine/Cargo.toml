@@ -54,6 +54,7 @@ wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 rustix = { version = "1.1.6", features = ["event", "fs", "process"] }
 zbus = "5.19.0"
 tempfile = "3.27.0"
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
 
 [dev-dependencies]
 tempfile.workspace = true
