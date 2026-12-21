@@ -1,11 +1,29 @@
-mod desktop;
-mod monitors;
 pub mod render;
-pub mod widget;
+#[cfg(windows)]
+mod windows;
 
-pub use desktop::DesktopOverlay;
-pub use monitors::{Monitor, enumerate_monitors};
+#[cfg(windows)]
+pub use windows::{DesktopOverlay, enumerate_monitors, widget};
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Monitor {
+    pub id: String,
+    pub name: String,
+    pub bounds: [i32; 4],
+    pub primary: bool,
+}
+
+#[cfg(windows)]
+impl Monitor {
+    pub fn center(&self) -> [i32; 2] {
+        [
+            self.bounds[0] + (self.bounds[2] - self.bounds[0]) / 2,
+            self.bounds[1] + (self.bounds[3] - self.bounds[1]) / 2,
+        ]
+    }
+}
+
+#[cfg(any(windows, test))]
 /// Match physical pixel placement for odd and even extents on every output.
 pub fn centered_origin(center: [i32; 2], size: [u32; 2]) -> [i32; 2] {
     [

@@ -1,7 +1,7 @@
 use std::{collections::HashMap, mem::size_of};
 
+use crate::overlay::Monitor;
 use anyhow::{Result, ensure};
-use serde::Serialize;
 use windows::Win32::{
     Devices::Display::*,
     Foundation::{ERROR_INSUFFICIENT_BUFFER, LPARAM, RECT},
@@ -12,23 +12,6 @@ use windows::Win32::{
     UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME,
 };
 use windows::core::{BOOL, PCWSTR};
-
-#[derive(Clone, Debug, Serialize)]
-pub struct Monitor {
-    pub id: String,
-    pub name: String,
-    pub bounds: [i32; 4],
-    pub primary: bool,
-}
-
-impl Monitor {
-    pub fn center(&self) -> [i32; 2] {
-        [
-            self.bounds[0] + (self.bounds[2] - self.bounds[0]) / 2,
-            self.bounds[1] + (self.bounds[3] - self.bounds[1]) / 2,
-        ]
-    }
-}
 
 pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
     let mut monitors: Vec<Monitor> = Vec::new();
