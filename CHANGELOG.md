@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.10.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.10.0) 2026-12-21
+
+- feat: Preview your crosshair at actual size on four CS2 maps, a solid color, a checkerboard or your own screenshot. ([#118](https://github.com/ohne-b/crosshair-rs/pull/118))
+- feat: Share editable crosshairs offline with a `CRS1-` code that preserves layers and animations. ([#118](https://github.com/ohne-b/crosshair-rs/pull/118))
+- feat: Try Counter-Strike and VALORANT player crosshairs in Browse and save your favorites for editing. ([#113](https://github.com/ohne-b/crosshair-rs/pull/113))
+- fix: Keep the Browse sidebar highlight centered and category counts inside it. ([#117](https://github.com/ohne-b/crosshair-rs/pull/117))
+- feat: Compare active crosshair poses side by side in Discord showcase previews. ([#112](https://github.com/ohne-b/crosshair-rs/pull/112))
+- fix: Keep Windows update checks working when a release includes additional platforms or metadata. ([#121](https://github.com/ohne-b/crosshair-rs/pull/121))
+
 ## [v0.9.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.9.0) 2026-12-19
 
 - feat: Preview and rename crosshairs before importing them from files, CS2 or VALORANT codes, or Discord showcase posts. Discord sends the launch button in a private reply. ([#106](https://github.com/ohne-b/crosshair-rs/pull/106), [#108](https://github.com/ohne-b/crosshair-rs/pull/108))
