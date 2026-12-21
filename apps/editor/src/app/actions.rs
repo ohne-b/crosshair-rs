@@ -92,7 +92,6 @@ impl App {
                     return Err(error);
                 }
             }
-            #[cfg(windows)]
             "window-minimize" | "window-maximize" | "window-close" => {
                 self.stop_playback();
                 self.show_animated_target()?;
@@ -806,6 +805,7 @@ impl App {
             | "app-filter-mode"
             | "app-filter-add"
             | "app-filter-remove"
+            | "system-title-bar"
             | "hardware-acceleration"
             | "show-on-launch"
             | "check-updates-setting"
@@ -837,6 +837,7 @@ impl App {
                             .and_then(|index| self.status.monitors.get(index))
                             .map(|monitor| monitor.id.clone())
                     }
+                    "system-title-bar" => settings.linux_system_title_bar = value.parse()?,
                     "hardware-acceleration" => {
                         settings.editor_hardware_acceleration = value.parse()?
                     }
@@ -1157,6 +1158,7 @@ fn requires_finished_edit(action: &str) -> bool {
             | "output-y"
             | "reset-position"
             | "startup"
+            | "system-title-bar"
             | "hardware-acceleration"
             | "game-input"
             | "quit"

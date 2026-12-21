@@ -532,6 +532,8 @@ pub struct Settings {
     pub show_on_launch: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub editor_hardware_acceleration: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linux_system_title_bar: bool,
     pub check_updates: bool,
     #[serde(default)]
     pub allow_prereleases: bool,
@@ -558,6 +560,7 @@ impl Default for Settings {
             launch_at_login: false,
             show_on_launch: true,
             editor_hardware_acceleration: false,
+            linux_system_title_bar: false,
             check_updates: true,
             allow_prereleases: false,
             discord_presence: discord_presence_default(),
@@ -604,6 +607,17 @@ mod settings_tests {
             serde_json::from_slice::<Settings>(&saved).unwrap(),
             settings
         );
+    }
+
+    #[test]
+    fn linux_system_title_bar_is_opt_in() {
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        assert!(legacy.get("linux_system_title_bar").is_none());
+        let mut settings: Settings = serde_json::from_value(legacy).unwrap();
+        assert!(!settings.linux_system_title_bar);
+        settings.linux_system_title_bar = true;
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(serde_json::from_value::<Settings>(saved).unwrap(), settings);
     }
 
     #[test]

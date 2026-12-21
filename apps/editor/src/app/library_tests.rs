@@ -151,6 +151,33 @@ fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
 }
 
 #[test]
+fn linux_title_bar_keeps_one_set_of_window_controls() -> Result<()> {
+    let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    store.set_linux(true);
+    store.set_connected(true);
+    ui.show()?;
+    slint::platform::update_timers_and_animations();
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let recorded = actions.clone();
+    store.on_action(move |action, _| recorded.borrow_mut().push(action.to_string()));
+
+    for x in [1165., 1211., 1257.] {
+        click(&ui, x, 24.);
+    }
+    assert_eq!(
+        *actions.borrow(),
+        ["window-minimize", "window-maximize", "window-close"]
+    );
+
+    store.set_system_title_bar(true);
+    actions.borrow_mut().clear();
+    click(&ui, 1211., 24.);
+    assert_eq!(*actions.borrow(), ["toggle-visible"]);
+    Ok(())
+}
+
+#[test]
 fn editor_acceleration_uses_acknowledged_settings_and_preserves_other_choices() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();

@@ -30,6 +30,9 @@ Keep validation in core. Pin dependencies and commit the lockfile. Use native Wi
   within the work area. Collapse the layer list and scroll the inspector as needed.
   The Win32 frame adapter uses Slint's public handle for caption hit testing,
   resize, maximize, Snap, system menu and keyboard shortcuts.
+  Linux shares the caption buttons and uses Slint's Winit backend for window
+  moves and edge resizing. The system title bar preference restores desktop
+  decorations and hides the shared buttons.
 - **Accessibility.** Support keyboard navigation, visible focus, screen-reader
   roles, names and values, Windows text scaling and reduced motion. Give icons
   accessible names and tooltips. Provide a second cue for color states. Menus

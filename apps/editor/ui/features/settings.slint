@@ -166,6 +166,11 @@ export component Settings inherits Rectangle {
                                 wrap: word-wrap; height: self.preferred-height + 12px;
                             }
                             Divider {}
+                            if Store.linux: Setting { label: "Use system title bar";
+                                Switch { checked: Store.system-title-bar; label: "Use system title bar"; enabled: Store.interactive && Store.connected;
+                                    toggled => { Store.action("system-title-bar", Store.system-title-bar ? "false" : "true"); }
+                                }
+                            }
                             Setting { label: "Editor layout"; last: true; ActionButton { text: "Reset layout"; clicked => { Store.action("reset-layout", ""); } } }
                         }
                         SectionTitle { text: "DISCORD"; }

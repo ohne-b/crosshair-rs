@@ -17,6 +17,9 @@ export { Store, StartupRead, PresetRow, PresetGroup, LayerRow, FieldRow, FieldGr
 export { Theme } from "shared/tokens.slint";
 
 export component AppWindow inherits Window {
+    no-frame: Store.linux && !Store.system-title-bar;
+    resize-border-width: root.no-frame && !root.maximized ? 5px : 0px;
+    changed maximized => { if Store.linux { Store.window-maximized = root.maximized; } }
     title: Store.linux ? "Crosshair-RS" : "crosshair-editor";
     icon: @image-url("../../../packaging/windows/Assets/Square150x150Logo.png");
     preferred-width: 1280px; preferred-height: 800px;

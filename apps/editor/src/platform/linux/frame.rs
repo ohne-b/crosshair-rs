@@ -65,6 +65,17 @@ pub fn pointer_position(_: AppWindow) -> Result<[f32; 2]> {
     Ok(POINTER.get())
 }
 
+pub fn caption_action(ui: AppWindow, action: &str) -> Result<()> {
+    let window = ui.window();
+    match action {
+        "window-minimize" => window.set_minimized(true),
+        "window-maximize" => window.set_maximized(!window.is_maximized()),
+        "window-close" => window.dispatch_event(slint::platform::WindowEvent::CloseRequested),
+        _ => anyhow::bail!("Unknown window action"),
+    }
+    Ok(())
+}
+
 pub fn focus(ui: AppWindow) {
     ui.window().set_minimized(false);
     ui.window()
