@@ -370,6 +370,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    #[cfg(windows)]
     fn failed_theme_commit_leaves_the_previous_settings_readable() -> Result<()> {
         use crosshair_core::AppTheme;
         use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};

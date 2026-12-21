@@ -727,11 +727,21 @@ fn recovery_refuses_mutations_until_an_explicit_atomic_reset() -> Result<()> {
 
 #[test]
 fn failed_save_retains_memory_and_does_not_create_an_idle_retry_loop() -> Result<()> {
+    #[cfg(windows)]
     use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
     let (directory, store, mut app) = application()?;
     store.save(&app.state)?;
     app.saved(app.state.revision);
     let original = store.load()?;
+    #[cfg(target_os = "linux")]
+    {
+        fs::rename(
+            directory.path().join("state.json"),
+            directory.path().join("original"),
+        )?;
+        fs::create_dir(directory.path().join("state.json"))?;
+    }
+    #[cfg(windows)]
     let locked = OpenOptions::new()
         .read(true)
         .share_mode(0)
@@ -744,7 +754,16 @@ fn failed_save_retains_memory_and_does_not_create_an_idle_retry_loop() -> Result
     assert!(app.status.unsaved);
     assert!(app.save_at.is_none());
     assert_ne!(app.state.base_visible, original.base_visible);
+    #[cfg(windows)]
     drop(locked);
+    #[cfg(target_os = "linux")]
+    {
+        fs::remove_dir(directory.path().join("state.json"))?;
+        fs::rename(
+            directory.path().join("original"),
+            directory.path().join("state.json"),
+        )?;
+    }
     assert_eq!(store.load()?, original);
     store.save(&app.state)?;
     app.saved(app.state.revision);
