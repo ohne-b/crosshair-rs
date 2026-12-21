@@ -144,6 +144,24 @@ of in-game speed, recoil or ammunition.
 Choose **Default**, **OhneB** or **OLED** in **Settings → General → Theme**.
 Windows contrast themes take priority. Your crosshair colors stay the same.
 
+### Linux window controls
+
+The editor puts window controls in its header. To use your desktop's buttons
+and window menu, turn on **Settings → General → Use system title bar**.
+
+On Wayland, the integrated header has rounded corners when **Hardware
+acceleration** is on. Reopen the editor after changing acceleration.
+Software rendering on Wayland uses square corners.
+
+<details>
+<summary>Compare title bars on KDE Plasma</summary>
+
+| Integrated | System |
+| --- | --- |
+| ![Window controls beside the profile picker](images/linux-integrated-title-bar.png) | ![KDE controls above the editor](images/linux-system-title-bar.png) |
+
+</details>
+
 ## Discord Rich Presence
 
 **Settings → General → Show activity on Discord** is on by default. **Simple**
