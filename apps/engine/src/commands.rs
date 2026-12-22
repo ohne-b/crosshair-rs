@@ -176,10 +176,7 @@ impl App {
             }
             Command::DuplicatePreset { preset } => {
                 let preset = self.preset(preset)?;
-                let duplicate = preset.duplicate(format!(
-                    "{} copy",
-                    preset.name.chars().take(70).collect::<String>()
-                ));
+                let duplicate = preset.duplicate(copy_name(&preset.name));
                 let id = duplicate.id;
                 let mut next = self.state.clone();
                 next.presets.push(duplicate);

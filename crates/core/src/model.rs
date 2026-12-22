@@ -468,6 +468,16 @@ pub struct Preset {
     pub layers: Vec<Layer>,
 }
 
+pub fn copy_name(name: &str) -> String {
+    const SUFFIX: &str = " copy";
+    let mut result: String = name
+        .chars()
+        .take(crate::MAX_NAME_CHARS - SUFFIX.len())
+        .collect();
+    result.push_str(SUFFIX);
+    result
+}
+
 impl Preset {
     pub fn new(name: impl Into<String>) -> Self {
         Self {

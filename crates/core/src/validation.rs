@@ -39,7 +39,7 @@ fn number(value: f32, min: f32, max: f32, field: &str) -> Result {
 fn name(value: &str, field: &str) -> Result {
     require(
         !value.trim().is_empty()
-            && value.chars().count() <= 80
+            && value.chars().count() <= MAX_NAME_CHARS
             && !value.chars().any(char::is_control),
         field,
         "must contain 1-80 printable characters",
