@@ -1,7 +1,5 @@
-use std::{
-    collections::BTreeSet,
-    time::{Duration, Instant},
-};
+use crate::Instant;
+use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::{Result, bail, ensure};
 use crosshair_core::{protocol::*, *};

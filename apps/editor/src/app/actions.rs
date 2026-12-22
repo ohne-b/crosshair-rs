@@ -648,12 +648,16 @@ impl App {
                     None
                 };
                 let name = value.to_owned();
+                let load = move || {
+                    let result = crate::features::scenes::load(&name, path.as_deref());
+                    post(Event::Background(document, name, result));
+                };
+                #[cfg(not(target_arch = "wasm32"))]
                 std::thread::Builder::new()
                     .name("preview-background".into())
-                    .spawn(move || {
-                        let result = crate::features::scenes::load(&name, path.as_deref());
-                        post(Event::Background(document, name, result));
-                    })?;
+                    .spawn(load)?;
+                #[cfg(target_arch = "wasm32")]
+                slint::Timer::single_shot(std::time::Duration::ZERO, load);
                 store.set_scene_loading(true);
             }
             "zoom-step" => {

@@ -1,7 +1,5 @@
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use crate::Instant;
+use std::{collections::BTreeMap, time::Duration};
 
 use anyhow::Result;
 use crosshair_core::{protocol::*, *};

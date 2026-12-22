@@ -5,9 +5,8 @@ use wasm_bindgen::prelude::*;
 
 pub mod client;
 #[allow(dead_code)]
-pub mod preview {
-    include!(concat!(env!("OUT_DIR"), "/preview.rs"));
-}
+#[path = "../../../apps/editor/src/platform/preview.rs"]
+pub mod preview;
 
 #[wasm_bindgen(js_namespace = editorHost)]
 extern "C" {
@@ -74,7 +73,8 @@ pub mod frame {
     use super::*;
 
     pub struct Handle;
-    pub fn handle(_: &slint::Window) -> Result<Handle> {
+    pub type Owner = Handle;
+    pub fn owner(_: crate::AppWindow) -> Result<Handle> {
         Ok(Handle)
     }
     pub fn pointer_position(_: Handle) -> Result<[f32; 2]> {
@@ -93,7 +93,6 @@ pub mod frame {
         use slint::ComponentHandle;
         ui.global::<crate::Theme>().set_selected(choice as i32);
     }
-    pub fn apply_colors(_: &crate::AppWindow) {}
 }
 
 pub mod dialogs {
@@ -105,11 +104,11 @@ pub mod dialogs {
     };
 
     pub enum FileKind {
+        Background,
         Document,
         Image,
         Png,
         Svg,
-        Executable,
     }
     impl FileKind {
         pub fn accepts(&self, _: &Path) -> bool {

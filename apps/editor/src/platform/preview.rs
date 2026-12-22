@@ -1,10 +1,9 @@
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    thread,
 };
 
 use anyhow::{Context, Result};
@@ -93,7 +92,8 @@ enum DraftJob {
 #[derive(Default)]
 struct Pending {
     request: Mutex<Option<(u64, Request)>>,
-    ready: Condvar,
+    #[cfg(not(target_arch = "wasm32"))]
+    ready: std::sync::Condvar,
     generation: AtomicU64,
     stopped: AtomicBool,
     anchor: Mutex<Option<(Preset, Vec<Id>, Anchor)>>,
@@ -104,6 +104,8 @@ struct Pending {
 }
 
 pub struct Preview {
+    #[cfg(target_arch = "wasm32")]
+    schedule: Box<dyn Fn()>,
     pending: Arc<Pending>,
 }
 
@@ -118,7 +120,7 @@ impl Preview {
         if let Ok(mut pending) = self.pending.bitmap.lock() {
             *pending = Some((generation, document, view, pick_layers));
         }
-        self.pending.ready.notify_one();
+        self.wake();
         generation
     }
     pub fn cancel_bitmap(&self) -> u64 {
@@ -138,10 +140,43 @@ impl Preview {
             pending: Arc::new(Pending::default()),
         }
     }
+    fn wake(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pending.ready.notify_one();
+        #[cfg(target_arch = "wasm32")]
+        (self.schedule)();
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub fn start(client: Client, events: Arc<dyn Fn(Event) + Send + Sync>) -> Self {
         let pending = Arc::new(Pending::default());
         let work = pending.clone();
-        thread::Builder::new()
+        let timer = slint::Timer::default();
+        let schedule = Box::new(move || {
+            if timer.running() {
+                return;
+            }
+            let pending = work.clone();
+            let client = client.clone();
+            let events = events.clone();
+            timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::ZERO,
+                move || {
+                    if let Err(error) = worker(client.clone(), pending.clone(), events.clone()) {
+                        events(Event::Error(error.to_string()));
+                    }
+                },
+            );
+        });
+        Self { pending, schedule }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn start(client: Client, events: Arc<dyn Fn(Event) + Send + Sync>) -> Self {
+        let pending = Arc::new(Pending::default());
+        let work = pending.clone();
+        std::thread::Builder::new()
             .name("editor-preview".into())
             .spawn(move || {
                 if let Err(error) = worker(client, work, events.clone()) {
@@ -155,20 +190,20 @@ impl Preview {
         let generation = self.pending.generation.fetch_add(1, Ordering::AcqRel) + 1;
         if let Ok(mut pending) = self.pending.request.lock() {
             *pending = Some((generation, request));
-            self.pending.ready.notify_one();
+            self.wake();
         }
         generation
     }
     pub fn stop(&self) {
         self.pending.stopped.store(true, Ordering::Release);
-        self.pending.ready.notify_one();
+        self.wake();
     }
     pub fn set_anchor(&self, document: Preset, selected: Vec<Id>, anchor: Anchor) {
         let _request = self.pending.request.lock();
         if let Ok(mut job) = self.pending.anchor.lock() {
             *job = Some((document, selected, anchor));
         }
-        self.pending.ready.notify_one();
+        self.wake();
     }
     pub fn recover(&self, document: Preset, action: RecoveryAction) -> Result<()> {
         self.queue_draft(document, DraftJob::Recover(action))
@@ -198,7 +233,7 @@ impl Preview {
             "A draft operation is already preparing. Wait for it to finish before retrying."
         );
         *job = Some((document, action));
-        self.pending.ready.notify_one();
+        self.wake();
         Ok(())
     }
 }
@@ -209,6 +244,7 @@ fn worker(
     events: Arc<dyn Fn(Event) + Send + Sync>,
 ) -> Result<()> {
     let mut renderer = Renderer::new()?;
+    #[cfg(not(target_arch = "wasm32"))]
     match renderer.font_families() {
         Ok(fonts) => events(Event::Fonts(fonts)),
         Err(error) => events(Event::Error(format!(
@@ -247,10 +283,15 @@ fn worker(
                 .unwrap_or(true)
             && !pending.stopped.load(Ordering::Acquire)
         {
-            queued = pending
-                .ready
-                .wait(queued)
-                .map_err(|_| anyhow::anyhow!("Preview queue stopped"))?;
+            #[cfg(target_arch = "wasm32")]
+            return Ok(());
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                queued = pending
+                    .ready
+                    .wait(queued)
+                    .map_err(|_| anyhow::anyhow!("Preview queue stopped"))?;
+            }
         }
         if pending.stopped.load(Ordering::Acquire) {
             break;

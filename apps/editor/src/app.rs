@@ -9,6 +9,7 @@ mod keybinds;
 #[cfg(test)]
 mod library_tests;
 mod prompts;
+#[cfg(not(target_arch = "wasm32"))]
 mod renderer;
 mod view;
 
@@ -19,7 +20,7 @@ use crate::{
         designer::{Document, Field},
     },
     platform::{
-        client::{self, Client, Options},
+        client::{self, Client},
         dialogs, frame, preview,
     },
 };
@@ -228,7 +229,7 @@ pub(crate) struct App {
     animate: bool,
     animation_trigger: AnimationTrigger,
     playback: Playback,
-    playback_started: std::time::Instant,
+    playback_started: crate::Instant,
     playback_timer: slint::Timer,
     playback_generation: u64,
     playback_next: Option<u64>,
@@ -284,77 +285,18 @@ pub(crate) struct App {
     new_connection: bool,
 }
 
-pub fn run() -> Result<()> {
-    let (options, link) = Options::parse()?;
-    let normal = options.scope == "app";
-    let scope = crosshair_platform::identity::instance_scope(&options.scope)?;
-    let Some(instance) =
-        frame::Instance::acquire(&scope).context("Could not initialize the editor instance")?
-    else {
-        if let Some(link) = link {
-            crate::platform::showcase::forward(&link)?;
-        } else if cfg!(target_os = "linux") && normal {
-            crate::platform::showcase::forward("")?;
-        }
-        return Ok(());
-    };
-    #[cfg(windows)]
-    let _com = crate::platform::Com::initialize()?;
-    let (client, startup) = renderer::connect(options);
-    let renderer = startup.renderer;
-    let ready = Rc::new(std::cell::Cell::new(false));
-    let result = renderer.run(&ready, || {
-        run_window(
-            #[cfg(windows)]
-            scope,
-            client.clone(),
-            startup,
-            ready.clone(),
-            normal.then_some(link),
-        )
-    });
-    client.stop();
-    if let Err(error) = &result
-        && renderer.should_retry(ready.get())
-    {
-        // Slint installs its backend once per process. Retry once with a fresh event loop.
-        drop(instance);
-        let executable = std::env::current_exe()?;
-        #[cfg(target_os = "linux")]
-        let executable = std::env::var_os("APPIMAGE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or(executable);
-        std::process::Command::new(executable)
-            .args(std::env::args_os().skip(1))
-            .arg("--software-rendering")
-            .spawn()
-            .with_context(|| {
-                format!("Could not restart with software rendering after {error:#}")
-            })?;
-        return Ok(());
-    }
-    result
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn connect_web(ui: &AppWindow) -> Rc<RefCell<App>> {
+    let client = Client::start(
+        client::Options,
+        Arc::new(|epoch, event| post(Event::Engine(epoch, event))),
+    );
+    let app = connect(ui, client);
+    app.borrow().client.refresh();
+    app
 }
 
-fn run_window(
-    #[cfg(windows)] scope: String,
-    client: Client,
-    startup: renderer::Startup,
-    ready: Rc<std::cell::Cell<bool>>,
-    activation: Option<Option<String>>,
-) -> Result<()> {
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name(startup.renderer.name().into())
-        .with_winit_window_attributes_hook(frame::window_attributes)
-        .select()
-        .context("Could not initialize the editor renderer")?;
-    let ui = AppWindow::new().context("Could not create the editor interface")?;
-    ui.global::<Store>()
-        .set_software_fallback(startup.renderer == renderer::Renderer::SoftwareFallback);
-    #[cfg(target_os = "linux")]
-    let accelerated = startup.renderer == renderer::Renderer::FemtoVG;
-    startup.forward();
+fn connect(ui: &AppWindow, client: Client) -> Rc<RefCell<App>> {
     let preview = preview::Preview::start(
         client.clone(),
         Arc::new(|event| post(Event::Preview(event))),
@@ -371,7 +313,7 @@ fn run_window(
         animate: false,
         animation_trigger: AnimationTrigger::Fire,
         playback: Playback::default(),
-        playback_started: std::time::Instant::now(),
+        playback_started: crate::Instant::now(),
         playback_timer: slint::Timer::default(),
         playback_generation: 0,
         playback_next: None,
@@ -426,38 +368,7 @@ fn run_window(
         preview_pending: false,
         new_connection: false,
     }));
-    let diagnostics_app = Rc::downgrade(&app);
-    crate::diagnostics::attach(&ui, move || {
-        let app = diagnostics_app.upgrade()?;
-        let app = app.borrow();
-        Some(crate::diagnostics::overlay(&app.state, &app.status))
-    });
     APPLICATION.with(|application| *application.borrow_mut() = Rc::downgrade(&app));
-    let _accessibility = crate::platform::accessibility::Watcher::new(Arc::new(|appearance| {
-        post(Event::Appearance(appearance))
-    }))
-    .context("Could not read accessibility settings")?;
-    ui.global::<Store>()
-        .set_version(env!("CARGO_PKG_VERSION").into());
-    #[cfg(target_os = "linux")]
-    {
-        let store = ui.global::<Store>();
-        store.set_linux(true);
-        store.set_wayland(
-            std::env::var_os("WAYLAND_DISPLAY").is_some()
-                || std::env::var_os("WAYLAND_SOCKET").is_some(),
-        );
-        // Softbuffer presents opaque XRGB buffers on Wayland.
-        store.set_transparent_frame(!store.get_wayland() || accelerated);
-        store.set_appimage(std::env::var_os("APPIMAGE").is_some());
-    }
-    #[cfg(windows)]
-    ui.global::<Store>().set_installed(
-        crosshair_platform::desktop::current_installation()
-            .ok()
-            .flatten()
-            .is_some(),
-    );
     ui.global::<Store>()
         .on_commit_focused_input(slint::platform::update_timers_and_animations);
     ui.global::<Store>()
@@ -529,6 +440,114 @@ fn run_window(
             });
             handled
         });
+    app
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run() -> Result<()> {
+    let (options, link) = client::Options::parse()?;
+    let normal = options.scope == "app";
+    let scope = crosshair_platform::identity::instance_scope(&options.scope)?;
+    let Some(instance) =
+        frame::Instance::acquire(&scope).context("Could not initialize the editor instance")?
+    else {
+        if let Some(link) = link {
+            crate::platform::showcase::forward(&link)?;
+        } else if cfg!(target_os = "linux") && normal {
+            crate::platform::showcase::forward("")?;
+        }
+        return Ok(());
+    };
+    #[cfg(windows)]
+    let _com = crate::platform::Com::initialize()?;
+    let (client, startup) = renderer::connect(options);
+    let renderer = startup.renderer;
+    let ready = Rc::new(std::cell::Cell::new(false));
+    let result = renderer.run(&ready, || {
+        run_window(
+            #[cfg(windows)]
+            scope,
+            client.clone(),
+            startup,
+            ready.clone(),
+            normal.then_some(link),
+        )
+    });
+    client.stop();
+    if let Err(error) = &result
+        && renderer.should_retry(ready.get())
+    {
+        // Slint installs its backend once per process. Retry once with a fresh event loop.
+        drop(instance);
+        let executable = std::env::current_exe()?;
+        #[cfg(target_os = "linux")]
+        let executable = std::env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or(executable);
+        std::process::Command::new(executable)
+            .args(std::env::args_os().skip(1))
+            .arg("--software-rendering")
+            .spawn()
+            .with_context(|| {
+                format!("Could not restart with software rendering after {error:#}")
+            })?;
+        return Ok(());
+    }
+    result
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_window(
+    #[cfg(windows)] scope: String,
+    client: Client,
+    startup: renderer::Startup,
+    ready: Rc<std::cell::Cell<bool>>,
+    activation: Option<Option<String>>,
+) -> Result<()> {
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name(startup.renderer.name().into())
+        .with_winit_window_attributes_hook(frame::window_attributes)
+        .select()
+        .context("Could not initialize the editor renderer")?;
+    let ui = AppWindow::new().context("Could not create the editor interface")?;
+    ui.global::<Store>()
+        .set_software_fallback(startup.renderer == renderer::Renderer::SoftwareFallback);
+    #[cfg(target_os = "linux")]
+    let accelerated = startup.renderer == renderer::Renderer::FemtoVG;
+    startup.forward();
+    let app = connect(&ui, client);
+    let diagnostics_app = Rc::downgrade(&app);
+    crate::diagnostics::attach(&ui, move || {
+        let app = diagnostics_app.upgrade()?;
+        let app = app.borrow();
+        Some(crate::diagnostics::overlay(&app.state, &app.status))
+    });
+    let _accessibility = crate::platform::accessibility::Watcher::new(Arc::new(|appearance| {
+        post(Event::Appearance(appearance))
+    }))
+    .context("Could not read accessibility settings")?;
+    ui.global::<Store>()
+        .set_version(env!("CARGO_PKG_VERSION").into());
+    #[cfg(target_os = "linux")]
+    {
+        let store = ui.global::<Store>();
+        store.set_linux(true);
+        store.set_wayland(
+            std::env::var_os("WAYLAND_DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_SOCKET").is_some(),
+        );
+        // Softbuffer presents opaque XRGB buffers on Wayland.
+        store.set_transparent_frame(!store.get_wayland() || accelerated);
+        store.set_appimage(std::env::var_os("APPIMAGE").is_some());
+    }
+    #[cfg(windows)]
+    ui.global::<Store>().set_installed(
+        crosshair_platform::desktop::current_installation()
+            .ok()
+            .flatten()
+            .is_some(),
+    );
     let close_ui = ui.as_weak();
     ui.window().on_close_requested(move || {
         let close_ui = close_ui.clone();

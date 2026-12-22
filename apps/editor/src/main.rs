@@ -2,6 +2,8 @@
 
 slint::include_modules!();
 
+use std::time::Instant;
+
 mod app;
 mod diagnostics;
 mod features;
