@@ -902,3 +902,27 @@ fn portable_metadata_and_whitespace_do_not_hide_invalid_content() -> Result<()> 
     }
     Ok(())
 }
+
+#[test]
+fn portable_backups_leave_window_decorations_on_each_desktop() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let mut state = AppState::default();
+    state.settings.linux_system_title_bar = true;
+    let path = exports.path().join("all.json");
+    store.export(&state, ExportKind::All, &path, &mut renderer)?;
+    let document: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    assert!(
+        document["state"]["settings"]
+            .get("linux_system_title_bar")
+            .is_none()
+    );
+    for enabled in [false, true] {
+        state.settings.linux_system_title_bar = enabled;
+        let restored = import_file(&mut store, &state, &mut renderer, &path, true)?;
+        assert_eq!(restored.settings.linux_system_title_bar, enabled);
+    }
+    Ok(())
+}

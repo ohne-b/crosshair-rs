@@ -46,6 +46,10 @@ Choose **Saved → Import** or **Designer → File → Import**. Drop a `.json` 
 `.crosshair` file on the popover, choose **Browse files** or use **Paste crosshair code**.
 Check the preview, edit the name if needed and choose **Import**.
 
+**Export all** keeps the Linux title bar preference on each device. Restoring a
+backup leaves the destination's title bar unchanged. Use the same app version
+on both devices for Linux app filters and mouse movement bindings.
+
 **Share** uses the current draft, including unsaved edits.
 
 | Format | What you get |

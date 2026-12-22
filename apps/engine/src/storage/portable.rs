@@ -150,7 +150,12 @@ fn select_export(state: &AppState, kind: ExportKind) -> Result<(Kind, AppState)>
     validate_state(state)?;
     let mut result = state.clone();
     let kind = match kind {
-        ExportKind::All | ExportKind::Recovery => return Ok((Kind::All, result)),
+        ExportKind::All => {
+            // Window decoration belongs to the local desktop, not the portable library.
+            result.settings.linux_system_title_bar = false;
+            return Ok((Kind::All, result));
+        }
+        ExportKind::Recovery => return Ok((Kind::All, result)),
         ExportKind::Preset { preset } => {
             result.presets = vec![
                 state
@@ -483,6 +488,7 @@ fn merge(
     }
     imported.assets = assets;
     let mut candidate = if replace {
+        imported.settings.linux_system_title_bar = current.settings.linux_system_title_bar;
         imported
     } else {
         let mut result = current.clone();
