@@ -1,4 +1,4 @@
-import { releasesPage } from '../data/site';
+import { releasesPage } from '../data/site.ts';
 
 export const releasesApi =
   'https://api.github.com/repos/ohne-b/crosshair-rs/releases?per_page=100';
@@ -8,11 +8,20 @@ type Asset = {
   state?: unknown;
   browser_download_url?: unknown;
 };
-type Release = { draft?: unknown; published_at?: unknown; assets?: unknown };
+type Release = { tag_name?: unknown; draft?: unknown; published_at?: unknown; assets?: unknown };
 
-// Include prereleases; choose the most recently published release with an installer.
-export function selectInstaller(payload: unknown): string | null {
-  if (!Array.isArray(payload)) return null;
+const packages = {
+  windows: 'windows-x64-setup.exe',
+  appimage: 'linux-x64.AppImage',
+  deb: 'linux-x64.deb',
+} as const;
+
+type Downloads = Partial<Record<keyof typeof packages, string>>;
+
+// Include prereleases and pick the newest uploaded asset for each package.
+export function selectDownloads(payload: unknown): Downloads {
+  const links: Downloads = {};
+  if (!Array.isArray(payload)) return links;
   const releases = payload
     .filter(
       (value): value is Release =>
@@ -28,50 +37,31 @@ export function selectInstaller(payload: unknown): string | null {
         Date.parse(a.published_at as string),
     );
   for (const release of releases) {
-    if (!Array.isArray(release.assets)) continue;
-    for (const asset of release.assets as Asset[]) {
-      if (
-        !asset ||
-        asset.state !== 'uploaded' ||
-        typeof asset.name !== 'string' ||
-        !/^crosshair-rs-.+-windows-x64-setup\.exe$/i.test(asset.name) ||
-        typeof asset.browser_download_url !== 'string'
-      )
-        continue;
-      try {
-        const url = new URL(asset.browser_download_url);
-        if (
-          url.origin === 'https://github.com' &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash &&
-          url.pathname.startsWith('/ohne-b/crosshair-rs/releases/download/') &&
-          decodeURIComponent(url.pathname.split('/').at(-1) ?? '') ===
-            asset.name
-        ) {
-          return url.href;
-        }
-      } catch {
-        /* Ignore malformed release assets. */
-      }
+    if (!Array.isArray(release.assets) || typeof release.tag_name !== 'string') continue;
+    const tag = release.tag_name;
+    if (!/^v[\w.+-]+$/.test(tag)) continue;
+    for (const kind of Object.keys(packages) as (keyof typeof packages)[]) {
+      if (links[kind]) continue;
+      const name = `crosshair-rs-${tag.slice(1)}-${packages[kind]}`;
+      const url = `${releasesPage}/download/${tag}/${name}`;
+      if (release.assets.some((asset: Asset | null) =>
+        asset?.state === 'uploaded' && asset.name === name && asset.browser_download_url === url
+      )) links[kind] = url;
     }
   }
-  return null;
+  return links;
 }
 
-export async function resolveDownload(
-  fetcher: typeof fetch = fetch,
-): Promise<string> {
+export async function resolveDownloads(fetcher: typeof fetch = fetch): Promise<Downloads> {
   try {
     const response = await fetcher(releasesApi, {
       headers: { Accept: 'application/vnd.github+json' },
       credentials: 'omit',
       signal: AbortSignal.timeout(6000),
     });
-    if (!response.ok) return releasesPage;
-    return selectInstaller(await response.json()) ?? releasesPage;
+    if (!response.ok) return {};
+    return selectDownloads(await response.json());
   } catch {
-    return releasesPage;
+    return {};
   }
 }
