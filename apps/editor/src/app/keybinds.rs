@@ -115,21 +115,17 @@ impl App {
             anyhow::ensure!(
                 !matches!(
                     target,
-                    Capture::Existing(Target::Aim | Target::Fire | Target::Hide)
-                ) || !chord.trigger.is_pulse(),
-                "Aim, Fire and Hold to hide require a control with a release"
-            );
-            anyhow::ensure!(
-                !matches!(
-                    target,
                     Capture::Existing(
-                        Target::Forward | Target::Left | Target::Backward | Target::Right
+                        Target::Aim
+                            | Target::Fire
+                            | Target::Hide
+                            | Target::Forward
+                            | Target::Left
+                            | Target::Backward
+                            | Target::Right
                     )
-                ) || matches!(
-                    chord.trigger,
-                    InputKey::Keyboard { .. } | InputKey::Gamepad { .. }
-                ),
-                "Movement requires a keyboard key or controller input"
+                ) || !chord.trigger.is_pulse(),
+                "Aim, Fire, Movement and Hold to hide require a control with a release"
             );
             let own = capture_target(&target);
             let conflict = self

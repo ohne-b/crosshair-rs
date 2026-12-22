@@ -119,7 +119,7 @@ to keep its settings or choose **Remove animation** to delete it.
 | --- | --- | --- |
 | Aim | Right mouse | Can animate even with **No action** selected. |
 | Fire | Left mouse | Plays the firing effect. |
-| Movement | W/A/S/D | Stays active until all movement inputs are released, even opposing directions. Preview with **Move**. |
+| Movement | W/A/S/D | Accepts keys, mouse buttons and controller inputs. Stays active until the last direction is released. Preview with **Move**. |
 | Reload | R | Resets all effects, including paused ones. Release held triggers before starting again. |
 
 Change these inputs in **Keybinds** for each profile. To use a stick, select a

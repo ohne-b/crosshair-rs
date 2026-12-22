@@ -572,19 +572,13 @@ pub fn validate_action_conflicts(
     }
     for chord in [&actions.aim, &actions.fire, &actions.hold_to_hide]
         .into_iter()
+        .chain(&actions.movement)
         .flatten()
     {
         require(
             !chord.trigger.is_pulse(),
             "actions.chord",
-            "Aim, Fire and Hold to hide require a key or mouse button with a release",
-        )?;
-    }
-    for chord in actions.movement.iter().flatten() {
-        require(
-            matches!(chord.trigger, InputKey::Keyboard { .. }),
-            "actions.movement",
-            "Movement requires keyboard keys",
+            "Aim, Fire, Movement and Hold to hide require a control with a release",
         )?;
     }
     let mut chords: Vec<_> = bindings

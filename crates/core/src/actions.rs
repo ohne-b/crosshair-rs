@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(migrate_state(migrated.clone()).unwrap(), migrated);
         let mut invalid = migrated;
         invalid.profiles[0].actions.movement[0] = Some(InputChord {
-            trigger: InputKey::Mouse { button: 4 },
+            trigger: InputKey::Pause,
             modifiers: vec![],
         });
         assert!(validate_state(&invalid).is_err());

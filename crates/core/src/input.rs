@@ -592,6 +592,30 @@ mod tests {
     }
 
     #[test]
+    fn movement_accepts_mouse_holds_and_rejects_conflicting_buttons() {
+        let mut state = AppState::default();
+        let mut input = InputState::default();
+        state.profiles[0].actions.movement[0] = Some(InputChord {
+            trigger: InputKey::Mouse { button: 4 },
+            modifiers: vec![],
+        });
+        crate::validate_state(&state).unwrap();
+        for down in [true, false] {
+            assert_eq!(
+                input
+                    .handle(mouse(4, 1, down), 0, &mut state)
+                    .animation_events,
+                [AnimationEvent::Trigger {
+                    trigger: AnimationTrigger::Movement,
+                    down
+                }]
+            );
+        }
+        state.profiles[0].actions.movement[0] = state.profiles[0].actions.fire.clone();
+        assert!(crate::validate_state(&state).is_err());
+    }
+
+    #[test]
     fn movement_aggregates_keys_devices_and_repeats_without_changing_state() {
         let mut state = AppState::default();
         let before = state.clone();
