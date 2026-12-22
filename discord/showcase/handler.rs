@@ -12,7 +12,7 @@ pub fn command() -> CreateCommand {
         .add_option(CreateCommandOption::new(
             CommandOptionType::Attachment,
             "preset",
-            "One crosshair-rs preset (.json)",
+            "One crosshair-rs preset (.json or .crosshair)",
         ))
         .add_option(
             CreateCommandOption::new(
@@ -52,6 +52,20 @@ pub async fn handle(
     Ok(())
 }
 
+fn preset_filename(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("crosshair")
+    })
+}
+
+#[test]
+fn accepts_both_desktop_preset_extensions() {
+    assert!(preset_filename("mint.json"));
+    assert!(preset_filename("mint.CROSSHAIR"));
+    assert!(!preset_filename("mint.crosshair.exe"));
+    assert!(!preset_filename("json"));
+}
+
 async fn publish(
     ctx: &Context,
     cmd: &CommandInteraction,
@@ -66,8 +80,8 @@ async fn publish(
     let (is_code, data) = match (&options[0].value, options[0].name) {
         (ResolvedValue::Attachment(file), "preset") => {
             ensure!(
-                file.filename.to_ascii_lowercase().ends_with(".json"),
-                "Choose a .json preset export."
+                preset_filename(&file.filename),
+                "Choose a .json or .crosshair preset export."
             );
             ensure!(
                 file.size as usize <= limit,
