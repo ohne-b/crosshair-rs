@@ -342,6 +342,12 @@ pub struct Rectangle {
     pub color: Color,
 }
 
+impl Rectangle {
+    pub fn max_radius(&self) -> f32 {
+        self.width.min(self.height) / 2.0
+    }
+}
+
 impl Default for Rectangle {
     fn default() -> Self {
         Self {

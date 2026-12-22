@@ -207,12 +207,7 @@ fn validate_layer_inner(layer: &Layer, assets: Option<&BTreeMap<Id, Asset>>) -> 
         Content::Rectangle(value) => {
             number(value.width, 0.0, 1024.0, "rectangle.width")?;
             number(value.height, 0.0, 1024.0, "rectangle.height")?;
-            number(
-                value.radius,
-                0.0,
-                value.width.min(value.height) / 2.0,
-                "rectangle.radius",
-            )?;
+            number(value.radius, 0.0, value.max_radius(), "rectangle.radius")?;
         }
         Content::Ellipse(value) | Content::Triangle(value) => {
             number(value.width, 0.0, 1024.0, "shape.width")?;
