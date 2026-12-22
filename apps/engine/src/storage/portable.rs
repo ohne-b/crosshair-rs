@@ -305,7 +305,7 @@ fn decode(
         staged: &mut staged,
     }
     .deserialize(&mut decoder)?;
-    quota.set(1024);
+    quota.set(MAX_PORTABLE_BYTES);
     decoder.end()?;
     validate_state(&imported.state)?;
     ensure!(
@@ -573,10 +573,11 @@ impl<'de> Visitor<'de> for PortableSeed<'_> {
                         staged: self.staged,
                     })?;
                 }
+                "format" | "version" | "kind" | "state" | "assets" => {
+                    return Err(de::Error::custom("Duplicate portable document field"));
+                }
                 _ => {
-                    return Err(de::Error::custom(
-                        "Unknown or duplicate portable document field",
-                    ));
+                    map.next_value::<de::IgnoredAny>()?;
                 }
             }
         }

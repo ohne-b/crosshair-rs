@@ -129,7 +129,9 @@ Invalid or nonfinite input leaves the last valid value until editing finishes.
 
 ### Imports and limits
 
-**Portable JSON** embeds assets. Validate the entire graph and remap IDs before
+**Portable JSON** embeds assets. Readers ignore optional metadata at the
+document root. Reject duplicate required fields and unsupported versions.
+Keep embedded state and asset records strict to avoid silently losing data. Validate the entire graph and remap IDs before
 one atomic merge. Render new presets at every reachable scale and existing
 presets at newly introduced scales. Replace all checks every combination
 and requires confirmation and a backup. The storage

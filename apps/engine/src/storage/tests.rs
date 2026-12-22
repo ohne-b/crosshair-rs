@@ -879,3 +879,26 @@ fn import_checks_new_scales_against_existing_presets_and_new_presets_at_existing
     }
     Ok(())
 }
+
+#[test]
+fn portable_metadata_and_whitespace_do_not_hide_invalid_content() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let state = AppState::default();
+    let path = exports.path().join("all.json");
+    store.export(&state, ExportKind::All, &path, &mut renderer)?;
+    let document = fs::read_to_string(&path)?;
+    let extended = document.replacen('{', r#"{"exportedBy":{"version":1},"#, 1);
+    fs::write(&path, format!("{extended}{}", " ".repeat(2048)))?;
+    import_file(&mut store, &state, &mut renderer, &path, false)?;
+    for invalid in [
+        extended.replacen('{', r#"{"version":5,"#, 1),
+        format!("{extended} {{}}"),
+    ] {
+        fs::write(&path, invalid)?;
+        assert!(import_file(&mut store, &state, &mut renderer, &path, false).is_err());
+    }
+    Ok(())
+}
