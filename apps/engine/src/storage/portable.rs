@@ -349,17 +349,12 @@ fn merge_import(
 ) -> Result<AppState> {
     let (candidate, mappings) = merge(current, imported.state, imported.kind, replace)?;
     validate_state(&candidate)?;
-    // Check each reachable scale: floor/ceil pixel bounds can differ even for
-    // almost-equal scales when a transformed origin lands between pixels.
-    let scales: BTreeSet<_> = candidate
-        .profiles
-        .iter()
-        .flat_map(|profile| {
-            std::iter::once(profile.scale)
-                .chain(profile.positions.iter().map(|position| position.scale))
-        })
-        .map(f32::to_bits)
-        .chain(std::iter::once(1.0f32.to_bits()))
+    // A merge appends presets and profiles without modifying existing ones.
+    // Recheck old presets only at newly reachable scales. Replacements check every pair.
+    let scales = super::render_scales(&candidate);
+    let new_scales: BTreeSet<_> = scales
+        .difference(&super::render_scales(current))
+        .copied()
         .collect();
     let source = |id| -> Result<AssetData> {
         if current.assets.contains_key(&id) {
@@ -371,8 +366,13 @@ fn merge_import(
             .context("Imported asset mapping is missing")?;
         staged.read(*original)
     };
-    for preset in &candidate.presets {
-        for scale in &scales {
+    for (index, preset) in candidate.presets.iter().enumerate() {
+        let required = if replace || index >= current.presets.len() {
+            &scales
+        } else {
+            &new_scales
+        };
+        for scale in required {
             crate::overlay::render::validate_animation_bounds(
                 renderer,
                 preset,

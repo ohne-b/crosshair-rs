@@ -328,19 +328,6 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
     })
 }
 
-fn scales(state: &AppState) -> BTreeSet<u32> {
-    std::iter::once(1.0f32.to_bits())
-        .chain(state.profiles.iter().flat_map(|profile| {
-            std::iter::once(profile.scale.to_bits()).chain(
-                profile
-                    .positions
-                    .iter()
-                    .map(|position| position.scale.to_bits()),
-            )
-        }))
-        .collect()
-}
-
 fn validate_library(store: &Store, renderer: &mut Renderer, state: &AppState) -> Result<()> {
     for preset in &state.presets {
         validate_preset_scales(store, renderer, state, preset)?;
@@ -354,7 +341,7 @@ fn validate_preset_scales(
     state: &AppState,
     preset: &Preset,
 ) -> Result<()> {
-    for scale in scales(state) {
+    for scale in crate::storage::render_scales(state) {
         crate::overlay::render::validate_animation_bounds(renderer, preset, f32::from_bits(scale))?;
         renderer.render(preset, f32::from_bits(scale), &|id| {
             store.read_asset(state, id)

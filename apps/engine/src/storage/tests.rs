@@ -856,3 +856,26 @@ fn near_limit_portable_backup_round_trip() -> Result<()> {
     assert_eq!(target.load()?, restored);
     Ok(())
 }
+
+#[test]
+fn import_checks_new_scales_against_existing_presets_and_new_presets_at_existing_scales()
+-> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let mut large = AppState::default();
+    large.presets[0].layers[0].content = Content::Rectangle(crosshair_core::Rectangle {
+        width: 600.0,
+        height: 8.0,
+        ..Default::default()
+    });
+    let mut scaled = AppState::default();
+    scaled.profiles[0].scale = 2.0;
+    let path = exports.path().join("import.json");
+    for (current, imported) in [(&large, &scaled), (&scaled, &large)] {
+        store.export(imported, ExportKind::All, &path, &mut renderer)?;
+        assert!(import_file(&mut store, current, &mut renderer, &path, false).is_err());
+    }
+    Ok(())
+}

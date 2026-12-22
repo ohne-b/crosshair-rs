@@ -130,7 +130,9 @@ Invalid or nonfinite input leaves the last valid value until editing finishes.
 ### Imports and limits
 
 **Portable JSON** embeds assets. Validate the entire graph and remap IDs before
-one atomic merge. Replace all requires confirmation and a backup. The storage
+one atomic merge. Render new presets at every reachable scale and existing
+presets at newly introduced scales. Replace all checks every combination
+and requires confirmation and a backup. The storage
 worker locks a staged preset against changes and deletion, validates it and
 renders the preview from embedded assets. Commit the same bytes. Renaming
 affects only the new copy. Cancel releases the lease.
