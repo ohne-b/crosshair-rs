@@ -23,6 +23,11 @@ test('release versions preserve SemVer order in unsigned MSIX package versions',
 test('notes have a single generated comparison and issue footer', () => {
   assert.equal(releaseNotes('- Fixed a bug.\r\n- Improved rendering.'), '- Fixed a bug.\n- Improved rendering.');
   for (const value of ['', '# Changes', 'Changelog: link', '- Changelog: duplicate', '- Fixed.\nReport an issue']) assert.throws(() => releaseNotes(value));
+  const note = '- fix: Repair the Open an issue button and Report issue link.';
+  assert.equal(releaseNotes(note), note);
+  const section = '## v1.2.3\n\n' + note + '\n';
+  assert.ok(notesFor('1.2.3', section).startsWith(note));
+  assert.throws(() => notesFor('1.2.3', section.repeat(2)));
   const body = releaseBody('- Fixed.', '1.2.3', '1.2.2');
   assert.equal(body.match(/Changelog:/g).length, 1);
   assert.equal(body.match(/open an issue/g).length, 1);
@@ -131,6 +136,10 @@ test('release asset verification rejects changed installers, missing files and e
     const sumsPath = join(directory, 'SHA256SUMS');
     const originalUnified = readFileSync(unifiedPath);
     const sums = readFileSync(sumsPath, 'utf8');
+    const reordered = JSON.stringify(Object.fromEntries(Object.entries(unified).reverse()));
+    writeFileSync(unifiedPath, reordered);
+    writeFileSync(sumsPath, sums.replace(digest(originalUnified), digest(reordered)));
+    verifyAssets(directory, version);
     unified.platforms['windows-x86_64-nsis'].url += '?other';
     const changed = JSON.stringify(unified);
     writeFileSync(unifiedPath, changed);

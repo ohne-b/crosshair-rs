@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -38,7 +39,7 @@ export function packageVersion(value) {
 
 export function releaseNotes(notes) {
   const text = notes.replaceAll('\r\n', '\n').trim();
-  if (!text.startsWith('- ') || text.length > 16000 || /Changelog:|open an issue|report (?:an )?issue/i.test(text) ||
+  if (!text.startsWith('- ') || text.length > 16000 || /^(?:- |  )?(?:Changelog:\s|Please \[open an issue\]\()/im.test(text) ||
       text.split('\n').some(line => line && !/^(?:- |  )/.test(line))) {
     throw new Error('Release notes must contain concise Markdown bullets, without headings or generated footers.');
   }
@@ -175,15 +176,18 @@ function prepare(next) {
 
 export function notesFor(value, content = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')) {
   releaseVersion(value);
-  const heading = `## [v${value}](${url}/releases/tag/v${value}) `;
-  const start = content.indexOf(heading);
-  if (start < 0 || content.indexOf(heading, start + 1) >= 0) throw new Error('Exactly one changelog entry is required.');
-  const following = content.slice(content.indexOf('\n', start) + 1).split(/^## /m);
+  const sections = content.split(/^##[ \t]+/m).slice(1).map(section => {
+    const [heading, ...lines] = section.split(/\r?\n/);
+    const version = heading.match(/^(?:\[v?([^\]]+)\]|v?(\S+))/);
+    return { tag: version?.[1] ?? version?.[2], notes: lines.join('\n') };
+  });
+  const index = sections.findIndex(section => section.tag === value);
+  const following = sections.slice(index + 1);
+  if (index < 0 || following.some(section => section.tag === value)) throw new Error('Exactly one changelog entry is required.');
   const includePrereleases = Boolean(semver.prerelease(value));
-  const previous = following.slice(1)
-    .map(section => section.match(/^\[v([^\]]+)\]/)?.[1])
-    .find(tag => tag && (includePrereleases || !semver.prerelease(tag)));
-  return releaseBody(following[0], value, previous);
+  const previous = following.map(section => section.tag)
+    .find(tag => semver.valid(tag) && (includePrereleases || !semver.prerelease(tag)));
+  return releaseBody(sections[index].notes, value, previous);
 }
 
 function api(path) { return JSON.parse(run('gh', ['api', path])); }
@@ -243,16 +247,16 @@ export function verifyAssets(directory, value) {
     if (!match || !expected.includes(match[2]) || names.includes(match[2]) || digest(readFileSync(join(directory, match[2]))) !== match[1]) throw new Error('Release checksum verification failed.');
     names.push(match[2]);
   }
-  if (JSON.stringify(names.sort()) !== JSON.stringify(expected) ||
-      JSON.stringify(readdirSync(directory).sort()) !== JSON.stringify([...expected, 'SHA256SUMS'].sort())) throw new Error('Unexpected or missing release assets.');
+  if (!isDeepStrictEqual(names.sort(), expected) ||
+      !isDeepStrictEqual(readdirSync(directory).sort(), [...expected, 'SHA256SUMS'].sort())) throw new Error('Unexpected or missing release assets.');
   const actual = json(join(directory, 'latest.json'));
   const artifact = actual.platforms?.['windows-x86_64-nsis'];
   const generated = manifest(value, Buffer.from(artifact.signature, 'base64').toString('utf8'), actual.pub_date);
-  if (JSON.stringify(actual) !== JSON.stringify(generated)) throw new Error('Updater metadata does not match the signed release.');
+  if (!isDeepStrictEqual(actual, generated)) throw new Error('Updater metadata does not match the signed release.');
   const unified = json(join(directory, 'latest-v2.json'));
   const signatures = Object.fromEntries(Object.keys(linuxPackages).map(domain =>
     [domain, Buffer.from(unified.platforms[domain].signature, 'base64').toString('utf8')]));
-  if (JSON.stringify(unified) !== JSON.stringify(unifiedManifest(generated, signatures))) {
+  if (!isDeepStrictEqual(unified, unifiedManifest(generated, signatures))) {
     throw new Error('Unified updater metadata does not match the signed release.');
   }
 }
