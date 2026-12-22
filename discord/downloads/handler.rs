@@ -21,7 +21,7 @@ const CROSSHAIR: Product = Product {
     name: "crosshair-rs",
     logo: include_str!("logo.svg"),
     accent: "#f97316",
-    banner: "crosshair-downloads-v3.png",
+    banner: "crosshair-downloads-v4.png",
 };
 
 #[derive(Deserialize)]
@@ -40,8 +40,14 @@ struct Asset {
     browser_download_url: String,
 }
 
+const WINDOWS: &str = "windows-x64-setup.exe";
+const LINUX: [(&str, &str); 2] = [
+    ("AppImage", "linux-x64.AppImage"),
+    ("Debian", "linux-x64.deb"),
+];
+
 impl Release {
-    fn installer(&self, product: &Product) -> Option<&Asset> {
+    fn installer(&self, product: &Product, suffix: &str) -> Option<&Asset> {
         let version = self.tag_name.strip_prefix('v')?;
         if self.draft
             || !version
@@ -51,7 +57,7 @@ impl Release {
             return None;
         }
         let repo = product.name;
-        let name = format!("{repo}-{version}-windows-x64-setup.exe");
+        let name = format!("{repo}-{version}-{suffix}");
         let url = format!(
             "https://github.com/ohne-b/{repo}/releases/download/{}/{name}",
             self.tag_name
@@ -81,7 +87,7 @@ async fn releases(client: &reqwest::Client, product: &Product) -> Result<[Option
         for release in releases {
             let slot = &mut latest[usize::from(release.prerelease)];
             if release.published_at.is_some()
-                && release.installer(product).is_some()
+                && release.installer(product, WINDOWS).is_some()
                 && slot
                     .as_ref()
                     .is_none_or(|old| release.published_at > old.published_at)
@@ -110,13 +116,39 @@ fn newer_prerelease(tag: &str, stable: Option<&str>) -> bool {
     })
 }
 
-fn buttons(product: &Product, latest: &[Option<Release>; 2]) -> Vec<CreateButton> {
-    ["Download stable", "Download prerelease"]
-        .into_iter()
-        .zip(latest)
-        .filter_map(|(label, release)| {
-            let asset = release.as_ref()?.installer(product)?;
-            Some(CreateButton::new_link(&asset.browser_download_url).label(label))
+fn download_rows(product: &Product, latest: &[Option<Release>; 2]) -> Vec<CreateActionRow> {
+    latest
+        .iter()
+        .flatten()
+        .filter_map(|release| {
+            let windows = release.installer(product, WINDOWS)?;
+            let channel = if release.prerelease {
+                "prerelease"
+            } else {
+                "stable"
+            };
+            let mut buttons = Vec::new();
+            if product.name == CROSSHAIR.name {
+                for (label, suffix) in LINUX {
+                    if let Some(asset) = release.installer(product, suffix) {
+                        buttons.push(
+                            CreateButton::new_link(&asset.browser_download_url)
+                                .label(format!("{label} {channel}")),
+                        );
+                    }
+                }
+            }
+            let label = if buttons.is_empty() {
+                "Download"
+            } else {
+                "Windows"
+            };
+            buttons.insert(
+                0,
+                CreateButton::new_link(&windows.browser_download_url)
+                    .label(format!("{label} {channel}")),
+            );
+            Some(CreateActionRow::Buttons(buttons))
         })
         .collect()
 }
@@ -193,13 +225,12 @@ async fn update_post(
     message: Option<Message>,
 ) -> Result<()> {
     let latest = releases(client, product).await?;
-    let buttons = buttons(product, &latest);
-    ensure!(!buttons.is_empty(), "no published Windows installer");
-    let components = vec![CreateActionRow::Buttons(buttons)];
+    let components = download_rows(product, &latest);
+    ensure!(!components.is_empty(), "no published Windows installer");
     let banner = || -> Result<CreateAttachment> {
         let stable = latest[0].as_ref().map(|r| r.tag_name.as_str());
         let pre = latest[1].as_ref().map(|r| r.tag_name.as_str());
-        let mut description = format!("{} Windows x64.", product.name);
+        let mut description = format!("{} x64.", product.name);
         if let Some(v) = stable {
             description.push_str(&format!(" Stable {v}."));
         }
@@ -270,9 +301,26 @@ fn installer_requires_the_published_repo_asset() {
             ),
         }],
     };
-    assert!(release.installer(&CROSSHAIR).is_some());
+    assert!(release.installer(&CROSSHAIR, WINDOWS).is_some());
+    for (_, suffix) in LINUX {
+        let name = format!("crosshair-rs-1.0-rc.1-{suffix}");
+        release.assets.push(Asset {
+            browser_download_url: format!(
+                "https://github.com/ohne-b/crosshair-rs/releases/download/v1.0-rc.1/{name}"
+            ),
+            state: "uploaded".into(),
+            name,
+        });
+    }
+    let mut latest = [None, Some(release)];
+    let rows = serde_json::to_value(download_rows(&CROSSHAIR, &latest)).unwrap();
+    let buttons = &rows[0]["components"];
+    assert_eq!(buttons[0]["label"], "Windows prerelease");
+    assert_eq!(buttons[1]["label"], "AppImage prerelease");
+    assert_eq!(buttons[2]["label"], "Debian prerelease");
+    let mut release = latest[1].take().unwrap();
     release.assets[0].browser_download_url = "https://example.org/file".into();
-    assert!(release.installer(&CROSSHAIR).is_none());
+    assert!(release.installer(&CROSSHAIR, WINDOWS).is_none());
 }
 fn render_banner(
     product: &Product,
@@ -303,7 +351,7 @@ fn render_banner(
         <rect width="960" height="244" fill="#141619"/>{logo}
         <g font-family="Manrope" fill="#f1f1ef">
         <text x="120" y="70" font-size="38" font-weight="700">{name}</text>
-        <text x="916" y="64" text-anchor="end" font-size="21" fill="#a3a5a8">Windows x64</text>
+        <text x="916" y="64" text-anchor="end" font-size="21" fill="#a3a5a8">x64</text>
         <path d="M40 110H920" stroke="#383b40"/>
         {columns}</g></svg>"##,
     );
@@ -361,11 +409,11 @@ fn clipp_alpha_has_only_a_prerelease_button() {
             ),
         }],
     };
-    assert!(release.installer(&CROSSHAIR).is_none());
-    let row = buttons(&CLIPP, &[None, Some(release)]);
+    assert!(release.installer(&CROSSHAIR, WINDOWS).is_none());
+    let row = download_rows(&CLIPP, &[None, Some(release)]);
     assert_eq!(row.len(), 1);
     assert_eq!(
-        serde_json::to_value(row).unwrap()[0]["label"],
+        serde_json::to_value(row).unwrap()[0]["components"][0]["label"],
         "Download prerelease"
     );
     let png = render_banner(&CLIPP, None, Some("v0.1.0-alpha.5")).unwrap();
