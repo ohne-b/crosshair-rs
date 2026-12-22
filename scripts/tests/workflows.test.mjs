@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchesGlob } from 'node:path/posix';
 import { parse } from 'yaml';
+import { validateWorkflow } from '../validate-workflows.mjs';
 
 const workflow = name => parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 
@@ -53,4 +54,20 @@ test('deployment and release workflows stay manual while validation remains manu
     assert.ok(Object.hasOwn(workflow(name).on, 'workflow_dispatch'));
     assert.deepEqual(workflow(name).on.push.branches, ['main']);
   }
+});
+
+test('automatic checks can use pinned nested actions and either supported shell', () => {
+  const action = { uses: `owner/repo/actions/build@${'a'.repeat(40)}` };
+  const job = { 'runs-on': 'ubuntu-latest', steps: [action, { run: 'true', shell: 'bash' }] };
+  const check = () => validateWorkflow('lint.yml', {
+    on: ['push'], permissions: { contents: 'read' }, jobs: { lint: job },
+  });
+  assert.equal(check().get('lint.yml-lint-1.sh'), 'true');
+  job.steps[1].shell = 'pwsh';
+  assert.equal(check().get('lint.yml-lint-1.ps1'), 'true');
+  job.environment = 'prod';
+  assert.throws(check, /manually dispatched/);
+  delete job.environment;
+  action.uses = 'owner/repo/actions/build@main';
+  assert.throws(check, /pin action/);
 });
