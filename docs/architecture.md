@@ -529,12 +529,12 @@ explicit user action.
   from GitHub Releases. Prefer `latest-v2.json` within that release, then
   `latest.json`. Ignore drafts and unrelated releases. Keep suffixes,
   require tag and manifest versions to agree and never downgrade. Limit each
-  page to 100 entries and 2 MiB, with ten pages and 20 seconds total. Fail on
+  page to 100 entries and 2 MiB, with 20 MiB and 20 seconds total. Fail on
   truncated history. Change channels only while idle, block checks during
   commit and clear the previous offer after success.
 - **Verification.** Cap metadata at 64 KiB. Schema 2 uses
-  `platforms.windows-x86_64-nsis`. Check version, notes link, publication date
-  and exact release URL for `crosshair-rs-VERSION-windows-x64-setup.exe`.
+  `platforms.windows-x86_64-nsis`. Ignore display metadata such as notes and dates.
+  Check the version and exact release URL for `crosshair-rs-VERSION-windows-x64-setup.exe`.
   Allow only official GitHub asset redirect hosts. Verify the base64 Minisign
   signature with the compiled public key and require trusted comment
   `desktop:VERSION`. Key rotation needs a reviewed trust transition.

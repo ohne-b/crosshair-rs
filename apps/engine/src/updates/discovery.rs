@@ -11,7 +11,7 @@ use super::{
 
 pub const API: &str = "https://api.github.com/repos/ohne-b/crosshair-rs/releases";
 const MAX_API: u64 = 2 * 1024 * 1024;
-pub const MAX_PAGES: usize = 10;
+const MAX_HISTORY: u64 = 20 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct Release {
@@ -83,15 +83,17 @@ fn discover(
     }
 
     let mut latest = None;
-    for page in 1..=MAX_PAGES {
-        let bytes = fetch(&format!("{API}?per_page=100&page={page}"), MAX_API)?;
+    let mut remaining = MAX_HISTORY;
+    for page in 1.. {
+        ensure!(remaining > 0, "Release history exceeds the download budget");
+        let bytes = fetch(
+            &format!("{API}?per_page=100&page={page}"),
+            MAX_API.min(remaining),
+        )?;
+        remaining -= bytes.len() as u64;
         if !latest_in_page(&bytes, &mut latest)? {
             break;
         }
-        ensure!(
-            page < MAX_PAGES,
-            "GitHub release history exceeds the update check limit"
-        );
     }
     let Some((version, filename)) = latest else {
         return Ok(None);
@@ -163,7 +165,13 @@ pub(super) fn checked_manifest(
 
 pub fn api_target(url: &str) -> Option<String> {
     if url == format!("{API}/latest")
-        || (1..=MAX_PAGES).any(|page| url == format!("{API}?per_page=100&page={page}"))
+        || url
+            .strip_prefix(&format!("{API}?per_page=100&page="))
+            .is_some_and(|page| {
+                !page.is_empty()
+                    && !page.starts_with('0')
+                    && page.bytes().all(|b| b.is_ascii_digit())
+            })
     {
         Some(url["https://api.github.com".len()..].into())
     } else {
@@ -243,6 +251,15 @@ mod tests {
     use manifest::tests::release;
 
     #[test]
+    fn presentation_metadata_is_optional() {
+        let mut value = serde_json::to_value(release()).unwrap();
+        Manifest::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+        value["notes"] = "Read the changelog".into();
+        value["pub_date"] = "2026-12-01T10:00:00.000Z".into();
+        Manifest::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+
+    #[test]
     fn stable_falls_back_only_on_missing_metadata() {
         let release = release();
         for filename in manifest::FILENAMES {
@@ -308,11 +325,24 @@ mod tests {
                 calls += 1;
                 assert_eq!(url, format!("{API}?per_page=100&page={calls}"));
                 assert_eq!(limit, MAX_API);
-                Ok(full.clone())
+                Ok(if calls <= 10 {
+                    full.clone()
+                } else {
+                    b"[]".to_vec()
+                })
+            })
+            .unwrap()
+            .is_none()
+        );
+        assert_eq!(calls, 11);
+        assert!(
+            discover(true, |_, limit| {
+                let mut page = full.clone();
+                page.resize(limit as usize, b' ');
+                Ok(page)
             })
             .is_err()
         );
-        assert_eq!(calls, MAX_PAGES);
     }
 
     #[test]

@@ -26,8 +26,6 @@ pub struct Manifest {
     #[serde(rename = "schemaVersion")]
     pub schema_version: u32,
     pub version: String,
-    pub notes: String,
-    pub pub_date: String,
     pub platforms: Platforms,
 }
 
@@ -104,15 +102,6 @@ impl Manifest {
             "Unsupported update metadata version"
         );
         let version = release_version(&self.version)?;
-        ensure!(
-            self.notes
-                == format!(
-                    "[Check release notes on GitHub]({RELEASES}tag/v{})",
-                    self.version
-                ),
-            "Unexpected release notes link"
-        );
-        ensure!(valid_date(&self.pub_date), "Invalid release date");
         #[cfg(windows)]
         self.validate_artifact(self.artifact(), "windows-x64-setup.exe", "desktop")?;
         #[cfg(target_os = "linux")]
@@ -295,45 +284,6 @@ fn verify_payload(
     Ok((size, format!("{:x}", hash.finalize())))
 }
 
-fn valid_date(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 20
-        || !bytes.iter().enumerate().all(|(i, c)| match i {
-            4 | 7 => *c == b'-',
-            10 => *c == b'T',
-            13 | 16 => *c == b':',
-            19 => *c == b'Z',
-            _ => c.is_ascii_digit(),
-        })
-    {
-        return false;
-    }
-    let year: u32 = value[..4].parse().unwrap();
-    let month: usize = value[5..7].parse().unwrap();
-    let day: u32 = value[8..10].parse().unwrap();
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let lengths = [
-        31,
-        if leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    (1..=12).contains(&month)
-        && day > 0
-        && day <= lengths[month - 1]
-        && &value[11..13] <= "23"
-        && &value[14..16] <= "59"
-        && &value[17..19] <= "59"
-}
-
 /// Only these constant hosts ever reach the HTTP client. Paths are kept separate from
 /// hosts so URI normalization cannot turn untrusted path text into an origin.
 pub fn request_target(url: &str, initial: &str, redirect: bool) -> Result<(&'static str, String)> {
@@ -433,8 +383,6 @@ pub(super) mod tests {
         Manifest {
             schema_version: 2,
             version: "1.2.3".into(),
-            notes: format!("[Check release notes on GitHub]({RELEASES}tag/v1.2.3)"),
-            pub_date: "2026-12-01T10:00:00Z".into(),
             platforms: Platforms::AppImage(artifact),
         }
     }
