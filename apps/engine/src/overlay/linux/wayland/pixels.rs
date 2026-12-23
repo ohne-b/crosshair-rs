@@ -46,11 +46,12 @@ impl Placement {
         }
     }
 
-    fn paint(&self, raster: &Raster, pixels: &mut Vec<u8>) {
+    fn paint(&self, raster: Option<&Raster>, pixels: &mut Vec<u8>) {
         let [w, h] = self.size;
         let [left, top] = self.padding;
         pixels.clear();
         pixels.resize(w * h * 4, 0);
+        let Some(raster) = raster else { return };
         let source_stride = raster.width as usize * 4;
         for (src, dst) in raster
             .pixels
@@ -87,7 +88,7 @@ impl Buffers {
         shm: &wl_shm::WlShm,
         qh: &QueueHandle<Desktop>,
         placement: &Placement,
-        raster: &Raster,
+        raster: Option<&Raster>,
     ) -> Result<Option<&wl_buffer::WlBuffer>> {
         let Some(slot) = self
             .slots
@@ -158,10 +159,12 @@ mod tests {
                     assert_eq!(p.margin[i] * scale + p.padding[i] as i32 * 120, start * 120);
                 }
                 let mut pixels = vec![255; 256];
-                p.paint(&dot(), &mut pixels);
+                p.paint(Some(&dot()), &mut pixels);
                 let offset = (p.padding[0] + p.padding[1] * p.size[0]) * 4;
                 assert_eq!(&pixels[offset..offset + 4], &[2, 4, 8, 10]);
                 assert_eq!(pixels.iter().filter(|v| **v != 0).count(), 4);
+                p.paint(None, &mut pixels);
+                assert_eq!(pixels, vec![0; p.size[0] * p.size[1] * 4]);
             }
         }
     }

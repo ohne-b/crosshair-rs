@@ -262,15 +262,13 @@ mod tests {
         let mut visible = baseline;
         visible[3..6].copy_from_slice(&[255, 0, 0]);
         assert_ne!(visible, baseline);
-        overlay.present(
-            Arc::new(Raster {
-                width: 1,
-                height: 1,
-                origin: [0; 2],
-                pixels: vec![255, 0, 0, 255],
-            }),
-            [x, y],
-        );
+        let dot = Arc::new(Raster {
+            width: 1,
+            height: 1,
+            origin: [0; 2],
+            pixels: vec![255, 0, 0, 255],
+        });
+        overlay.present(dot.clone(), [x, y]);
         wait_for(visible)?;
         if let Some((conn, index)) = &x11 {
             let root = conn.setup().roots[*index].root;
@@ -295,6 +293,10 @@ mod tests {
             }
             assert!(found, "Missing X11 overlay window");
         }
+        overlay.hide();
+        wait_for(baseline)?;
+        overlay.present(dot, [x, y]);
+        wait_for(visible)?;
         overlay.hide();
         wait_for(baseline)
     }

@@ -12,7 +12,10 @@ use wayland_client::{
     backend::WaylandError,
     delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
-    protocol::{wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface},
+    protocol::{
+        wl_buffer, wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool,
+        wl_surface,
+    },
 };
 use wayland_protocols::wp::{
     fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1},
@@ -75,7 +78,7 @@ pub(super) fn run(inbox: &Arc<Inbox>, notify: &Notify, ready: &mut Ready<'_>) ->
             }
             Some(Update::Hide) => {
                 desktop.frame = None;
-                desktop.layer = None;
+                desktop.redraw = true;
             }
             None => {}
         }
@@ -120,6 +123,15 @@ struct Surface {
     fractional: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     scale: Option<i32>,
     configured: bool,
+    visible: Option<Placement>,
+}
+
+impl Surface {
+    fn commit(&self, buffer: &wl_buffer::WlBuffer) {
+        self.surface.attach(Some(buffer), 0, 0);
+        self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+        self.surface.commit();
+    }
 }
 
 impl Drop for Surface {
@@ -237,11 +249,27 @@ impl Desktop {
             fractional,
             scale: None,
             configured: false,
+            visible: None,
         }
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>) -> Result<()> {
-        let Some(frame) = self.frame.as_ref().filter(|_| self.redraw) else {
+        if !self.redraw {
+            return Ok(());
+        }
+        let Some(frame) = &self.frame else {
+            // Unmapping can trigger a compositor fade. Clear the mapped surface
+            // once, retrying on buffer release if both slots are busy.
+            if let Some(layer) = &mut self.layer
+                && let Some(placement) = &layer.visible
+            {
+                let Some(buffer) = self.buffers.write(&self.shm, qh, placement, None)? else {
+                    return Ok(());
+                };
+                layer.commit(buffer);
+                layer.visible = None;
+            }
+            self.redraw = false;
             return Ok(());
         };
         let index = (frame.center[0] + OUTPUT_STRIDE / 2).div_euclid(OUTPUT_STRIDE);
@@ -257,17 +285,18 @@ impl Desktop {
             self.layer = Some(self.create_surface(output, qh));
             return Ok(());
         }
-        let layer = self.layer.as_ref().unwrap();
+        let output_scale = output.scale * 120;
+        let layer = self.layer.as_mut().unwrap();
         if !layer.configured {
             return Ok(());
         }
         let mut origin = frame.origin();
         origin[0] -= index * OUTPUT_STRIDE;
-        let scale = layer.scale.unwrap_or(output.scale * 120);
+        let scale = layer.scale.unwrap_or(output_scale);
         let placement = Placement::new(origin, &frame.raster, scale);
         let Some(buffer) = self
             .buffers
-            .write(&self.shm, qh, &placement, &frame.raster)?
+            .write(&self.shm, qh, &placement, Some(&frame.raster))?
         else {
             // A release will wake the queue. Keep only the latest requested frame.
             return Ok(());
@@ -282,9 +311,8 @@ impl Desktop {
         layer
             .role
             .set_margin(placement.margin[1], 0, 0, placement.margin[0]);
-        layer.surface.attach(Some(buffer), 0, 0);
-        layer.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
-        layer.surface.commit();
+        layer.commit(buffer);
+        layer.visible = Some(placement);
         self.redraw = false;
         Ok(())
     }
@@ -309,6 +337,13 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Desktop {
             }
             wl_registry::Event::GlobalRemove { name } => {
                 if let Some(output) = state.outputs.remove(&name) {
+                    if state
+                        .layer
+                        .as_ref()
+                        .is_some_and(|s| s.output == output.proxy)
+                    {
+                        state.layer = None;
+                    }
                     if output.proxy.version() >= 3 {
                         output.proxy.release();
                     }
