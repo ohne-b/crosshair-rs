@@ -88,7 +88,7 @@ impl Runtime {
                     }
                     After::ReadStartup => {
                         self.app.status.startup_enabled = None;
-                        eprintln!("Windows startup status could not be read: {error:#}");
+                        eprintln!("Startup status could not be read: {error:#}");
                     }
                     _ => {}
                 }

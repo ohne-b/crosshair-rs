@@ -495,8 +495,9 @@ keep its draft. Disconnects never trigger automatic respawn.
 - **Startup.** The installed user's Run entry starts the engine with `--startup`.
   Launch at sign-in defaults off and show-on-launch defaults on. Crash recovery
   and updates restore visibility. Read Windows startup approval on demand.
-  Reconcile imports and changes on the storage worker and roll back the Windows
-  entry if saving fails.
+  Reconcile imports and changes on the storage worker. If saving fails, restore
+  the Windows registration or the previous Linux autostart file contents. Leave
+  intervening desktop edits in place and report the rollback failure on Linux.
 - **Activation.** Channel-specific URI handlers launch fixed editor or engine
   executables. The engine opens the registered widget through Game Bar.
 - **Diagnostics.** Help works offline. Collect a Windows snapshot only on

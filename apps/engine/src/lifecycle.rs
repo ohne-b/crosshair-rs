@@ -144,11 +144,9 @@ impl Options {
 }
 
 pub fn with_startup<T>(enabled: bool, operation: impl FnOnce() -> Result<T>) -> Result<T> {
-    let was_enabled = request_startup(Some(enabled))?;
+    let rollback = apply_startup(enabled)?;
     operation().map_err(|error| {
-        if enabled != was_enabled
-            && let Err(rollback) = request_startup(Some(was_enabled))
-        {
+        if let Err(rollback) = rollback() {
             return error.context(format!(
                 "Startup could not be restored after this failure: {rollback:#}"
             ));

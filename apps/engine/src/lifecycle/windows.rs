@@ -14,7 +14,17 @@ use crosshair_platform::desktop::{Channel, current_installation, local_app_data,
 use crosshair_platform::identity::wide;
 use std::os::windows::process::CommandExt;
 
-pub(super) fn request_startup(enabled: Option<bool>) -> Result<bool> {
+pub(super) fn apply_startup(enabled: bool) -> Result<impl FnOnce() -> Result<()>> {
+    let previous = request_startup(Some(enabled))?;
+    Ok(move || {
+        if enabled != previous {
+            request_startup(Some(previous))?;
+        }
+        Ok(())
+    })
+}
+
+fn request_startup(enabled: Option<bool>) -> Result<bool> {
     let Some(app) = current_installation()? else {
         ensure!(
             enabled == Some(false),
