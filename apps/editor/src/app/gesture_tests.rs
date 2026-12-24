@@ -1,20 +1,13 @@
+use super::test_support::{app, click, key, pointer, test_pick_map, test_window};
 use super::*;
 use crate::{FieldGroup, FieldRow};
 use slint::{
     Model,
-    platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*},
+    platform::{Key, WindowEvent},
 };
 
 fn window() -> AppWindow {
-    struct Headless;
-    impl Platform for Headless {
-        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-            Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-        }
-    }
-    slint::platform::set_platform(Box::new(Headless)).unwrap();
-    let ui = AppWindow::new().unwrap();
-    ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+    let ui = test_window();
     let store = ui.global::<Store>();
     store.set_page(1);
     store.set_document_open(true);
@@ -22,14 +15,6 @@ fn window() -> AppWindow {
     store.on_format_number(|value| crate::features::designer::format_number(value).into());
     ui.show().unwrap();
     ui
-}
-
-pub(super) fn app(ui: &AppWindow) -> App {
-    App::new(
-        ui,
-        Client::disconnected_for_test(),
-        preview::Preview::idle_for_test(),
-    )
 }
 
 #[test]
@@ -321,41 +306,19 @@ fn startup_toggle_uses_windows_state_and_always_requests_reconciliation() -> Res
     Ok(())
 }
 
-pub(super) fn pointer(ui: &AppWindow, kind: i32, x: f32, y: f32) {
-    let position = slint::LogicalPosition::new(x, y);
-    let button = slint::platform::PointerEventButton::Left;
-    ui.window().dispatch_event(match kind {
-        0 => WindowEvent::PointerPressed { position, button },
-        1 => WindowEvent::PointerMoved { position },
-        2 => WindowEvent::PointerReleased { position, button },
-        _ => unreachable!(),
-    });
-}
-
 #[test]
 fn pointer_clicks_clear_keyboard_focus_styling() {
     let ui = window();
     let store = ui.global::<Store>();
     store.set_connected(true);
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Tab.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Tab.into(),
-    });
+    key(&ui, Key::Tab);
     assert!(store.get_keyboard_navigation());
     // The Designer navigation button keeps focus, but a pointer click must not
     // retain the keyboard highlight when the pointer leaves.
-    pointer(&ui, 0, 28.0, 124.0);
-    pointer(&ui, 2, 28.0, 124.0);
+    click(&ui, 28.0, 124.0);
     pointer(&ui, 1, 600.0, 400.0);
     assert!(!store.get_keyboard_navigation());
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Tab.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Tab.into(),
-    });
+    key(&ui, Key::Tab);
     assert!(store.get_keyboard_navigation());
     ui.hide().unwrap();
 }
@@ -599,8 +562,7 @@ fn animation_enabled_switch_updates_the_live_draft_and_save() -> Result<()> {
     };
     let clean = orange_in_toolbar()?;
     slint::platform::update_timers_and_animations();
-    pointer(&ui, 0, 1238.0, 205.0);
-    pointer(&ui, 2, 1238.0, 205.0);
+    click(&ui, 1238.0, 205.0);
     while let Some(event) = EVENTS.with(|events| events.borrow_mut().pop_front()) {
         app.event(event)?;
     }
@@ -1245,16 +1207,14 @@ fn preview_buttons_pair_pointer_keyboard_and_focus_release_edges() -> Result<()>
             .borrow_mut()
             .push((action.to_string(), value.to_string()))
     });
-    pointer(&ui, 0, 1110.0, 223.0);
-    pointer(&ui, 2, 1110.0, 223.0);
+    click(&ui, 1110.0, 223.0);
     slint::platform::update_timers_and_animations();
     assert!(events.borrow().is_empty());
 
     store.set_can_preview_aim(true);
     store.set_can_preview_fire(true);
     store.set_can_preview_movement(true);
-    pointer(&ui, 0, 1110.0, 223.0);
-    pointer(&ui, 2, 1110.0, 223.0);
+    click(&ui, 1110.0, 223.0);
     slint::platform::update_timers_and_animations();
     assert_eq!(
         &*events.borrow(),
@@ -1281,35 +1241,19 @@ fn preview_buttons_pair_pointer_keyboard_and_focus_release_edges() -> Result<()>
     ui.window().dispatch_event(WindowEvent::KeyPressed {
         text: Key::Space.into(),
     });
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Tab.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Tab.into(),
-    });
+    key(&ui, Key::Tab);
     slint::platform::update_timers_and_animations();
     assert!(
         events.borrow().iter().any(|(_, value)| value == "fire-up"),
         "Moving focus must release held preview input: {:?}",
         events.borrow()
     );
-    pointer(&ui, 0, 1030.0, 223.0);
-    pointer(&ui, 2, 1030.0, 223.0);
+    click(&ui, 1030.0, 223.0);
     slint::platform::update_timers_and_animations();
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Tab.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Tab.into(),
-    });
+    key(&ui, Key::Tab);
     slint::platform::update_timers_and_animations();
     events.borrow_mut().clear();
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Space.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Space.into(),
-    });
+    key(&ui, Key::Space);
     assert_eq!(
         &*events.borrow(),
         &[
@@ -1319,18 +1263,8 @@ fn preview_buttons_pair_pointer_keyboard_and_focus_release_edges() -> Result<()>
         "Tab reaches each preview button once"
     );
     events.borrow_mut().clear();
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Tab.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Tab.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Space.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Space.into(),
-    });
+    key(&ui, Key::Tab);
+    key(&ui, Key::Space);
     assert_eq!(
         &*events.borrow(),
         &[
@@ -1361,27 +1295,6 @@ fn hidden_layers_remain_editable_and_visibility_is_undoable() -> Result<()> {
     assert!(app.document.draft.as_ref().unwrap().layers[0].visible);
     ui.hide()?;
     Ok(())
-}
-
-pub(super) fn test_pick_map(preset: &Preset) -> Result<crosshair_renderer::CanvasHitMap> {
-    let visible = LayerBounds {
-        left: -64.0,
-        top: -64.0,
-        right: 64.0,
-        bottom: 64.0,
-    };
-    Ok(crosshair_renderer::Renderer::new()?
-        .render_canvas_frame(
-            preset,
-            CanvasView {
-                visible,
-                scale: 8.0,
-            },
-            &|_| anyhow::bail!("Unexpected image"),
-            true,
-            || false,
-        )?
-        .hits)
 }
 
 #[test]
@@ -1990,12 +1903,7 @@ fn numeric_drag_commits_release_position_and_escape_restores_the_start() -> Resu
     assert_eq!(events.borrow().last(), Some(&(26.0, 1)));
     pointer(&ui, 1, 1087.0, 182.0);
     assert_eq!(events.borrow().last(), Some(&(1.0, 1)));
-    let escape: SharedString = Key::Escape.into();
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: escape.clone(),
-    });
-    ui.window()
-        .dispatch_event(WindowEvent::KeyReleased { text: escape });
+    key(&ui, Key::Escape);
     assert_eq!(events.borrow().last(), Some(&(4.0, 4)));
     events.borrow_mut().clear();
     pointer(&ui, 1, 1130.0, 182.0);
@@ -2081,23 +1989,14 @@ fn text_fields_follow_external_values_after_typing() -> Result<()> {
         .on_property_edit(move |_, _, value, phase| {
             recorded.borrow_mut().push((value.to_string(), phase));
         });
-    pointer(&ui, 0, 1120.0, 182.0);
-    pointer(&ui, 2, 1120.0, 182.0);
-    ui.window()
-        .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
-    ui.window()
-        .dispatch_event(WindowEvent::KeyReleased { text: "x".into() });
+    click(&ui, 1120.0, 182.0);
+    key(&ui, "x");
     assert!(!events.borrow().is_empty());
     let mut row = fields.row_data(0).unwrap();
     row.first.value = "Restored".into();
     fields.set_row_data(0, row);
     slint::platform::update_timers_and_animations();
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Return.into(),
-    });
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Return.into(),
-    });
+    key(&ui, Key::Return);
     assert_eq!(events.borrow().last(), Some(&("Restored".into(), 2)));
     ui.hide()?;
     Ok(())
@@ -2161,8 +2060,7 @@ fn color_picker_uses_the_final_pointer_position_on_release() -> Result<()> {
     let recorded = events.clone();
     ui.global::<Store>()
         .on_property_color(move |_, _, value, phase| recorded.borrow_mut().push((value, phase)));
-    pointer(&ui, 0, 1030.0, 182.0);
-    pointer(&ui, 2, 1030.0, 182.0);
+    click(&ui, 1030.0, 182.0);
     // Release can arrive at a different position without an intervening move event.
     for (start, end) in [
         ((780.0, 335.0), (900.0, 335.0)),
@@ -2204,23 +2102,15 @@ fn inspector_choices_follow_restored_document_values() -> Result<()> {
             row.first.selected = value.parse().unwrap();
             updated.set_row_data(0, row);
         });
-    let key = |key: Key| {
-        let text: SharedString = key.into();
-        ui.window()
-            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-        ui.window()
-            .dispatch_event(WindowEvent::KeyReleased { text });
-    };
-    pointer(&ui, 0, 1120.0, 182.0);
-    pointer(&ui, 2, 1120.0, 182.0);
-    key(Key::Escape);
-    key(Key::DownArrow);
+    click(&ui, 1120.0, 182.0);
+    key(&ui, Key::Escape);
+    key(&ui, Key::DownArrow);
     assert_eq!(fields.row_data(0).unwrap().first.selected, 1);
     // Undo or switching layers replaces the authoritative property value.
     let mut row = fields.row_data(0).unwrap();
     row.first.selected = 0;
     fields.set_row_data(0, row);
-    key(Key::DownArrow);
+    key(&ui, Key::DownArrow);
     assert_eq!(fields.row_data(0).unwrap().first.selected, 1);
     ui.hide()?;
     Ok(())

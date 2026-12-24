@@ -11,6 +11,8 @@ mod library_tests;
 mod prompts;
 #[cfg(not(target_arch = "wasm32"))]
 mod renderer;
+#[cfg(test)]
+mod test_support;
 mod view;
 
 use crate::{
@@ -908,38 +910,16 @@ fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::{click, key, test_window};
     use super::*;
+    use slint::platform::{Key, WindowEvent};
 
     #[test]
     fn new_shortcut_records_in_its_own_row_and_can_be_cancelled() {
         use crate::{BindingRow, PresetRow};
         use slint::Model;
-        use slint::platform::{Platform, WindowAdapter, WindowEvent, software_renderer::*};
         use std::time::Duration;
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        fn click(ui: &AppWindow, x: f32, y: f32) {
-            let position = slint::LogicalPosition::new(x, y);
-            for event in [
-                WindowEvent::PointerPressed {
-                    position,
-                    button: slint::platform::PointerEventButton::Left,
-                },
-                WindowEvent::PointerReleased {
-                    position,
-                    button: slint::platform::PointerEventButton::Left,
-                },
-            ] {
-                ui.window().dispatch_event(event);
-            }
-        }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        let ui = test_window();
         let store = ui.global::<Store>();
         store.set_connected(true);
         store.set_page(2);
@@ -1025,25 +1005,13 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         slint::platform::update_timers_and_animations();
         assert!(store.get_capture_id().is_empty());
-        let enter = slint::SharedString::from(slint::platform::Key::Return);
-        ui.window().dispatch_event(WindowEvent::KeyPressed {
-            text: enter.clone(),
-        });
-        ui.window()
-            .dispatch_event(WindowEvent::KeyReleased { text: enter });
+        key(&ui, Key::Return);
         assert_eq!(store.get_capture_id(), "new-shortcut");
         let [x, y, width, height] = region.borrow().unwrap();
         assert!(y > 420.0, "recording must be below the New row: {y}");
         events.borrow_mut().clear();
-        for text in [
-            slint::SharedString::from(slint::platform::Key::Return),
-            " ".into(),
-        ] {
-            ui.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            ui.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
+        key(&ui, Key::Return);
+        key(&ui, " ");
         assert!(
             events.borrow().is_empty(),
             "recording must not reopen the New picker"
@@ -1103,34 +1071,7 @@ mod tests {
 
     #[test]
     fn profile_menu_selects_profiles_and_opens_settings() {
-        use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        fn press(ui: &AppWindow, text: impl Into<SharedString>) {
-            let text = text.into();
-            ui.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            ui.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
-        fn click(ui: &AppWindow, x: f32, y: f32) {
-            let position = slint::LogicalPosition::new(x, y);
-            ui.window().dispatch_event(WindowEvent::PointerPressed {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-            ui.window().dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-        }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        let ui = test_window();
         let store = ui.global::<Store>();
         store.set_connected(true);
         store.on_commit_focused_input(slint::platform::update_timers_and_animations);
@@ -1150,21 +1091,21 @@ mod tests {
         });
         ui.show().unwrap();
         click(&ui, 900.0, 24.0);
-        press(&ui, Key::DownArrow);
-        press(&ui, Key::Return);
+        key(&ui, Key::DownArrow);
+        key(&ui, Key::Return);
         assert_eq!(
             events.borrow().last(),
             Some(&("select-profile".into(), "1".into()))
         );
         events.borrow_mut().clear();
         click(&ui, 900.0, 24.0);
-        press(&ui, Key::End);
-        press(&ui, Key::Escape);
+        key(&ui, Key::End);
+        key(&ui, Key::Escape);
         assert!(events.borrow().is_empty());
         assert_eq!(store.get_settings_category(), 0);
         click(&ui, 900.0, 24.0);
-        press(&ui, Key::End);
-        press(&ui, Key::Return);
+        key(&ui, Key::End);
+        key(&ui, Key::Return);
         assert_eq!(*events.borrow(), [("navigate".into(), "3".into())]);
         assert_eq!(store.get_settings_category(), 2);
         events.borrow_mut().clear();
@@ -1178,45 +1119,18 @@ mod tests {
 
     #[test]
     fn focused_name_commits_before_save_and_close() {
-        use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        fn press(ui: &AppWindow, text: impl Into<SharedString>) {
-            let text = text.into();
-            ui.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            ui.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
-        fn click(ui: &AppWindow, x: f32, y: f32) {
-            let position = slint::LogicalPosition::new(x, y);
-            ui.window().dispatch_event(WindowEvent::PointerPressed {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-            ui.window().dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-        }
         fn replace_name(ui: &AppWindow, name: &str) {
             click(ui, 160.0, 70.0);
             ui.window().dispatch_event(WindowEvent::KeyPressed {
                 text: Key::Control.into(),
             });
-            press(ui, "a");
+            key(ui, "a");
             ui.window().dispatch_event(WindowEvent::KeyReleased {
                 text: Key::Control.into(),
             });
-            press(ui, name);
+            key(ui, name);
         }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        let ui = test_window();
         let store = ui.global::<Store>();
         store.set_connected(true);
         store.set_page(1);
@@ -1245,7 +1159,7 @@ mod tests {
         ui.window().dispatch_event(WindowEvent::KeyPressed {
             text: Key::Control.into(),
         });
-        press(&ui, "s");
+        key(&ui, "s");
         ui.window().dispatch_event(WindowEvent::KeyReleased {
             text: Key::Control.into(),
         });
