@@ -72,6 +72,20 @@ impl Runtime {
         Ok(())
     }
 
+    pub(super) fn queue_preset_validation(
+        &mut self,
+        preset: Preset,
+        pending: Pending,
+    ) -> Result<()> {
+        self.queue(
+            Job::ValidatePreset {
+                state: Box::new(self.app.state.clone()),
+                preset: Box::new(preset),
+            },
+            pending,
+        )
+    }
+
     pub(super) fn request(&mut self, owner: Id, request: Request) {
         if !self.app.clients.contains_key(&owner) {
             return;
@@ -242,13 +256,7 @@ impl Runtime {
                 }
                 pending.after = After::Preview { expected_revision };
                 pending.structure = false;
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::Subscribe => {
@@ -275,13 +283,7 @@ impl Runtime {
             }
             Command::AddPreset { preset } => {
                 pending.after = After::Add;
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::ReplacePreset {
@@ -301,13 +303,7 @@ impl Runtime {
                     "Another connection owns this edit"
                 );
                 pending.after = After::Replace { expected_revision };
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::UpsertProfile {
