@@ -217,11 +217,7 @@ impl App {
                 self.cancel_group = false;
                 self.pivot_base = None;
                 self.refresh_document();
-                EVENTS.with(|events| {
-                    events
-                        .borrow_mut()
-                        .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                });
+                self.requeue_deferred_ui();
             }
             return Ok(());
         }

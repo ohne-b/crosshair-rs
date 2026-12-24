@@ -1,6 +1,10 @@
 use super::*;
 
 impl App {
+    pub(super) fn requeue_deferred_ui(&mut self) {
+        EVENTS.with_borrow_mut(|events| events.extend(self.deferred_ui.drain(..).map(Event::Ui)));
+    }
+
     fn cancel_close(&mut self) {
         self.closing = false;
         if self.shutdown_requested.take().is_some() {
@@ -315,11 +319,7 @@ impl App {
                 } else if tag == "clear-preview" || tag == "equip-browse" {
                 } else if tag == "save-cancel" {
                     self.client.refresh();
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 } else if tag == "save-flush" {
                     self.save_flushes.pop_front();
                     if let Some(id) = self.open_after_save.take() {
@@ -355,11 +355,7 @@ impl App {
                     self.cancel_group = false;
                     self.document.gesture = None;
                     self.reapply_draft()?;
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 } else if tag == "end-edit" || tag == "cancel-edit" {
                     let more_edits = self.document.dirty && tag != "cancel-edit";
                     self.group_open = false;
@@ -379,11 +375,7 @@ impl App {
                         self.send("install-flush", Command::Flush)?;
                     }
                     self.client.refresh();
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 } else if tag == "close-flush" {
                     if self.shutdown_requested.is_some() {
                         self.send("confirm-quit", Command::ConfirmQuit)?;
@@ -545,11 +537,7 @@ impl App {
                     self.group_ending = false;
                     self.finish_group = false;
                     self.cancel_group = false;
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 }
                 if tag
                     .strip_prefix("capture:")
@@ -633,11 +621,7 @@ impl App {
                     self.pivot_base = None;
                     self.preview_pending = false;
                 }
-                EVENTS.with(|events| {
-                    events
-                        .borrow_mut()
-                        .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                });
+                self.requeue_deferred_ui();
                 self.window()?
                     .global::<Store>()
                     .set_capture_id(SharedString::default());
