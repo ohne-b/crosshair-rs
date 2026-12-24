@@ -1,28 +1,9 @@
+use super::test_support::{click, key, pointer, test_pick_map};
 use super::*;
 use crate::{PresetGroup, PresetRow};
 use slint::Model;
 use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
 use std::{cell::Cell, time::Duration};
-
-fn click(ui: &AppWindow, x: f32, y: f32) {
-    let position = slint::LogicalPosition::new(x, y);
-    ui.window().dispatch_event(WindowEvent::PointerPressed {
-        position,
-        button: slint::platform::PointerEventButton::Left,
-    });
-    ui.window().dispatch_event(WindowEvent::PointerReleased {
-        position,
-        button: slint::platform::PointerEventButton::Left,
-    });
-}
-
-fn key(ui: &AppWindow, text: impl Into<SharedString>) {
-    let text = text.into();
-    ui.window()
-        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-    ui.window()
-        .dispatch_event(WindowEvent::KeyReleased { text });
-}
 
 fn movement_binding_x(width: f32, column: usize) -> f32 {
     let (first, pitch) = if width == 1280.0 {
@@ -110,7 +91,7 @@ fn timed_test_window(clock: Rc<Cell<Duration>>) -> Result<(AppWindow, Rc<Minimal
 fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     app.state.settings.app_filter.apps = (1..=6).map(|i| format!("Game{i}.exe")).collect();
     store.set_page(3);
     ui.show()?;
@@ -221,7 +202,7 @@ fn linux_title_bar_keeps_one_set_of_window_controls() -> Result<()> {
 fn editor_acceleration_uses_acknowledged_settings_and_preserves_other_choices() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     store.set_page(3);
     store.set_settings_category(1);
     store.set_connected(true);
@@ -262,7 +243,7 @@ fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Resul
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
     let theme = ui.global::<crate::Theme>();
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
     store.set_page(3);
@@ -323,7 +304,7 @@ fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Resul
 fn display_app_filter_edits_and_visibility() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
     app.status.enabled = true;
@@ -554,7 +535,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
     let clock = Rc::new(Cell::default());
     let (ui, _) = timed_test_window(clock.clone())?;
     let store = ui.global::<Store>();
-    let app = RefCell::new(super::gesture_tests::app(&ui));
+    let app = RefCell::new(test_support::app(&ui));
     store.on_action(move |action, value| app.borrow_mut().action(&action, &value).unwrap());
     ui.show()?;
     for (phase, version, connected, visible) in [
@@ -928,7 +909,7 @@ fn canvas_alignment_dots_only_appear_during_layer_moves() -> Result<()> {
     let store = ui.global::<Store>();
     store.set_page(1);
     store.set_zoom(8.0);
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let mut preset = app.state.presets[0].clone();
     let layer = &mut preset.layers[0];
     layer.content = Content::Rectangle(Rectangle {
@@ -939,7 +920,7 @@ fn canvas_alignment_dots_only_appear_during_layer_moves() -> Result<()> {
     let mut renderer = crosshair_renderer::Renderer::new()?;
     app.bounds = vec![(layer.id, renderer.canvas_layer_bounds(layer)?)];
     app.anchors.insert(layer.id, renderer.anchor_point(layer)?);
-    app.hits = super::gesture_tests::test_pick_map(&preset)?;
+    app.hits = test_pick_map(&preset)?;
     app.document.open(preset)?;
     app.refresh_document();
     let app = RefCell::new(app);
@@ -957,8 +938,8 @@ fn canvas_alignment_dots_only_appear_during_layer_moves() -> Result<()> {
         .iter()
         .position(|p| (p.r, p.g, p.b) == (255, 0, 255))
         .unwrap();
-    let pointer = |kind, dx, dy| {
-        super::gesture_tests::pointer(
+    let canvas_pointer = |kind, dx, dy| {
+        pointer(
             &ui,
             kind,
             (origin % stride) as f32 + dx,
@@ -973,12 +954,12 @@ fn canvas_alignment_dots_only_appear_during_layer_moves() -> Result<()> {
         }))
     };
     for (dx, dy, moving) in [(64.0, 64.0, false), (0.0, -85.0, false), (0.0, 0.0, true)] {
-        pointer(1, dx, dy);
-        pointer(0, dx, dy);
+        canvas_pointer(1, dx, dy);
+        canvas_pointer(0, dx, dy);
         assert!(!has_dots()?);
-        pointer(1, dx + 16.0, dy);
+        canvas_pointer(1, dx + 16.0, dy);
         assert_eq!(has_dots()?, moving);
-        pointer(2, dx + 16.0, dy);
+        canvas_pointer(2, dx + 16.0, dy);
         assert!(!has_dots()?);
     }
     ui.hide()?;
@@ -1104,7 +1085,7 @@ fn canvas_highlights_the_hovered_corner_and_keeps_it_during_resize() -> Result<(
 #[test]
 fn preview_background_discards_late_screenshots_on_document_switch() -> Result<()> {
     let (ui, _) = pixel_test_window()?;
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let store = ui.global::<Store>();
     store.set_page(1);
     let draft = Preset::new("New document");
@@ -1176,7 +1157,7 @@ fn preview_background_centers_at_native_size_and_preserves_edit_view() -> Result
         &zoomed.as_slice()[index + 20..index + 23]
     );
     for (kind, x) in [(0, 500.), (1, 550.), (2, 550.)] {
-        super::gesture_tests::pointer(&ui, kind, x, 400.);
+        pointer(&ui, kind, x, 400.);
     }
     let dragged = ui.window().take_snapshot()?;
     assert_ne!(
@@ -1387,7 +1368,7 @@ fn designer_image_popover_highlights_supported_drops_and_keeps_the_prompt() -> R
 #[test]
 fn file_preview_only_commits_on_import() -> Result<()> {
     let (ui, _window) = timed_test_window(Rc::new(Cell::default()))?;
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
     let store = ui.global::<Store>();
@@ -1466,7 +1447,7 @@ fn file_preview_only_commits_on_import() -> Result<()> {
 #[test]
 fn pasted_code_previews_before_saving_and_discards_cancelled_results() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
     ui.global::<Store>().set_connected(true);
@@ -1530,7 +1511,7 @@ fn dropped_files_follow_the_active_import_target() -> Result<()> {
         [("drop-image".into(), "layer.png".into())]
     );
 
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let (client, _commands) = Client::recording_for_test();
     app.client = client;
     app.action("import", "preset.JSON")?;
@@ -1546,7 +1527,7 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
     let store = ui.global::<Store>();
     store.set_connected(true);
     store.set_page(2);
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     app.state.profiles[0].actions.controller.fire = Some(GamepadControl::RightTrigger);
     app.refresh_bindings();
     let events = Rc::new(RefCell::new(Vec::new()));
@@ -1948,7 +1929,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         *events.borrow(),
         [("save-browse".into(), rows[0].id.to_string())]
     );
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
     app.browse = crate::features::browse::presets();
@@ -2127,7 +2108,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     })?;
     store.set_active_thumbnail(preview::image(&raster.thumbnail(24, 1.0)?));
     store.on_scale_thumbnail(preview::scale_thumbnail);
-    let mut app = super::gesture_tests::app(&ui);
+    let mut app = test_support::app(&ui);
     let profile = &mut app.state.profiles[0];
     profile.actions.controller.fire = Some(GamepadControl::RightTrigger);
     profile.actions.controller.reload = Some(GamepadControl::West);
@@ -2324,15 +2305,7 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
     use crate::features::settings;
     use crosshair_core::protocol::{UpdatePhase::*, UpdateStatus};
 
-    struct Headless(Rc<MinimalSoftwareWindow>);
-    impl Platform for Headless {
-        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-            Ok(self.0.clone())
-        }
-    }
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
-    let ui = AppWindow::new()?;
+    let (ui, window) = pixel_test_window()?;
     let store = ui.global::<Store>();
     store.set_connected(true);
     store.set_page(3);
@@ -2497,7 +2470,7 @@ fn help_center_questions_and_categories() -> Result<()> {
     let store = ui.global::<Store>();
     store.set_profiles(Rc::new(slint::VecModel::from(vec!["Default".into()])).into());
     store.set_connected(true);
-    let app = RefCell::new(super::gesture_tests::app(&ui));
+    let app = RefCell::new(test_support::app(&ui));
     store.on_action(move |action, value| app.borrow_mut().action(&action, &value).unwrap());
     ui.show()?;
     click(&ui, 28.0, 681.0);

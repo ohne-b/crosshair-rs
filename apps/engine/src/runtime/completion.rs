@@ -238,13 +238,7 @@ impl Runtime {
                     let mut pending = pending.clone();
                     pending.after = After::Preview { expected_revision };
                     pending.structure = false;
-                    self.queue(
-                        Job::ValidatePreset {
-                            state: Box::new(self.app.state.clone()),
-                            preset: Box::new(preset),
-                        },
-                        pending,
-                    )?;
+                    self.queue_preset_validation(preset, pending)?;
                     return Ok(None);
                 }
                 return self

@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use crosshair_core::{
-    AppState, Id, Preset,
+    AppState, Asset, Id, Preset,
     protocol::{ExportKind, StagingPurpose},
     validate_preset,
 };
@@ -52,8 +52,8 @@ pub enum Job {
         owner: Id,
     },
     ReadAssetChunk {
-        state: Box<AppState>,
         asset: Id,
+        metadata: Asset,
         offset: u64,
     },
     Export {
@@ -255,11 +255,11 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
             removed: store.disconnect(owner)?,
         },
         Job::ReadAssetChunk {
-            state,
             asset,
+            metadata,
             offset,
         } => {
-            let (bytes, complete) = store.read_asset_chunk(&state, asset, offset)?;
+            let (bytes, complete) = store.read_asset_chunk(asset, metadata, offset)?;
             WorkReply::Chunk { bytes, complete }
         }
         Job::Export {

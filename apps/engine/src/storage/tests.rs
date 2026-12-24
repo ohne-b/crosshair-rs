@@ -333,6 +333,47 @@ fn image_content_is_deduplicated_verified_and_never_overwritten() -> Result<()> 
 }
 
 #[test]
+fn asset_chunks_reuse_verified_bytes_only_for_the_same_id_and_metadata() -> Result<()> {
+    use crosshair_core::protocol::CHUNK_BYTES;
+
+    let directory = tempfile::tempdir()?;
+    let store = Store::open(directory.path())?;
+    let id = Id::new_v4();
+    let mut svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>
+        <rect width='8' height='8'/></svg>"
+        .to_vec();
+    svg.resize(CHUNK_BYTES + 1, b' ');
+    let (data, metadata) = super::assets::inspect(svg.into(), &mut Renderer::new()?)?;
+    store.adopt(id, &data)?;
+
+    let (first, complete) = store.read_asset_chunk(id, metadata.clone(), 0)?;
+    assert_eq!(first, &data.bytes[..CHUNK_BYTES]);
+    assert!(!complete);
+    let offset = CHUNK_BYTES as u64;
+    assert!(
+        store
+            .read_asset_chunk(id, metadata.clone(), offset + 2)
+            .is_err()
+    );
+
+    fs::write(store.asset_path(id), vec![0; data.bytes.len()])?;
+    assert_eq!(
+        store.read_asset_chunk(id, metadata.clone(), offset)?,
+        (vec![b' '], true)
+    );
+    assert!(
+        store
+            .read_asset_chunk(Id::new_v4(), metadata.clone(), offset)
+            .is_err()
+    );
+    let mut changed = metadata.clone();
+    changed.width += 1;
+    assert!(store.read_asset_chunk(id, changed, offset).is_err());
+    assert!(store.read_asset_chunk(id, metadata, 0).is_err());
+    Ok(())
+}
+
+#[test]
 fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
     let source_dir = tempfile::tempdir()?;
     let target_dir = tempfile::tempdir()?;

@@ -72,6 +72,20 @@ impl Runtime {
         Ok(())
     }
 
+    pub(super) fn queue_preset_validation(
+        &mut self,
+        preset: Preset,
+        pending: Pending,
+    ) -> Result<()> {
+        self.queue(
+            Job::ValidatePreset {
+                state: Box::new(self.app.state.clone()),
+                preset: Box::new(preset),
+            },
+            pending,
+        )
+    }
+
     pub(super) fn request(&mut self, owner: Id, request: Request) {
         if !self.app.clients.contains_key(&owner) {
             return;
@@ -242,13 +256,7 @@ impl Runtime {
                 }
                 pending.after = After::Preview { expected_revision };
                 pending.structure = false;
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::Subscribe => {
@@ -275,13 +283,7 @@ impl Runtime {
             }
             Command::AddPreset { preset } => {
                 pending.after = After::Add;
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::ReplacePreset {
@@ -301,13 +303,7 @@ impl Runtime {
                     "Another connection owns this edit"
                 );
                 pending.after = After::Replace { expected_revision };
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::UpsertProfile {
@@ -315,18 +311,11 @@ impl Runtime {
                 expected_revision,
             } => {
                 self.app.expect_revision(expected_revision)?;
-                let profile = *profile;
                 ensure!(
                     self.app.history.editing().is_none(),
                     "Finish the current edit before changing profiles"
                 );
-                let mut candidate = self.app.state.clone();
-                if let Some(stored) = candidate.profiles.iter_mut().find(|p| p.id == profile.id) {
-                    *stored = profile;
-                } else {
-                    candidate.profiles.push(profile);
-                }
-                validate_state(&candidate)?;
+                let candidate = self.app.profile_candidate(*profile)?;
                 pending.after = After::State;
                 self.queue(
                     Job::ValidateState {
@@ -369,10 +358,16 @@ impl Runtime {
                 return Ok(None);
             }
             Command::ReadAsset { asset, offset } => {
+                let metadata = self
+                    .app
+                    .state
+                    .assets
+                    .get(&asset)
+                    .context("Image asset is not in this document")?;
                 self.queue(
                     Job::ReadAssetChunk {
-                        state: Box::new(self.app.state.clone()),
                         asset,
+                        metadata: metadata.clone(),
                         offset,
                     },
                     pending,
