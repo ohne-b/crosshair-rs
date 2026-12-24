@@ -311,18 +311,11 @@ impl Runtime {
                 expected_revision,
             } => {
                 self.app.expect_revision(expected_revision)?;
-                let profile = *profile;
                 ensure!(
                     self.app.history.editing().is_none(),
                     "Finish the current edit before changing profiles"
                 );
-                let mut candidate = self.app.state.clone();
-                if let Some(stored) = candidate.profiles.iter_mut().find(|p| p.id == profile.id) {
-                    *stored = profile;
-                } else {
-                    candidate.profiles.push(profile);
-                }
-                validate_state(&candidate)?;
+                let candidate = self.app.profile_candidate(*profile)?;
                 pending.after = After::State;
                 self.queue(
                     Job::ValidateState {

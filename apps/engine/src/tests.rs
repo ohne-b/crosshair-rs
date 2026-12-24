@@ -205,6 +205,36 @@ fn aim_target_matching_saved_base_publishes_browse_selection_changes() -> Result
 }
 
 #[test]
+fn profile_updates_preserve_order_and_reject_stale_or_invalid_changes() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    let upsert = |profile, expected_revision| Command::UpsertProfile {
+        profile: Box::new(profile),
+        expected_revision,
+    };
+    let mut first = app.state.profiles[0].clone();
+    let second = Profile::new("Second", app.state.presets[1].id);
+    let revision = app.state.revision;
+    app.command(Id::nil(), upsert(second.clone(), revision))?;
+    assert_eq!(app.state.profiles, [first.clone(), second.clone()]);
+
+    let before = app.state.clone();
+    first.name = "Renamed".into();
+    assert!(
+        app.command(Id::nil(), upsert(first.clone(), revision))
+            .is_err()
+    );
+    let mut invalid = first.clone();
+    invalid.selected_preset = Id::new_v4();
+    assert!(app.profile_candidate(invalid).is_err());
+    assert_eq!(app.state, before);
+
+    app.command(Id::nil(), upsert(first.clone(), before.revision))?;
+    assert_eq!(app.state.active_profile, first.id);
+    assert_eq!(app.state.profiles, [first, second]);
+    Ok(())
+}
+
+#[test]
 fn action_configuration_is_atomic_undoable_and_unrelated_edits_keep_holds() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let mut actions = app.state.profiles[0].actions.clone();
