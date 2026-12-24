@@ -369,10 +369,16 @@ impl Runtime {
                 return Ok(None);
             }
             Command::ReadAsset { asset, offset } => {
+                let metadata = self
+                    .app
+                    .state
+                    .assets
+                    .get(&asset)
+                    .context("Image asset is not in this document")?;
                 self.queue(
                     Job::ReadAssetChunk {
-                        state: Box::new(self.app.state.clone()),
                         asset,
+                        metadata: metadata.clone(),
                         offset,
                     },
                     pending,

@@ -28,11 +28,13 @@ pub fn read_asset_at(root: &Path, assets: &BTreeMap<Id, Asset>, id: Id) -> Resul
     let asset = assets
         .get(&id)
         .context("Image asset is not in this document")?;
-    regular_path(&root.join("assets"), true)?;
-    let bytes = read_bounded(
-        open_read(&root.join("assets").join(id.to_string()))?,
-        MAX_ASSET_BYTES,
-    )?;
+    let directory = root.join("assets");
+    regular_path(&directory, true)?;
+    read_verified_asset(&directory.join(id.to_string()), asset)
+}
+
+fn read_verified_asset(path: &Path, asset: &Asset) -> Result<AssetData> {
+    let bytes = read_bounded(open_read(path)?, MAX_ASSET_BYTES)?;
     ensure!(
         bytes.len() as u64 == asset.source_bytes
             && format!("{:x}", Sha256::digest(&bytes)) == asset.sha256,
@@ -97,39 +99,23 @@ impl Store {
         *self.asset_chunk.borrow_mut() = None;
     }
 
-    pub(super) fn read_asset_metadata(&self, id: Id, asset: &Asset) -> Result<AssetData> {
-        let bytes = read_bounded(open_read(&self.asset_path(id))?, MAX_ASSET_BYTES)?;
-        ensure!(
-            bytes.len() as u64 == asset.source_bytes
-                && format!("{:x}", Sha256::digest(&bytes)) == asset.sha256,
-            "Stored image is missing or changed; restore it from a backup"
-        );
-        Ok(AssetData {
-            kind: asset.kind.clone(),
-            bytes: Arc::from(bytes),
-        })
-    }
-
     pub fn read_asset_chunk(
         &self,
-        state: &AppState,
         id: Id,
+        metadata: Asset,
         offset: u64,
     ) -> Result<(Vec<u8>, bool)> {
-        let metadata = state
-            .assets
-            .get(&id)
-            .context("Image asset is not in this document")?;
         let mut cached = self.asset_chunk.borrow_mut();
         if offset == 0
             || cached
                 .as_ref()
-                .is_none_or(|cached| cached.id != id || cached.metadata != *metadata)
+                .is_none_or(|cached| cached.id != id || cached.metadata != metadata)
         {
-            let data = self.read_asset(state, id)?;
+            regular_path(&self.root.join("assets"), true)?;
+            let data = read_verified_asset(&self.asset_path(id), &metadata)?;
             *cached = Some(AssetRead {
                 id,
-                metadata: metadata.clone(),
+                metadata,
                 bytes: data.bytes,
             });
         }
@@ -149,7 +135,7 @@ impl Store {
         regular_path(&self.root.join("assets"), true)?;
         for (&id, asset) in &state.assets {
             if hashes {
-                let data = self.read_asset_metadata(id, asset)?;
+                let data = read_verified_asset(&self.asset_path(id), asset)?;
                 // SVG fonts may have been uninstalled since the original import.
                 // Keep the library editable and let rendering report that error;
                 // immutable source hashes still verify the stored SVG bytes.
