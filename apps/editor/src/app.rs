@@ -889,15 +889,23 @@ impl App {
     }
 }
 
+impl UiEvent {
+    fn can_replace(&self, previous: &Self) -> bool {
+        match (self, previous) {
+            (Self::Canvas(1, ..), Self::Canvas(1, ..)) => true,
+            (
+                Self::Property(selection, key, _, phase),
+                Self::Property(prev_selection, prev_key, _, prev_phase),
+            ) => {
+                *phase < 2 && phase == prev_phase && selection == prev_selection && key == prev_key
+            }
+            _ => false,
+        }
+    }
+}
+
 fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
-    let replace = matches!(
-        (queue.back(), &event),
-        (
-            Some(UiEvent::Canvas(1, _, _, _)),
-            UiEvent::Canvas(1, _, _, _)
-        )
-    ) || matches!((queue.back(), &event), (Some(UiEvent::Property(before_selection, before, _, phase)), UiEvent::Property(after_selection, after, _, next)) if before_selection == after_selection && before == after && phase == next && *phase < 2);
-    if replace {
+    if queue.back().is_some_and(|last| event.can_replace(last)) {
         queue.pop_back();
     }
     anyhow::ensure!(
