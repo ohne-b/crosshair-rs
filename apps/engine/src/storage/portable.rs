@@ -377,15 +377,7 @@ fn merge_import(
         } else {
             &new_scales
         };
-        for scale in required {
-            crate::overlay::render::validate_animation_bounds(
-                renderer,
-                preset,
-                f32::from_bits(*scale),
-            )?;
-            renderer.render(preset, f32::from_bits(*scale), &source)?;
-            renderer.clear_raster_cache();
-        }
+        crate::overlay::render::validate_preset_scales(renderer, preset, required, &source)?;
     }
     if replace {
         store.create_backup(current)?;

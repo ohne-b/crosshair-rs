@@ -193,6 +193,17 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn cancel_edit(&mut self) -> Result<()> {
+        self.preview_pending = false;
+        self.cancel_document_gesture();
+        self.cancel_group = true;
+        self.finish_group = true;
+        self.finish_edit()?;
+        self.render();
+        self.refresh_document();
+        Ok(())
+    }
+
     pub(super) fn finish_edit(&mut self) -> Result<()> {
         if self.drag.is_none()
             && let Some(ui) = self.ui.upgrade()
@@ -206,11 +217,7 @@ impl App {
                 self.cancel_group = false;
                 self.pivot_base = None;
                 self.refresh_document();
-                EVENTS.with(|events| {
-                    events
-                        .borrow_mut()
-                        .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                });
+                self.requeue_deferred_ui();
             }
             return Ok(());
         }
@@ -266,14 +273,7 @@ impl App {
         );
         if phase == 4 {
             // Restore every selected layer, including differing starting values.
-            self.preview_pending = false;
-            self.cancel_document_gesture();
-            self.cancel_group = true;
-            self.finish_group = true;
-            self.finish_edit()?;
-            self.render();
-            self.refresh_document();
-            return Ok(());
+            return self.cancel_edit();
         }
         ensure!(
             !self.animate || self.document.selected.len() == 1,
@@ -699,13 +699,7 @@ impl App {
             } else if self.drag.is_some() || self.group_open {
                 self.drag = None;
                 self.pivot_base = None;
-                self.preview_pending = false;
-                self.cancel_document_gesture();
-                self.cancel_group = true;
-                self.finish_group = true;
-                self.finish_edit()?;
-                self.render();
-                self.refresh_document();
+                self.cancel_edit()?;
             } else {
                 self.window()?.global::<Store>().set_drawing(false);
             }

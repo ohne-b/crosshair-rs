@@ -35,20 +35,7 @@ impl Runtime {
                 !self.failed_render.contains(&key),
                 "The destination crosshair could not be rendered"
             );
-            if self.rendering != Some(key) {
-                let preset = self
-                    .app
-                    .render_preset(&change.candidate, key.preset)
-                    .ok_or(HistoryError::Missing)?;
-                self.render.submit(render::Job {
-                    key,
-                    frame: None,
-                    preset: preset.clone(),
-                    assets: change.candidate.assets.clone(),
-                });
-                self.rendering = Some(key);
-            }
-            return Ok(());
+            return self.submit_candidate_render(&change.candidate, key);
         };
         let origin = [center[0] + raster.origin[0], center[1] + raster.origin[1]];
         let changed = change.frame.as_ref().is_none_or(|frame| {
@@ -126,6 +113,24 @@ impl Runtime {
         Ok(())
     }
 
+    fn submit_candidate_render(&mut self, candidate: &AppState, key: render::Key) -> Result<()> {
+        if self.rendering == Some(key) {
+            return Ok(());
+        }
+        let preset = self
+            .app
+            .render_preset(candidate, key.preset)
+            .ok_or(HistoryError::Missing)?;
+        self.render.submit(render::Job {
+            key,
+            frame: None,
+            preset: preset.clone(),
+            assets: candidate.assets.clone(),
+        });
+        self.rendering = Some(key);
+        Ok(())
+    }
+
     fn activate_desktop(&mut self, change: &mut Change) -> Result<()> {
         let frame = change.frame.as_ref().expect("desktop frame was prepared");
         if frame.visible {
@@ -152,20 +157,10 @@ impl Runtime {
             return Ok(());
         };
         let Some(raster) = self.cache.get(key) else {
-            if self.rendering != Some(key) && !self.failed_render.contains(&key) {
-                let preset = self
-                    .app
-                    .render_preset(&change.candidate, key.preset)
-                    .ok_or(HistoryError::Missing)?;
-                self.render.submit(render::Job {
-                    key,
-                    frame: None,
-                    preset: preset.clone(),
-                    assets: change.candidate.assets.clone(),
-                });
-                self.rendering = Some(key);
+            if self.failed_render.contains(&key) {
+                return Ok(());
             }
-            return Ok(());
+            return self.submit_candidate_render(&change.candidate, key);
         };
         let origin = [center[0] + raster.origin[0], center[1] + raster.origin[1]];
         if change.candidate.settings.output_mode == OutputMode::GameBar {
