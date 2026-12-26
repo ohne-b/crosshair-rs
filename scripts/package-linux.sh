@@ -59,6 +59,9 @@ Recommends: pkexec, xdg-desktop-portal
 Homepage: https://github.com/ohne-b/crosshair-rs
 Description: Custom crosshair designer and desktop overlay
 EOF
+# A private checkout or umask can leave the control directory, KWin script
+# and license files accessible only to the build user.
+chmod -R u=rwX,go=rX "$app"
 dpkg-deb --root-owner-group -Zxz -z6 --build "$app" "$output/$name.deb"
 test "$(dpkg-deb --show --showformat='${Package} ${Version} ${Architecture}' "$output/$name.deb")" = "crosshair-rs $deb_version amd64"
 rm "$app/DEBIAN/control"
@@ -71,6 +74,7 @@ fetch() {
 }
 fetch https://raw.githubusercontent.com/AppImage/type2-runtime/20251108/LICENSE \
     "$docs/Licenses/AppImage-runtime.txt" aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1
+chmod 644 "$docs/Licenses/AppImage-runtime.txt"
 fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
     "$work/runtime" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 install -m755 packaging/linux/AppRun "$app/AppRun"
