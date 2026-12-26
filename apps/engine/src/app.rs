@@ -250,12 +250,15 @@ impl App {
         !app_filter_hidden && self.resolved_presentation(state).is_some_and(|p| p.visible)
     }
 
-    pub fn update_app_filter(&mut self, executable: Option<&str>) -> bool {
-        let hidden = !self.state.settings.app_filter.allows(executable);
-        if self.status.app_filter_hidden == hidden {
+    pub fn update_app_filter(&mut self, identity: Option<&str>, unavailable: bool) -> bool {
+        let hidden = !self.state.settings.app_filter.allows(identity);
+        if self.status.app_filter_hidden == hidden
+            && self.status.app_filter_unavailable == unavailable
+        {
             return false;
         }
         self.status.app_filter_hidden = hidden;
+        self.status.app_filter_unavailable = unavailable;
         self.changed(None, false);
         true
     }
@@ -299,16 +302,11 @@ impl App {
         let preset = self.selected_preset_of(state)?;
         let monitor = self
             .status
-            .monitors
-            .iter()
-            .find(|m| state.settings.monitor.as_ref() == Some(&m.id))
-            .or_else(|| self.status.monitors.iter().find(|m| m.primary))
-            .or_else(|| self.status.monitors.first());
-        let monitor = monitor?;
-        let [left, top, right, bottom] = monitor.bounds;
+            .target_monitor(state.settings.monitor.as_deref())?;
+        let [x, y] = monitor.center();
         let center = [
-            left + (right - left) / 2 + profile.offset.x.round() as i32,
-            top + (bottom - top) / 2 + profile.offset.y.round() as i32,
+            x + profile.offset.x.round() as i32,
+            y + profile.offset.y.round() as i32,
         ];
         Some((Key::new(preset, profile.scale), center))
     }

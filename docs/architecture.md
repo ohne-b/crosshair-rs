@@ -283,8 +283,8 @@ transport ends access. Never expose device handles through editor IPC.
    Commit a saved Aim action and its target ID together or keep the prior pair.
 2. Suspend dispatch during capture. Wait for already-held controls to release.
    Accept keyboard chords, mouse buttons 1–5 and mapped gamepad controls.
-   Aim, Fire and Hold to hide require release. Reload and ordinary press actions
-   also accept wheel and Pause.
+   Aim, Fire, Movement and Hold to hide require release. Reload and ordinary
+   press actions also accept wheel and Pause.
 3. Check all roles for conflicts even without animations. Offer Replace or Cancel.
    Commit keyboard and controller assignments atomically. Clearing assignments
    keeps a shortcut's name and target. Recording enables the shortcut.
@@ -368,6 +368,10 @@ Recalculate on DPI, resolution, orientation or display changes. Avoid full-scree
 buffers, continuous timers and attempts to draw on the secure desktop.
 
 ### Linux presentation
+
+Choose the display backend before connecting. The editor and engine use the
+same display name for IPC, but each opens its own Wayland connection. Only
+the process that received `WAYLAND_SOCKET` may use that socket.
 
 Use one compact, input-transparent surface on a Wayland compositor with
 Layer Shell, or an ARGB window with an empty X11 input shape. The display

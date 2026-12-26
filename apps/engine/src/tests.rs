@@ -28,9 +28,15 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
         down: true,
     };
     app.input(down);
-    assert!(app.update_app_filter(Some("chat.exe")));
-    assert!(!app.update_app_filter(None));
-    assert!(app.update_app_filter(Some("game.exe")));
+    assert!(app.update_app_filter(Some("chat.exe"), false));
+    assert!(!app.update_app_filter(None, false));
+    let revision = app.status.revision;
+    assert!(app.update_app_filter(None, true));
+    assert!(app.status.app_filter_unavailable && app.status.app_filter_hidden);
+    assert!(!app.update_app_filter(None, true));
+    assert!(app.update_app_filter(Some("game.exe"), false));
+    assert!(!app.status.app_filter_unavailable && !app.status.app_filter_hidden);
+    assert_eq!(app.status.revision, revision + 2);
     assert!(!app.status().visible);
     app.input(InputEvent {
         down: false,
@@ -40,8 +46,8 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
     assert_eq!(app.state, saved);
     assert!(app.save_at.is_none());
     app.state.base_visible = false;
-    app.update_app_filter(None);
-    app.update_app_filter(Some("game.exe"));
+    app.update_app_filter(None, false);
+    app.update_app_filter(Some("game.exe"), false);
     assert!(!app.status().enabled);
     assert!(!app.status().visible);
     Ok(())

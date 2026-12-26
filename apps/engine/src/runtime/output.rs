@@ -152,6 +152,8 @@ impl Runtime {
         } else {
             let hidden =
                 !foreground::visibility(&candidate.settings.app_filter, &mut self.foreground)?;
+            // Installing the Windows hook may have restored the live filter too.
+            #[cfg(windows)]
             if self.app.status.app_filter_unavailable && self.foreground.is_some() {
                 foreground::restore(&mut self.app, &mut self.foreground);
                 self.app.changed(None, false);
@@ -480,7 +482,7 @@ mod tests {
             deadline: Instant::now(),
         };
         assert!(change.preparing_widget());
-        assert!(!app.update_app_filter(Some("game.exe")));
+        assert!(!app.update_app_filter(Some("game.exe"), false));
         assert!(change.update_app_filter(Some("game.exe")));
         assert!(app.visible_in(&change.candidate, change.app_filter_hidden));
         assert!(change.update_app_filter(None));
@@ -492,7 +494,7 @@ mod tests {
         std::mem::swap(&mut change.before, &mut change.candidate);
         assert!(!change.preparing_widget());
         app.replace_state(change.before.clone());
-        app.update_app_filter(None);
+        app.update_app_filter(None, false);
         drop(change);
         assert!(!app.status().visible);
         Ok(())

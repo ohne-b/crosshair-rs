@@ -47,7 +47,7 @@ pub struct ActionBindings {
     pub hold_to_hide: Option<InputChord>,
     #[serde(default, skip_serializing_if = "ControllerBindings::is_empty")]
     pub controller: ControllerBindings,
-    /// Forward, left, backward and right keyboard chords.
+    /// Forward, left, backward and right keyboard or mouse chords.
     #[serde(default)]
     pub movement: [Option<InputChord>; 4],
 }

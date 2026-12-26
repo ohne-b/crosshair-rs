@@ -1,7 +1,7 @@
 use std::{collections::HashMap, mem::size_of};
 
-use crate::overlay::Monitor;
 use anyhow::{Result, ensure};
+use crosshair_core::protocol::DisplayInfo;
 use windows::Win32::{
     Devices::Display::*,
     Foundation::{ERROR_INSUFFICIENT_BUFFER, LPARAM, RECT},
@@ -13,14 +13,14 @@ use windows::Win32::{
 };
 use windows::core::{BOOL, PCWSTR};
 
-pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
-    let mut monitors: Vec<Monitor> = Vec::new();
+pub fn enumerate_monitors() -> Result<Vec<DisplayInfo>> {
+    let mut monitors: Vec<DisplayInfo> = Vec::new();
     unsafe {
         EnumDisplayMonitors(
             None,
             None,
             Some(enumerate),
-            LPARAM((&mut monitors as *mut Vec<Monitor>) as isize),
+            LPARAM((&mut monitors as *mut Vec<DisplayInfo>) as isize),
         )
         .ok()?;
     }
@@ -60,12 +60,7 @@ unsafe extern "system" fn enumerate(monitor: HMONITOR, _: HDC, _: *mut RECT, dat
         )
         .as_bool()
         {
-            let end = info
-                .szDevice
-                .iter()
-                .position(|&unit| unit == 0)
-                .unwrap_or(info.szDevice.len());
-            let name = String::from_utf16_lossy(&info.szDevice[..end]);
+            let name = read_wide(&info.szDevice);
             let mut device = DISPLAY_DEVICEW {
                 cb: size_of::<DISPLAY_DEVICEW>() as u32,
                 ..Default::default()
@@ -77,17 +72,12 @@ unsafe extern "system" fn enumerate(monitor: HMONITOR, _: HDC, _: *mut RECT, dat
                 EDD_GET_DEVICE_INTERFACE_NAME,
             )
             .as_bool();
-            let read = |units: &[u16]| {
-                String::from_utf16_lossy(
-                    &units[..units.iter().position(|u| *u == 0).unwrap_or(units.len())],
-                )
-            };
             let stable = available
-                .then(|| read(&device.DeviceID))
+                .then(|| read_wide(&device.DeviceID))
                 .filter(|id| !id.is_empty());
             let rect = info.monitorInfo.rcMonitor;
-            let result = &mut *(data.0 as *mut Vec<Monitor>);
-            result.push(Monitor {
+            let result = &mut *(data.0 as *mut Vec<DisplayInfo>);
+            result.push(DisplayInfo {
                 id: stable.unwrap_or_else(|| name.clone()),
                 name,
                 bounds: [rect.left, rect.top, rect.right, rect.bottom],

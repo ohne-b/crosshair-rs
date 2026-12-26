@@ -57,6 +57,11 @@ impl Focus {
         }
         if self.changed {
             self.changed = false;
+            // A finished manager can no longer tell us when focus returns.
+            if self.manager.is_none() {
+                notify(Event::FocusUnavailable);
+                return;
+            }
             let id = self
                 .current
                 .as_ref()

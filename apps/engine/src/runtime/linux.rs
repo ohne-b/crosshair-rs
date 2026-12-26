@@ -2,7 +2,7 @@ pub(super) mod foreground;
 
 use super::*;
 use crate::lifecycle::session;
-use crate::overlay::{Monitor, linux::Event as DisplayEvent};
+use crate::overlay::linux::Event as DisplayEvent;
 use std::{cell::RefCell, path::Path, sync::mpsc::RecvTimeoutError};
 
 // No periodic wakeups. The owner waits for a worker event or the first live deadline.
@@ -43,7 +43,7 @@ pub(super) fn initialize(
     Dispatcher,
     DesktopOverlay,
     Option<input::Registration>,
-    Vec<Monitor>,
+    Vec<DisplayInfo>,
 )> {
     let session_wake = wake.clone();
     std::thread::Builder::new()
@@ -116,53 +116,18 @@ impl Runtime {
         }
     }
 
-    pub(super) fn set_monitors(&mut self, monitors: Vec<Monitor>) {
+    pub(super) fn set_monitors(&mut self, monitors: Vec<DisplayInfo>) {
         self.app.reset_input();
         self.failed_render.clear();
         self.last_image = None;
-        self.app.status.monitors = monitors
-            .into_iter()
-            .map(|m| DisplayInfo {
-                id: m.id,
-                name: m.name,
-                bounds: m.bounds,
-                primary: m.primary,
-            })
-            .collect();
+        self.app.status.monitors = monitors;
     }
+
     pub(super) fn display_event(&mut self, event: DisplayEvent) {
         match event {
             DisplayEvent::Displays(monitors) => self.set_monitors(monitors),
-            DisplayEvent::Focus(identity) => {
-                let Some(focus) = &mut self.foreground else {
-                    return;
-                };
-                let restored = focus.unavailable;
-                focus.identity = identity;
-                focus.unavailable = false;
-                let id = focus.identity.as_deref();
-                self.app.status.app_filter_unavailable = false;
-                let changed = self.app.update_app_filter(id);
-                let candidate = self
-                    .change
-                    .as_mut()
-                    .is_some_and(|c| c.update_app_filter(id));
-                if !changed && !candidate && !restored {
-                    return;
-                }
-            }
-            DisplayEvent::FocusUnavailable => {
-                let Some(focus) = &mut self.foreground else {
-                    return;
-                };
-                focus.identity = None;
-                focus.unavailable = true;
-                self.app.update_app_filter(None);
-                if let Some(change) = &mut self.change {
-                    change.update_app_filter(None);
-                }
-                self.app.status.app_filter_unavailable = true;
-            }
+            DisplayEvent::Focus(identity) => return self.focus_changed(identity, false),
+            DisplayEvent::FocusUnavailable => return self.focus_changed(None, true),
             DisplayEvent::Error(error) => {
                 self.overlay.error =
                     Some(format!("Overlay stopped. Restart Crosshair-RS. {error}"));

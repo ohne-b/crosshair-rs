@@ -31,6 +31,13 @@ fn main() -> anyhow::Result<()> {
         Some("--update-helper") => updates::run_helper(&arguments[1..]),
         #[cfg(windows)]
         Some("--overlay-probe") => probe::run(&arguments[1..]),
-        _ => runtime::run(lifecycle::Options::parse(&arguments)?),
+        _ => {
+            #[cfg(target_os = "linux")]
+            // SAFETY: No workers or display connections have started yet.
+            unsafe {
+                crosshair_platform::desktop::prepare_wayland_socket()?;
+            }
+            runtime::run(lifecycle::Options::parse(&arguments)?)
+        }
     }
 }
