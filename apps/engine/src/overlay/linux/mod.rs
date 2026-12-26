@@ -12,6 +12,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
+use crosshair_core::protocol::DisplayInfo;
 use crosshair_platform::desktop::is_wayland;
 use crosshair_renderer::Raster;
 use rustix::{
@@ -19,10 +20,8 @@ use rustix::{
     io::{Errno, read, write},
 };
 
-use super::Monitor;
-
 pub enum Event {
-    Displays(Vec<Monitor>),
+    Displays(Vec<DisplayInfo>),
     Focus(Option<String>),
     FocusUnavailable,
     Error(String),
@@ -101,10 +100,10 @@ pub struct DesktopOverlay {
 }
 
 type Notify = dyn Fn(Event) + Send;
-type Ready<'a> = dyn FnMut(Vec<Monitor>) -> Result<()> + 'a;
+type Ready<'a> = dyn FnMut(Vec<DisplayInfo>) -> Result<()> + 'a;
 
 impl DesktopOverlay {
-    pub fn start(notify: impl Fn(Event) + Send + 'static) -> Result<(Self, Vec<Monitor>)> {
+    pub fn start(notify: impl Fn(Event) + Send + 'static) -> Result<(Self, Vec<DisplayInfo>)> {
         let inbox = Arc::new(Inbox {
             ready: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
             pending: Mutex::default(),

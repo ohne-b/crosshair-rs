@@ -243,17 +243,7 @@ impl Runtime {
         self.failed_render.clear();
         self.invalidate_output_geometry();
         match enumerate_monitors() {
-            Ok(monitors) => {
-                self.app.status.monitors = monitors
-                    .into_iter()
-                    .map(|m| DisplayInfo {
-                        id: m.id,
-                        name: m.name,
-                        bounds: m.bounds,
-                        primary: m.primary,
-                    })
-                    .collect()
-            }
+            Ok(monitors) => self.app.status.monitors = monitors,
             Err(error) => {
                 self.app.status.monitors.clear();
                 self.app.status.render_error = Some(error.to_string());

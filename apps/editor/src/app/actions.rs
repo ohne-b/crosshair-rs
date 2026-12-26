@@ -402,12 +402,9 @@ impl App {
                     .as_ref()
                     .context("Open a crosshair first")?;
                 let code = if action == "copy-cs2-code" {
-                    let monitors = &self.status.monitors;
-                    let monitor = monitors
-                        .iter()
-                        .find(|m| Some(&m.id) == self.state.settings.monitor.as_ref())
-                        .or_else(|| monitors.iter().find(|m| m.primary));
-                    let height = monitor
+                    let height = self
+                        .status
+                        .target_monitor(self.state.settings.monitor.as_deref())
                         .and_then(|m| u16::try_from(m.bounds[3].checked_sub(m.bounds[1])?).ok())
                         .filter(|&h| h >= 240)
                         .unwrap_or(1080);

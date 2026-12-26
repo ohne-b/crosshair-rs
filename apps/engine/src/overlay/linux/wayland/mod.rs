@@ -26,7 +26,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity},
 };
 
-use super::{Event, Frame, Inbox, Monitor, Notify, Ready, Update};
+use super::{DisplayInfo, Event, Frame, Inbox, Notify, Ready, Update};
 use focus::Focus;
 use pixels::{Buffers, Placement};
 
@@ -192,7 +192,7 @@ impl Desktop {
             .filter(|o| o.ready && o.size.iter().all(|n| *n > 0))
     }
 
-    fn monitors(&self) -> Vec<Monitor> {
+    fn monitors(&self) -> Vec<DisplayInfo> {
         let primary = self
             .displays()
             .position(|o| o.at_origin)
@@ -203,7 +203,7 @@ impl Desktop {
                 let [w, h] = output.size;
                 let (w, h) = if output.rotated { (h, w) } else { (w, h) };
                 let x = index as i32 * OUTPUT_STRIDE;
-                Monitor {
+                DisplayInfo {
                     id: output.name.clone(),
                     name: format!("{} ({w} × {h})", output.name),
                     bounds: [x, 0, x + w, h],

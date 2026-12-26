@@ -13,7 +13,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
-use super::{Event, Frame, Inbox, Monitor, Notify, Ready, Update, app_id, copy_bgra};
+use super::{DisplayInfo, Event, Frame, Inbox, Notify, Ready, Update, app_id, copy_bgra};
 
 x11rb::atom_manager! {
     Atoms: Replies {
@@ -92,7 +92,7 @@ pub(super) fn run(inbox: &Inbox, notify: &Notify, ready: &mut Ready<'_>) -> Resu
     }
 }
 
-fn monitors(conn: &RustConnection, root: Window) -> Result<Vec<Monitor>> {
+fn monitors(conn: &RustConnection, root: Window) -> Result<Vec<DisplayInfo>> {
     let infos = conn.randr_get_monitors(root, true)?.reply()?.monitors;
     let mut monitors = Vec::new();
     for info in infos {
@@ -100,7 +100,7 @@ fn monitors(conn: &RustConnection, root: Window) -> Result<Vec<Monitor>> {
             String::from_utf8_lossy(&conn.get_atom_name(info.name)?.reply()?.name).into_owned();
         let x = i32::from(info.x);
         let y = i32::from(info.y);
-        monitors.push(Monitor {
+        monitors.push(DisplayInfo {
             id: name.clone(),
             name: format!("{name} ({} × {})", info.width, info.height),
             bounds: [x, y, x + i32::from(info.width), y + i32::from(info.height)],

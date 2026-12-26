@@ -348,6 +348,15 @@ pub struct EngineStatus {
     pub update: UpdateStatus,
 }
 
+impl EngineStatus {
+    pub fn target_monitor(&self, preferred: Option<&str>) -> Option<&DisplayInfo> {
+        preferred
+            .and_then(|id| self.monitors.iter().find(|monitor| monitor.id == id))
+            .or_else(|| self.monitors.iter().find(|monitor| monitor.primary))
+            .or_else(|| self.monitors.first())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayInfo {
@@ -355,6 +364,13 @@ pub struct DisplayInfo {
     pub name: String,
     pub bounds: [i32; 4],
     pub primary: bool,
+}
+
+impl DisplayInfo {
+    pub fn center(&self) -> [i32; 2] {
+        let [left, top, right, bottom] = self.bounds;
+        [left + (right - left) / 2, top + (bottom - top) / 2]
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

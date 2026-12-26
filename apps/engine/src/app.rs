@@ -299,16 +299,11 @@ impl App {
         let preset = self.selected_preset_of(state)?;
         let monitor = self
             .status
-            .monitors
-            .iter()
-            .find(|m| state.settings.monitor.as_ref() == Some(&m.id))
-            .or_else(|| self.status.monitors.iter().find(|m| m.primary))
-            .or_else(|| self.status.monitors.first());
-        let monitor = monitor?;
-        let [left, top, right, bottom] = monitor.bounds;
+            .target_monitor(state.settings.monitor.as_deref())?;
+        let [x, y] = monitor.center();
         let center = [
-            left + (right - left) / 2 + profile.offset.x.round() as i32,
-            top + (bottom - top) / 2 + profile.offset.y.round() as i32,
+            x + profile.offset.x.round() as i32,
+            y + profile.offset.y.round() as i32,
         ];
         Some((Key::new(preset, profile.scale), center))
     }
