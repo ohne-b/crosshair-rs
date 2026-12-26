@@ -250,12 +250,15 @@ impl App {
         !app_filter_hidden && self.resolved_presentation(state).is_some_and(|p| p.visible)
     }
 
-    pub fn update_app_filter(&mut self, executable: Option<&str>) -> bool {
-        let hidden = !self.state.settings.app_filter.allows(executable);
-        if self.status.app_filter_hidden == hidden {
+    pub fn update_app_filter(&mut self, identity: Option<&str>, unavailable: bool) -> bool {
+        let hidden = !self.state.settings.app_filter.allows(identity);
+        if self.status.app_filter_hidden == hidden
+            && self.status.app_filter_unavailable == unavailable
+        {
             return false;
         }
         self.status.app_filter_hidden = hidden;
+        self.status.app_filter_unavailable = unavailable;
         self.changed(None, false);
         true
     }

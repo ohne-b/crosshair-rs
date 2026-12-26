@@ -126,36 +126,8 @@ impl Runtime {
     pub(super) fn display_event(&mut self, event: DisplayEvent) {
         match event {
             DisplayEvent::Displays(monitors) => self.set_monitors(monitors),
-            DisplayEvent::Focus(identity) => {
-                let Some(focus) = &mut self.foreground else {
-                    return;
-                };
-                let restored = focus.unavailable;
-                focus.identity = identity;
-                focus.unavailable = false;
-                let id = focus.identity.as_deref();
-                self.app.status.app_filter_unavailable = false;
-                let changed = self.app.update_app_filter(id);
-                let candidate = self
-                    .change
-                    .as_mut()
-                    .is_some_and(|c| c.update_app_filter(id));
-                if !changed && !candidate && !restored {
-                    return;
-                }
-            }
-            DisplayEvent::FocusUnavailable => {
-                let Some(focus) = &mut self.foreground else {
-                    return;
-                };
-                focus.identity = None;
-                focus.unavailable = true;
-                self.app.update_app_filter(None);
-                if let Some(change) = &mut self.change {
-                    change.update_app_filter(None);
-                }
-                self.app.status.app_filter_unavailable = true;
-            }
+            DisplayEvent::Focus(identity) => return self.focus_changed(identity, false),
+            DisplayEvent::FocusUnavailable => return self.focus_changed(None, true),
             DisplayEvent::Error(error) => {
                 self.overlay.error =
                     Some(format!("Overlay stopped. Restart Crosshair-RS. {error}"));

@@ -91,7 +91,7 @@ impl Runtime {
         }
         watch.executable = current;
         let executable = watch.executable.as_deref();
-        let changed = self.app.update_app_filter(executable);
+        let changed = self.app.update_app_filter(executable, false);
         let candidate_changed = self
             .change
             .as_mut()
