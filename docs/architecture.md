@@ -369,6 +369,10 @@ buffers, continuous timers and attempts to draw on the secure desktop.
 
 ### Linux presentation
 
+Choose the display backend before connecting. The editor and engine use the
+same display name for IPC, but each opens its own Wayland connection. Only
+the process that received `WAYLAND_SOCKET` may use that socket.
+
 Use one compact, input-transparent surface on a Wayland compositor with
 Layer Shell, or an ARGB window with an empty X11 input shape. The display
 worker owns its connection. Coalesce superseded frames. On Wayland, account

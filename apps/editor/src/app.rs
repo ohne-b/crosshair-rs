@@ -386,6 +386,11 @@ fn connect(ui: &AppWindow, client: Client) -> Rc<RefCell<App>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    // SAFETY: This is the first operation in main, before any worker or UI starts.
+    unsafe {
+        crosshair_platform::desktop::prepare_wayland_socket()?;
+    }
     let (options, link) = client::Options::parse()?;
     let normal = options.scope == "app";
     let scope = crosshair_platform::identity::instance_scope(&options.scope)?;

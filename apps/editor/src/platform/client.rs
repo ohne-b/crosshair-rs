@@ -642,6 +642,15 @@ fn launch_engine(options: &Options) -> Result<()> {
     } else {
         std::process::Command::new(engine)
     };
+    #[cfg(target_os = "linux")]
+    {
+        process.env_remove("WAYLAND_SOCKET");
+        ensure!(
+            !crosshair_platform::desktop::is_wayland()
+                || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty()),
+            "The engine needs a named Wayland display. Set WAYLAND_DISPLAY and restart."
+        );
+    }
     #[cfg(windows)]
     let mut process = std::process::Command::new(engine);
     #[cfg(windows)]
