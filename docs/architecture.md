@@ -283,8 +283,8 @@ transport ends access. Never expose device handles through editor IPC.
    Commit a saved Aim action and its target ID together or keep the prior pair.
 2. Suspend dispatch during capture. Wait for already-held controls to release.
    Accept keyboard chords, mouse buttons 1–5 and mapped gamepad controls.
-   Aim, Fire and Hold to hide require release. Reload and ordinary press actions
-   also accept wheel and Pause.
+   Aim, Fire, Movement and Hold to hide require release. Reload and ordinary
+   press actions also accept wheel and Pause.
 3. Check all roles for conflicts even without animations. Offer Replace or Cancel.
    Commit keyboard and controller assignments atomically. Clearing assignments
    keeps a shortcut's name and target. Recording enables the shortcut.
