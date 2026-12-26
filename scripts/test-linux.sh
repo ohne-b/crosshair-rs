@@ -6,6 +6,7 @@ output=${1:-target/validated-linux}
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 export XDG_RUNTIME_DIR="$root/runtime" XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data"
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 dpkg-deb --extract "$output"/*.deb "$root/package"
 bin="$root/package/usr/lib/crosshair-rs"
@@ -15,13 +16,13 @@ image=$(realpath "$output"/*.AppImage)
 test -x "$image"
 "$bin/crosshair-engine" --build-info | jq -e --slurpfile meta "$output/linux.json" '. == $meta[0].configuration'
 
-# The compositor and both applications share a private session bus.
+# An empty Wayland display should leave both applications on X11.
 export bin root probe image
 dbus-run-session -- xvfb-run -a -s '-screen 0 1600x900x24' bash -ec '
     openbox &
     xcompmgr -n &
     sleep 1
-    bash scripts/test-linux-session.sh x11
+    WAYLAND_DISPLAY="" bash scripts/test-linux-session.sh x11
 '
 
 # Configure an isolated headless output. Keep the Wayland result independent

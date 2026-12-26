@@ -12,6 +12,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
+use crosshair_platform::desktop::is_wayland;
 use crosshair_renderer::Raster;
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
@@ -119,9 +120,7 @@ impl DesktopOverlay {
                     started = true;
                     Ok(())
                 };
-                let result = if std::env::var_os("WAYLAND_DISPLAY").is_some()
-                    || std::env::var_os("WAYLAND_SOCKET").is_some()
-                {
+                let result = if is_wayland() {
                     wayland::run(&commands, &notify, &mut ready)
                 } else {
                     x11::run(&commands, &notify, &mut ready)
@@ -210,10 +209,10 @@ mod tests {
         let [left, top, right, bottom] = display.bounds;
         let x = (left + right) / 2;
         let y = (top + bottom) / 2;
-        let x11 = if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-            Some(x11rb::connect(None)?)
-        } else {
+        let x11 = if is_wayland() {
             None
+        } else {
+            Some(x11rb::connect(None)?)
         };
         let sample = || -> Result<[u8; 9]> {
             let mut rgb = [0; 9];

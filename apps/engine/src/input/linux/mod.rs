@@ -24,9 +24,7 @@ pub use wayland::run_helper;
 
 impl Registration {
     pub fn start(notify: impl Fn(u64, Change) + Send + Sync + 'static) -> Result<Self> {
-        if std::env::var_os("WAYLAND_DISPLAY").is_some()
-            || std::env::var_os("WAYLAND_SOCKET").is_some()
-        {
+        if crosshair_platform::desktop::is_wayland() {
             Ok(Self::Wayland(wayland::Reader::new(Arc::new(notify))))
         } else {
             Ok(Self::X11(x11::Reader::new(Arc::new(move |change| {

@@ -445,6 +445,8 @@ fn run_window(
     ready: Rc<std::cell::Cell<bool>>,
     activation: Option<Option<String>>,
 ) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let wayland = crosshair_platform::desktop::is_wayland();
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name(startup.renderer.name().into())
@@ -474,12 +476,9 @@ fn run_window(
     {
         let store = ui.global::<Store>();
         store.set_linux(true);
-        store.set_wayland(
-            std::env::var_os("WAYLAND_DISPLAY").is_some()
-                || std::env::var_os("WAYLAND_SOCKET").is_some(),
-        );
+        store.set_wayland(wayland);
         // Softbuffer presents opaque XRGB buffers on Wayland.
-        store.set_transparent_frame(!store.get_wayland() || accelerated);
+        store.set_transparent_frame(!wayland || accelerated);
         store.set_appimage(std::env::var_os("APPIMAGE").is_some());
     }
     #[cfg(windows)]

@@ -1,5 +1,16 @@
 use anyhow::{Context, Result};
-use std::{env, path::PathBuf};
+use std::{env, path::PathBuf, sync::LazyLock};
+
+/// Check before opening the display. Wayland consumes WAYLAND_SOCKET when
+/// connecting, but input, window controls and diagnostics need the same choice.
+pub fn is_wayland() -> bool {
+    static WAYLAND: LazyLock<bool> = LazyLock::new(|| {
+        ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .into_iter()
+            .any(|name| env::var(name).is_ok_and(|value| !value.is_empty()))
+    });
+    *WAYLAND
+}
 
 fn xdg_home(variable: &str, fallback: &str) -> Result<PathBuf> {
     let absolute = |name| {
