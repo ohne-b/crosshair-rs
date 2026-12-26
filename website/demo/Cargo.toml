@@ -13,6 +13,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22.1"
+flate2 = "1.1"
 crosshair-core = { path = "../../crates/core" }
 crosshair-renderer = { path = "../../crates/renderer" }
 crosshair-sharecodes = { path = "../../crates/crosshair-sharecodes" }

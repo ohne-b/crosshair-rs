@@ -12,7 +12,7 @@
     "dev": "npm run demo && node scripts/astro.mjs dev --ignore-lock",
     "build": "npm run demo && node scripts/astro.mjs build",
     "preview": "node scripts/astro.mjs preview --ignore-lock",
-    "check": "npm run demo && node --test tests/editor.test.mjs && node scripts/astro.mjs check"
+    "check": "npm run demo && node --test tests/*.test.mjs && node scripts/astro.mjs check"
   },
   "dependencies": {
     "astro": "7.4.12"

@@ -115,7 +115,7 @@ impl Pending {
     }
 }
 
-pub(super) fn connect(options: Options) -> (Client, Startup) {
+pub(super) fn connect(options: client::Options) -> (Client, Startup) {
     let force_software = options.software_rendering;
     let pending = Arc::new(Pending::new());
     let queue = pending.clone();

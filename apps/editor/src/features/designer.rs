@@ -349,7 +349,7 @@ fn content_fields(content: &Content, fonts: &[String], rows: &mut Vec<Field>) {
                 "Corner radius",
                 rectangle.radius,
                 0.0,
-                512.0,
+                rectangle.max_radius(),
             ));
         }
         Content::Ellipse(shape) | Content::Triangle(shape) => {
@@ -783,6 +783,14 @@ pub fn apply_field(layer: &mut Layer, key: &str, input: &str, fonts: &[String]) 
     if let Content::Crosshair(crosshair) = &mut changed.content {
         crosshair.enabled_arms.resize(crosshair.arms as usize, true);
     }
+    if let Content::Rectangle(rect) = &mut changed.content
+        && matches!(
+            key,
+            "/content/properties/width" | "/content/properties/height"
+        )
+    {
+        rect.radius = rect.radius.min(rect.max_radius());
+    }
     preserve_image_aspect(&layer.content, &mut changed.content, key);
     validation::validate_layer_geometry(&changed)?;
     *layer = changed;
@@ -972,7 +980,7 @@ pub fn resize_shape(layer: &mut Layer, handle: Point, delta: Point, proportional
         Content::Rectangle(r) => {
             r.width = width;
             r.height = height;
-            r.radius = r.radius.min(width.min(height) / 2.0);
+            r.radius = r.radius.min(r.max_radius());
         }
         Content::Ellipse(s) | Content::Triangle(s) => {
             s.width = width;
@@ -1209,6 +1217,31 @@ mod tests {
             document.history_bytes,
             document.undo.iter().map(|(_, bytes)| bytes).sum::<usize>()
         );
+    }
+
+    #[test]
+    fn editing_rectangle_dimensions_keeps_the_radius_in_bounds() {
+        let mut layer = Layer::new(
+            "Box",
+            Content::Rectangle(Rectangle {
+                radius: 10.0,
+                ..Default::default()
+            }),
+        );
+        for (dimension, size) in [("width", "10"), ("height", "6")] {
+            apply_field(
+                &mut layer,
+                &format!("/content/properties/{dimension}"),
+                size,
+                &[],
+            )
+            .unwrap();
+            let Content::Rectangle(rect) = &layer.content else {
+                unreachable!()
+            };
+            assert_eq!(rect.radius, rect.max_radius());
+        }
+        assert!(apply_field(&mut layer, "/content/properties/radius", "7", &[]).is_err());
     }
 
     #[test]

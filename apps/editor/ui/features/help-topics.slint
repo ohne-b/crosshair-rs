@@ -1,3 +1,4 @@
+import { Store } from "../shared/models.slint";
 struct Question { title: string, answer: [string], numbered: bool }
 struct Section { title: string, icon: image, questions: [Question] }
 struct Topic { title: string, sections: [Section] }
@@ -11,7 +12,7 @@ export global HelpTopics {
                     numbered: true, answer: [
                         "Select a saved crosshair. Turn on the top-right switch and hover over it to see what’s hiding the overlay.",
                         "In Settings → Display, check Monitor. In Manage apps, try Show everywhere to rule out an app filter.",
-                        "Try Desktop mode with a borderless game window. For fullscreen, see the Game Bar setup steps.",
+                        Store.linux ? "Try a borderless game window. On Wayland, use KDE Plasma or another desktop with Layer Shell." : "Try Desktop mode with a borderless game window. For fullscreen, see the Game Bar setup steps.",
                     ],
                 },
                 {
@@ -25,14 +26,14 @@ export global HelpTopics {
                     title: "Why is part of my crosshair cut off?",
                     answer: [
                         "In Settings → Display, center the crosshair and reduce Scale.",
-                        "If only the Game Bar version is cropped, press Win+G and make sure the pinned widget has room for the entire design.",
+                        Store.linux ? "Check the monitor scale and your horizontal and vertical offsets in Settings → Display." : "If only the Game Bar version is cropped, press Win+G and make sure the pinned widget has room for the entire design.",
                         "If the preview in Designer is also cropped, check the original image and the position of each layer.",
                     ],
                 },
                 {
                     title: "Why is there a border around the overlay?",
                     answer: [
-                        "In Game Bar, pin the widget and enable click-through. Press Win+G to dismiss the toolbar.",
+                        Store.linux ? "If your game loses focus when you click, check which desktop session you are using." : "In Game Bar, pin the widget and enable click-through. Press Win+G to dismiss the toolbar.",
                         "If the border remains, try a simple preset in Desktop mode. A border that follows just one design may be an outline or part of an imported image.",
                     ],
                 },
@@ -57,7 +58,7 @@ export global HelpTopics {
                     title: "How do I use the overlay in Fortnite fullscreen?",
                     answer: [
                         "For Desktop mode, choose Windowed Fullscreen in Fortnite.",
-                        "For fullscreen, pin the Game Bar widget and check its status in Settings → Display. If the game blocks the overlay, try a supported window mode or use the game’s own reticle.",
+                        Store.linux ? "Try borderless mode if your desktop hides overlays above fullscreen windows." : "For fullscreen, pin the Game Bar widget and check its status in Settings → Display. If the game blocks the overlay, try a supported window mode or use the game’s own reticle.",
                     ],
                 },
             ] },
@@ -87,7 +88,18 @@ export global HelpTopics {
                 },
             ] },
         ] },
-        { title: "Game Bar", sections: [
+        Store.linux ? { title: "Linux", sections: [
+            { title: "Desktop integration", icon: @image-url("../../../../assets/icons/device-desktop.svg"), questions: [
+                { title: "Which desktop should I use?", answer: [
+                    "Use Plasma on Wayland or a composited X11 desktop. On Wayland, the compositor must support Layer Shell.",
+                    "If you cannot see a tray icon, open Settings → General and choose Quit Crosshair-RS to stop the overlay.",
+                ] },
+                { title: "How do I filter games?", answer: [
+                    "In Settings → Display → Manage apps, enter the game’s application ID on Wayland or its window class on X11. Match capitalization exactly.",
+                    "On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. AppImage users can install the script in Display settings.",
+                ] },
+            ] },
+        ] } : { title: "Game Bar", sections: [
             { title: "Setup", icon: @image-url("../../../../assets/icons/device-gamepad-2.svg"), questions: [
                 {
                     title: "How do I set up Game Bar for fullscreen?",
@@ -155,7 +167,7 @@ export global HelpTopics {
                     ],
                 },
                 {
-                    title: "How do I add the crosshair if Game Bar isn’t captured?",
+                    title: Store.linux ? "How do I add the crosshair if the overlay isn’t captured?" : "How do I add the crosshair if Game Bar isn’t captured?",
                     numbered: true, answer: [
                         "Open the design in Designer and choose Share → Export PNG.",
                         "In OBS or Streamlabs, add the PNG as an Image source above your game. Center it over the game area.",
@@ -224,7 +236,7 @@ export global HelpTopics {
                     title: "What should I include when asking for help?",
                     answer: [
                         "Describe what happened and how to repeat it. Include the game, its window mode, your app version and the overlay display mode.",
-                        "You can check your app version and display mode under Diagnostics in the Windows app. Review any details you share and remove personal information from screenshots.",
+                        Store.linux ? "Find the app version and desktop details under Diagnostics. Review any details before sharing." : "You can check your app version and display mode under Diagnostics in the Windows app. Review any details you share and remove personal information from screenshots.",
                     ],
                 },
             ] },

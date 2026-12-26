@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -12,6 +13,10 @@ const run = (command, args, options = {}) => execFileSync(command, args, { cwd: 
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const setupFilename = version => `crosshair-rs-${version}-windows-x64-setup.exe`;
+const linuxPackages = { 'linux-x86_64-appimage': 'AppImage', 'linux-x86_64-deb': 'deb' };
+const linuxFilename = (version, extension) => `crosshair-rs-${version}-linux-x64.${extension}`;
+const releaseFiles = version => [setupFilename(version), 'latest.json', 'latest-v2.json',
+  ...Object.values(linuxPackages).map(extension => linuxFilename(version, extension))];
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function releaseVersion(value, previous) {
@@ -34,7 +39,7 @@ export function packageVersion(value) {
 
 export function releaseNotes(notes) {
   const text = notes.replaceAll('\r\n', '\n').trim();
-  if (!text.startsWith('- ') || text.length > 16000 || /Changelog:|open an issue|report (?:an )?issue/i.test(text) ||
+  if (!text.startsWith('- ') || text.length > 16000 || /^(?:- |  )?(?:Changelog:\s|Please \[open an issue\]\()/im.test(text) ||
       text.split('\n').some(line => line && !/^(?:- |  )/.test(line))) {
     throw new Error('Release notes must contain concise Markdown bullets, without headings or generated footers.');
   }
@@ -82,20 +87,68 @@ export function validateRun(selected, candidates, main, expectedArtifact) {
   return artifact;
 }
 
-export function manifest(version, signature, date) {
-  releaseVersion(version);
-  if (typeof signature !== 'string') throw new Error('Setup signature is required.');
+function signedArtifact(version, signature, domain, name) {
+  if (typeof signature !== 'string') throw new Error('Package signature is required.');
   const lines = signature.trimEnd().split(/\r?\n/);
-  if (signature.length > 3072 || lines.length !== 4 || lines[2] !== `trusted comment: desktop:${version}` ||
+  if (signature.length > 3072 || lines.length !== 4 || lines[2] !== `trusted comment: ${domain}:${version}` ||
       !lines[0].startsWith('untrusted comment: ') || Buffer.from(lines[1], 'base64').length !== 74 ||
       Buffer.from(lines[3], 'base64').length !== 64 || Buffer.from(lines[1], 'base64').subarray(0, 2).toString() !== 'ED') {
     throw new Error('Expected a prehashed Minisign signature authenticating this installer and version.');
   }
+  return { url: `${url}/releases/download/v${version}/${name}`, signature: Buffer.from(signature).toString('base64') };
+}
+
+function header(version, date) {
+  releaseVersion(version);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(date) || !Number.isFinite(Date.parse(date)) ||
       new Date(date).toISOString().replace('.000Z', 'Z') !== date) throw new Error('Invalid publication date.');
-  return { schemaVersion: 2, version, notes: `[Check release notes on GitHub](${url}/releases/tag/v${version})`, pub_date: date,
-    platforms: { 'windows-x86_64-nsis': { url: `${url}/releases/download/v${version}/${setupFilename(version)}`,
-      signature: Buffer.from(signature).toString('base64') } } };
+  return { schemaVersion: 2, version, notes: `[Check release notes on GitHub](${url}/releases/tag/v${version})`, pub_date: date };
+}
+
+export function manifest(version, signature, date) {
+  return { ...header(version, date), platforms: {
+    'windows-x86_64-nsis': signedArtifact(version, signature, 'desktop', setupFilename(version)) } };
+}
+
+function unifiedManifest(windows, signatures) {
+  const linux = Object.fromEntries(Object.entries(linuxPackages).map(([domain, extension]) =>
+    [domain, signedArtifact(windows.version, signatures[domain], domain, linuxFilename(windows.version, extension))]));
+  return { ...windows, platforms: { ...windows.platforms, ...linux } };
+}
+
+function linuxBuild(directory, configuration) {
+  const value = releaseVersion(version());
+  const config = json(configuration);
+  const releaseCandidate = process.env.CROSSHAIR_LINUX_CHANNEL === 'release';
+  if (config.updatesConfigured !== releaseCandidate || config.version !== value ||
+      config.packageName !== 'crosshair-rs' || (releaseCandidate && config.updatePublicKey !== process.env.CROSSHAIR_UPDATE_PUBLIC_KEY)) {
+    throw new Error('Linux binaries differ from the requested configuration.');
+  }
+  const files = Object.fromEntries(Object.values(linuxPackages).map(extension => {
+    const name = linuxFilename(value, extension);
+    return [name, digest(readFileSync(join(directory, name)))];
+  }));
+  writeJson(join(directory, 'linux.json'), { schemaVersion: 1, version: value, platform: 'linux-x86_64',
+    commit: run('git', ['rev-parse', 'HEAD']), dirty: Boolean(run('git', ['status', '--porcelain'])),
+    releaseCandidate, configuration: config, files });
+}
+
+export function validateLinuxBuild(directory, version, commit, publicKey) {
+  const build = json(join(directory, 'linux.json'));
+  const config = build.configuration;
+  if (build.schemaVersion !== 1 || build.version !== releaseVersion(version) || build.commit !== commit ||
+      build.dirty !== false || build.platform !== 'linux-x86_64' || build.releaseCandidate !== true ||
+      config?.updatesConfigured !== true || !publicKey || config.updatePublicKey !== publicKey ||
+      config.version !== version || config.packageName !== 'crosshair-rs') {
+    throw new Error('Invalid Linux build provenance or compiled update key.');
+  }
+  for (const extension of Object.values(linuxPackages)) {
+    const name = linuxFilename(version, extension);
+    const bytes = readFileSync(join(directory, name));
+    if (!bytes.length || bytes.length > 512 * 1024 * 1024 || digest(bytes) !== build.files?.[name]) {
+      throw new Error('Missing or changed Linux package.');
+    }
+  }
 }
 
 function version() {
@@ -123,15 +176,18 @@ function prepare(next) {
 
 export function notesFor(value, content = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')) {
   releaseVersion(value);
-  const heading = `## [v${value}](${url}/releases/tag/v${value}) `;
-  const start = content.indexOf(heading);
-  if (start < 0 || content.indexOf(heading, start + 1) >= 0) throw new Error('Exactly one changelog entry is required.');
-  const following = content.slice(content.indexOf('\n', start) + 1).split(/^## /m);
+  const sections = content.split(/^##[ \t]+/m).slice(1).map(section => {
+    const [heading, ...lines] = section.split(/\r?\n/);
+    const version = heading.match(/^(?:\[v?([^\]]+)\]|v?(\S+))/);
+    return { tag: version?.[1] ?? version?.[2], notes: lines.join('\n') };
+  });
+  const index = sections.findIndex(section => section.tag === value);
+  const following = sections.slice(index + 1);
+  if (index < 0 || following.some(section => section.tag === value)) throw new Error('Exactly one changelog entry is required.');
   const includePrereleases = Boolean(semver.prerelease(value));
-  const previous = following.slice(1)
-    .map(section => section.match(/^\[v([^\]]+)\]/)?.[1])
-    .find(tag => tag && (includePrereleases || !semver.prerelease(tag)));
-  return releaseBody(following[0], value, previous);
+  const previous = following.map(section => section.tag)
+    .find(tag => semver.valid(tag) && (includePrereleases || !semver.prerelease(tag)));
+  return releaseBody(sections[index].notes, value, previous);
 }
 
 function api(path) { return JSON.parse(run('gh', ['api', path])); }
@@ -148,8 +204,13 @@ function gate(requested, expectedArtifact, phase) {
   const id = latest.id;
   const selected = api(`repos/${repository}/actions/runs/${id}`);
   const artifact = validateRun(selected, candidates, main, expectedArtifact);
-  const artifacts = api(`repos/${repository}/actions/runs/${id}/artifacts?per_page=100`).artifacts.filter(value => value.name === artifact && !value.expired);
-  if (artifacts.length !== 1) throw new Error('The validated immutable artifact is missing or expired. Revalidate.');
+  const linuxArtifact = `linux-${main}-${selected.id}-${selected.run_attempt}`;
+  const artifacts = api(`repos/${repository}/actions/runs/${id}/artifacts?per_page=100`).artifacts;
+  for (const name of [artifact, linuxArtifact]) {
+    if (artifacts.filter(value => value.name === name && !value.expired).length !== 1) {
+      throw new Error('A validated immutable artifact is missing or expired. Revalidate.');
+    }
+  }
   const releases = api(`repos/${repository}/releases?per_page=100`).filter(value => value.tag_name === `v${requested}`);
   const tags = api(`repos/${repository}/git/matching-refs/tags/v${requested}`).filter(value => value.ref === `refs/tags/v${requested}`);
   if (phase === 'draft') {
@@ -160,35 +221,44 @@ function gate(requested, expectedArtifact, phase) {
   } else if (phase || releases.length || tags.length) {
     throw new Error('Release or tag already exists, or the publication phase is invalid.');
   }
-  writeFileSync(process.env.GITHUB_OUTPUT, `artifact=${artifact}\ncommit=${main}\nrun=${id}\nprerelease=${semver.prerelease(requested) !== null}\n`, { flag: 'a' });
+  writeFileSync(process.env.GITHUB_OUTPUT, `artifact=${artifact}\nlinux_artifact=${linuxArtifact}\ncommit=${main}\nrun=${id}\nprerelease=${semver.prerelease(requested) !== null}\n`, { flag: 'a' });
 }
 
-export function metadata(directory, value, setupSignature) {
+export function metadata(directory, value, setupSignature, signatureDirectory) {
   releaseVersion(value);
-  const filename = setupFilename(value);
-  writeJson(join(directory, 'latest.json'), manifest(value, readFileSync(setupSignature, 'utf8'),
-    new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')));
-  const files = [filename, 'latest.json'];
+  const date = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  // Older Windows clients reject additional platforms in latest.json.
+  const windows = manifest(value, readFileSync(setupSignature, 'utf8'), date);
+  writeJson(join(directory, 'latest.json'), windows);
+  const signatures = Object.fromEntries(Object.keys(linuxPackages).map(domain =>
+    [domain, readFileSync(join(signatureDirectory, `${domain}.minisig`), 'utf8')]));
+  writeJson(join(directory, 'latest-v2.json'), unifiedManifest(windows, signatures));
+  const files = releaseFiles(value);
   writeFileSync(join(directory, 'SHA256SUMS'), files.map(name => `${digest(readFileSync(join(directory, name)))}  ${name}\n`).join(''));
 }
 
 export function verifyAssets(directory, value) {
   releaseVersion(value);
-  const filename = setupFilename(value);
-  const expected = [filename, 'latest.json'].sort();
+  const expected = releaseFiles(value).sort();
   const lines = readFileSync(join(directory, 'SHA256SUMS'), 'utf8').trimEnd().split('\n');
   const names = [];
   for (const line of lines) {
     const match = /^([a-f0-9]{64})  ([a-zA-Z0-9._-]+)$/.exec(line);
-    if (!match || names.includes(match[2]) || digest(readFileSync(join(directory, match[2]))) !== match[1]) throw new Error('Release checksum verification failed.');
+    if (!match || !expected.includes(match[2]) || names.includes(match[2]) || digest(readFileSync(join(directory, match[2]))) !== match[1]) throw new Error('Release checksum verification failed.');
     names.push(match[2]);
   }
-  if (JSON.stringify(names.sort()) !== JSON.stringify(expected) ||
-      JSON.stringify(readdirSync(directory).sort()) !== JSON.stringify([...expected, 'SHA256SUMS'].sort())) throw new Error('Unexpected or missing release assets.');
+  if (!isDeepStrictEqual(names.sort(), expected) ||
+      !isDeepStrictEqual(readdirSync(directory).sort(), [...expected, 'SHA256SUMS'].sort())) throw new Error('Unexpected or missing release assets.');
   const actual = json(join(directory, 'latest.json'));
   const artifact = actual.platforms?.['windows-x86_64-nsis'];
   const generated = manifest(value, Buffer.from(artifact.signature, 'base64').toString('utf8'), actual.pub_date);
-  if (JSON.stringify(actual) !== JSON.stringify(generated)) throw new Error('Updater metadata does not match the signed release.');
+  if (!isDeepStrictEqual(actual, generated)) throw new Error('Updater metadata does not match the signed release.');
+  const unified = json(join(directory, 'latest-v2.json'));
+  const signatures = Object.fromEntries(Object.keys(linuxPackages).map(domain =>
+    [domain, Buffer.from(unified.platforms[domain].signature, 'base64').toString('utf8')]));
+  if (!isDeepStrictEqual(unified, unifiedManifest(generated, signatures))) {
+    throw new Error('Unified updater metadata does not match the signed release.');
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -202,10 +272,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       case 'body': writeFileSync(args[1], notesFor(args[0])); break;
       case 'metadata': metadata(...args); break;
       case 'verify-assets': verifyAssets(...args); break;
+      case 'linux-build': linuxBuild(...args); break;
       case 'verify-build': {
         const [directory, requested, commit] = args;
         const build = json(join(directory, 'build.json'));
         validateBuild(build, requested, commit, process.env.CROSSHAIR_UPDATE_PUBLIC_KEY, process.env.CROSSHAIR_PACKAGE_PUBLISHER);
+        validateLinuxBuild(join(directory, 'linux'), requested, commit, process.env.CROSSHAIR_UPDATE_PUBLIC_KEY);
         if (digest(readFileSync(join(directory, build.package))) !== build.sha256 ||
             digest(readFileSync(join(directory, build.setup))) !== build.setupSha256) throw new Error('Immutable package or setup hash mismatch.');
         break;

@@ -20,7 +20,7 @@ use windows::{
     core::w,
 };
 
-use super::centered_origin;
+use crate::overlay::centered_origin;
 
 struct Dib {
     dc: HDC,

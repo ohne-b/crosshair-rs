@@ -1,11 +1,15 @@
-mod desktop;
-mod monitors;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod render;
-pub mod widget;
+#[cfg(windows)]
+mod windows;
 
-pub use desktop::DesktopOverlay;
-pub use monitors::{Monitor, enumerate_monitors};
+#[cfg(target_os = "linux")]
+pub use linux::DesktopOverlay;
+#[cfg(windows)]
+pub use windows::{DesktopOverlay, enumerate_monitors, widget};
 
+#[cfg(any(windows, test))]
 /// Match physical pixel placement for odd and even extents on every output.
 pub fn centered_origin(center: [i32; 2], size: [u32; 2]) -> [i32; 2] {
     [

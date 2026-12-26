@@ -333,6 +333,47 @@ fn image_content_is_deduplicated_verified_and_never_overwritten() -> Result<()> 
 }
 
 #[test]
+fn asset_chunks_reuse_verified_bytes_only_for_the_same_id_and_metadata() -> Result<()> {
+    use crosshair_core::protocol::CHUNK_BYTES;
+
+    let directory = tempfile::tempdir()?;
+    let store = Store::open(directory.path())?;
+    let id = Id::new_v4();
+    let mut svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>
+        <rect width='8' height='8'/></svg>"
+        .to_vec();
+    svg.resize(CHUNK_BYTES + 1, b' ');
+    let (data, metadata) = super::assets::inspect(svg.into(), &mut Renderer::new()?)?;
+    store.adopt(id, &data)?;
+
+    let (first, complete) = store.read_asset_chunk(id, metadata.clone(), 0)?;
+    assert_eq!(first, &data.bytes[..CHUNK_BYTES]);
+    assert!(!complete);
+    let offset = CHUNK_BYTES as u64;
+    assert!(
+        store
+            .read_asset_chunk(id, metadata.clone(), offset + 2)
+            .is_err()
+    );
+
+    fs::write(store.asset_path(id), vec![0; data.bytes.len()])?;
+    assert_eq!(
+        store.read_asset_chunk(id, metadata.clone(), offset)?,
+        (vec![b' '], true)
+    );
+    assert!(
+        store
+            .read_asset_chunk(Id::new_v4(), metadata.clone(), offset)
+            .is_err()
+    );
+    let mut changed = metadata.clone();
+    changed.width += 1;
+    assert!(store.read_asset_chunk(id, changed, offset).is_err());
+    assert!(store.read_asset_chunk(id, metadata, 0).is_err());
+    Ok(())
+}
+
+#[test]
 fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
     let source_dir = tempfile::tempdir()?;
     let target_dir = tempfile::tempdir()?;
@@ -854,5 +895,75 @@ fn near_limit_portable_backup_round_trip() -> Result<()> {
     assert_eq!(restored.assets.len(), 48);
     target.save(&restored)?;
     assert_eq!(target.load()?, restored);
+    Ok(())
+}
+
+#[test]
+fn import_checks_new_scales_against_existing_presets_and_new_presets_at_existing_scales()
+-> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let mut large = AppState::default();
+    large.presets[0].layers[0].content = Content::Rectangle(crosshair_core::Rectangle {
+        width: 600.0,
+        height: 8.0,
+        ..Default::default()
+    });
+    let mut scaled = AppState::default();
+    scaled.profiles[0].scale = 2.0;
+    let path = exports.path().join("import.json");
+    for (current, imported) in [(&large, &scaled), (&scaled, &large)] {
+        store.export(imported, ExportKind::All, &path, &mut renderer)?;
+        assert!(import_file(&mut store, current, &mut renderer, &path, false).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn portable_metadata_and_whitespace_do_not_hide_invalid_content() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let state = AppState::default();
+    let path = exports.path().join("all.json");
+    store.export(&state, ExportKind::All, &path, &mut renderer)?;
+    let document = fs::read_to_string(&path)?;
+    let extended = document.replacen('{', r#"{"exportedBy":{"version":1},"#, 1);
+    fs::write(&path, format!("{extended}{}", " ".repeat(2048)))?;
+    import_file(&mut store, &state, &mut renderer, &path, false)?;
+    for invalid in [
+        extended.replacen('{', r#"{"version":5,"#, 1),
+        format!("{extended} {{}}"),
+    ] {
+        fs::write(&path, invalid)?;
+        assert!(import_file(&mut store, &state, &mut renderer, &path, false).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn portable_backups_leave_window_decorations_on_each_desktop() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let exports = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let mut state = AppState::default();
+    state.settings.linux_system_title_bar = true;
+    let path = exports.path().join("all.json");
+    store.export(&state, ExportKind::All, &path, &mut renderer)?;
+    let document: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    assert!(
+        document["state"]["settings"]
+            .get("linux_system_title_bar")
+            .is_none()
+    );
+    for enabled in [false, true] {
+        state.settings.linux_system_title_bar = enabled;
+        let restored = import_file(&mut store, &state, &mut renderer, &path, true)?;
+        assert_eq!(restored.settings.linux_system_title_bar, enabled);
+    }
     Ok(())
 }

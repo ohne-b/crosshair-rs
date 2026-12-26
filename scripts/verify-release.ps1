@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$V
 & node (Join-Path $PSScriptRoot 'release.mjs') verify-assets $Directory $Version
 if ($LASTEXITCODE) { throw 'Release asset verification failed.' }
 if (!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -or !$env:CROSSHAIR_PACKAGE_PUBLISHER) { throw 'Release verification requires the public key and package publisher.' }
-$manifest = Get-Content -LiteralPath (Join-Path $Directory 'latest.json') -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath (Join-Path $Directory 'latest-v2.json') -Raw | ConvertFrom-Json
 $minisign = & (Join-Path $PSScriptRoot 'get-minisign.ps1') -Offline:$Offline
 $root = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) 'target/release-checks'))
 $temporary = Join-Path $root ([Guid]::NewGuid().ToString('N'))
@@ -29,6 +29,13 @@ try {
     [IO.File]::WriteAllBytes($signature, [Convert]::FromBase64String($artifact.signature))
     & $minisign -V -H -P $env:CROSSHAIR_UPDATE_PUBLIC_KEY -m $installer -x $signature
     if ($LASTEXITCODE) { throw 'Installer signature verification failed.' }
+    foreach ($domain in @('linux-x86_64-appimage', 'linux-x86_64-deb')) {
+        $artifact = $manifest.platforms.$domain
+        $file = Join-Path $Directory ($artifact.url.Split('/')[-1])
+        [IO.File]::WriteAllBytes($signature, [Convert]::FromBase64String($artifact.signature))
+        & $minisign -V -H -P $env:CROSSHAIR_UPDATE_PUBLIC_KEY -m $file -x $signature
+        if ($LASTEXITCODE) { throw 'Linux package signature verification failed.' }
+    }
     Test-SetupMode $installer '/VERIFYONLY'
     Test-SetupMode $installer '/EXPORTGAMEBAR'
     $gamebar = Join-Path $temporary 'gamebar.exe'

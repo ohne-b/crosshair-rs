@@ -89,7 +89,15 @@ pub fn forward(value: &str) -> Result<()> {
     let name = pipe_name()?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if let Ok(pipe) = Pipe::connect(&name, &identity, &["crosshair-editor.exe"]) {
+        if let Ok(pipe) = Pipe::connect(
+            &name,
+            &identity,
+            &[if cfg!(windows) {
+                "crosshair-editor.exe"
+            } else {
+                "crosshair-editor"
+            }],
+        ) {
             pipe.write_message(&value)?;
             let mut ack = [0];
             pipe.read_exact(&mut ack, deadline)?;
@@ -131,6 +139,12 @@ pub fn listen(
                     let Ok(value) = pipe.read_message::<String>() else {
                         continue;
                     };
+                    #[cfg(target_os = "linux")]
+                    if value.is_empty() {
+                        crate::app::focus_editor();
+                        let _ = pipe.write_all(&[1], Instant::now() + Duration::from_secs(1));
+                        continue;
+                    }
                     if target(&value, &value, false).is_err() {
                         continue;
                     }

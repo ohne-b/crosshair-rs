@@ -2,7 +2,7 @@ use crate::AppWindow;
 use slint::ComponentHandle;
 use std::{mem::size_of, os::windows::io::OwnedHandle};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use crosshair_platform::identity::{Identity, owned, wide};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
@@ -83,6 +83,24 @@ unsafe extern "system" fn focus_existing(hwnd: HWND, scope: LPARAM) -> BOOL {
     }
 }
 
+pub type Owner = HWND;
+
+pub fn owner(ui: AppWindow) -> Result<Owner> {
+    handle(ui.window())
+}
+
+pub fn window_attributes(
+    attributes: slint::winit_030::winit::window::WindowAttributes,
+) -> slint::winit_030::winit::window::WindowAttributes {
+    use slint::winit_030::winit::{
+        platform::windows::{IconExtWindows, WindowAttributesExtWindows},
+        window::Icon,
+    };
+    attributes
+        .with_transparent(true)
+        .with_taskbar_icon(Icon::from_resource(1, None).ok())
+}
+
 pub fn handle(window: &slint::Window) -> Result<HWND> {
     match window.window_handle().window_handle()?.as_raw() {
         RawWindowHandle::Win32(handle) => Ok(HWND(handle.hwnd.get() as *mut _)),
@@ -137,16 +155,7 @@ pub fn install(window: &slint::Window, scope: &str) -> Result<()> {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
         )?;
         crate::app::work_area_changed(hwnd);
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetMonitorInfoW(
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-            &mut monitor,
-        )
-        .as_bool()
-        {
+        if let Some(monitor) = monitor_info(hwnd) {
             let mut rect = RECT::default();
             GetWindowRect(hwnd, &mut rect)?;
             let width = (rect.right - rect.left).min(monitor.rcWork.right - monitor.rcWork.left);
@@ -255,26 +264,29 @@ pub fn pointer_position(hwnd: HWND) -> Result<[f32; 2]> {
     }
     Ok([point.x as f32, point.y as f32])
 }
-pub fn work_area(hwnd: HWND) -> Result<[f32; 2]> {
+
+fn monitor_info(hwnd: HWND) -> Option<MONITORINFO> {
     let mut monitor = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     unsafe {
-        anyhow::ensure!(
-            GetMonitorInfoW(
-                MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-                &mut monitor
-            )
-            .as_bool(),
-            "Could not read the monitor work area"
-        );
-        let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
-        Ok([
-            (monitor.rcWork.right - monitor.rcWork.left) as f32 / scale,
-            (monitor.rcWork.bottom - monitor.rcWork.top) as f32 / scale,
-        ])
+        GetMonitorInfoW(
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+            &mut monitor,
+        )
+        .as_bool()
+        .then_some(monitor)
     }
+}
+
+pub fn work_area(hwnd: HWND) -> Result<[f32; 2]> {
+    let monitor = monitor_info(hwnd).context("Could not read the monitor work area")?;
+    let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+    Ok([
+        (monitor.rcWork.right - monitor.rcWork.left) as f32 / scale,
+        (monitor.rcWork.bottom - monitor.rcWork.top) as f32 / scale,
+    ])
 }
 
 unsafe extern "system" fn procedure(
@@ -381,16 +393,7 @@ unsafe extern "system" fn procedure(
                 crate::app::work_area_changed(hwnd);
             }
             WM_GETMINMAXINFO => {
-                let mut monitor = MONITORINFO {
-                    cbSize: size_of::<MONITORINFO>() as u32,
-                    ..Default::default()
-                };
-                if GetMonitorInfoW(
-                    MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-                    &mut monitor,
-                )
-                .as_bool()
-                {
+                if let Some(monitor) = monitor_info(hwnd) {
                     let width = monitor.rcWork.right - monitor.rcWork.left;
                     let height = monitor.rcWork.bottom - monitor.rcWork.top;
                     let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
@@ -416,19 +419,10 @@ unsafe extern "system" fn procedure(
                 } else {
                     &mut (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0]
                 };
-                if IsZoomed(hwnd).as_bool() {
-                    let mut monitor = MONITORINFO {
-                        cbSize: size_of::<MONITORINFO>() as u32,
-                        ..Default::default()
-                    };
-                    if GetMonitorInfoW(
-                        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-                        &mut monitor,
-                    )
-                    .as_bool()
-                    {
-                        *client = monitor.rcWork;
-                    }
+                if IsZoomed(hwnd).as_bool()
+                    && let Some(monitor) = monitor_info(hwnd)
+                {
+                    *client = monitor.rcWork;
                 }
                 return LRESULT(0);
             }

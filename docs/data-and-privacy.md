@@ -1,9 +1,13 @@
 # Data and privacy
 
-Each Windows account has its own library. Open **Settings → Data → Open folder**
+Each desktop account has its own library. Open **Settings → Data → Open folder**
 to find yours. Installing on another drive leaves your data in place.
 
-| Build | Data folder |
+Linux stores the library in `$XDG_DATA_HOME/crosshair-rs` (normally
+`~/.local/share/crosshair-rs`). Preview and source builds use the `preview`
+and `source` subdirectories.
+
+| Windows build | Data folder |
 | --- | --- |
 | Installed | `%LOCALAPPDATA%\crosshair-rs\Desktop` |
 | Preview | `%LOCALAPPDATA%\crosshair-rs\Desktop.Preview` |
@@ -61,7 +65,14 @@ keeps it running. Presence never includes designs, personal names, profiles or i
   gamepad controls without keeping input history. A binding identifies a control
   and works across mapped gamepads.
 - **App filters** default to **Show everywhere**, which leaves focus monitoring off.
-  With a nonempty filter, the engine keeps only the current executable name in
-  memory. It records no titles, paths or focus history.
-- **Add app** reads icons from running executables. Only selected filenames are
+  Windows uses the current executable, X11 the window class and Plasma the
+  active class reported by the KWin script. On desktops using the Wayland
+  foreign toplevel protocol the engine maps open window handles to app IDs
+  until they close or monitoring stops. It stores no titles or focus history.
+- **Wayland game controls** are optional. The system reader opens local input
+  devices read-only, drops administrator privileges and filters for configured
+  keys, modifiers, mouse buttons and wheel events. It sends transitions to the
+  engine without recording them. Recording a new binding uses the focused
+  editor. [Disconnect or remove the reader](installation.md#game-controls).
+- **Add app on Windows** reads icons from running executables. Only selected filenames are
   saved. Full backups include them. Shared profiles, presets and Discord activity omit them.

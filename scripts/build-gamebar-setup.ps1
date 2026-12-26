@@ -43,13 +43,8 @@ try {
 $compiler = & (Join-Path $PSScriptRoot 'get-nsis.ps1') -Offline:$Offline
 $productName = if ($identity.Name.EndsWith('.Preview')) { 'crosshair-rs Game Bar Preview' } else { 'crosshair-rs Game Bar' }
 $definitions = [ordered]@{ ICON=(Join-Path $repoRoot 'assets/app.ico'); PRODUCT_NAME=$productName; SETUP_OUT=$Output; PAYLOAD=$Package; FRAMEWORK=$Framework; INSTALL_HELPER=$installer; VERSION=$Version; PACKAGE_VERSION=$packageVersion }
-$config = foreach ($entry in $definitions.GetEnumerator()) {
-    $literal = [string]$entry.Value
-    if ($literal.Contains('"') -or $literal.Contains('${') -or $literal.Contains('$%') -or $literal.Contains("`r") -or $literal.Contains("`n")) { throw 'Unsupported characters in an installer build path.' }
-    '!define ' + $entry.Key + ' "' + $literal + '"'
-}
 $configPath = Join-Path $stage 'config.nsh'
-[IO.File]::WriteAllLines($configPath, $config, [Text.UTF8Encoding]::new($false))
+Write-NsisConfig $configPath $definitions
 & $compiler /V2 "/DCONFIG=$configPath" (Join-Path $repoRoot 'packaging/windows/gamebar.nsi')
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath $Output -PathType Leaf)) { throw 'Windows setup build failed.' }
 Write-Output $Output

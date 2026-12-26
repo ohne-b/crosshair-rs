@@ -39,7 +39,7 @@ fn number(value: f32, min: f32, max: f32, field: &str) -> Result {
 fn name(value: &str, field: &str) -> Result {
     require(
         !value.trim().is_empty()
-            && value.chars().count() <= 80
+            && value.chars().count() <= MAX_NAME_CHARS
             && !value.chars().any(char::is_control),
         field,
         "must contain 1-80 printable characters",
@@ -207,12 +207,7 @@ fn validate_layer_inner(layer: &Layer, assets: Option<&BTreeMap<Id, Asset>>) -> 
         Content::Rectangle(value) => {
             number(value.width, 0.0, 1024.0, "rectangle.width")?;
             number(value.height, 0.0, 1024.0, "rectangle.height")?;
-            number(
-                value.radius,
-                0.0,
-                value.width.min(value.height) / 2.0,
-                "rectangle.radius",
-            )?;
+            number(value.radius, 0.0, value.max_radius(), "rectangle.radius")?;
         }
         Content::Ellipse(value) | Content::Triangle(value) => {
             number(value.width, 0.0, 1024.0, "shape.width")?;
@@ -577,19 +572,13 @@ pub fn validate_action_conflicts(
     }
     for chord in [&actions.aim, &actions.fire, &actions.hold_to_hide]
         .into_iter()
+        .chain(&actions.movement)
         .flatten()
     {
         require(
             !chord.trigger.is_pulse(),
             "actions.chord",
-            "Aim, Fire and Hold to hide require a key or mouse button with a release",
-        )?;
-    }
-    for chord in actions.movement.iter().flatten() {
-        require(
-            matches!(chord.trigger, InputKey::Keyboard { .. }),
-            "actions.movement",
-            "Movement requires keyboard keys",
+            "Aim, Fire, Movement and Hold to hide require a control with a release",
         )?;
     }
     let mut chords: Vec<_> = bindings

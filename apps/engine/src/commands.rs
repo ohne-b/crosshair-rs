@@ -1,7 +1,5 @@
-use std::{
-    collections::BTreeSet,
-    time::{Duration, Instant},
-};
+use crate::Instant;
+use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::{Result, bail, ensure};
 use crosshair_core::{protocol::*, *};
@@ -105,10 +103,7 @@ impl App {
                 self.browse_preset = Some(preset);
                 self.changed(None, false);
             }
-            Command::ToggleVisibility => {
-                self.input.toggle_visibility(&mut self.state);
-                self.reset_playback();
-            }
+            Command::ToggleVisibility => self.toggle_visibility(),
             Command::SetVisibility { visible } => {
                 self.reset_input();
                 self.state.base_visible = visible;
@@ -181,10 +176,7 @@ impl App {
             }
             Command::DuplicatePreset { preset } => {
                 let preset = self.preset(preset)?;
-                let duplicate = preset.duplicate(format!(
-                    "{} copy",
-                    preset.name.chars().take(70).collect::<String>()
-                ));
+                let duplicate = preset.duplicate(copy_name(&preset.name));
                 let id = duplicate.id;
                 let mut next = self.state.clone();
                 next.presets.push(duplicate);
@@ -238,14 +230,7 @@ impl App {
                 expected_revision,
             } => {
                 self.expect_revision(expected_revision)?;
-                let profile = *profile;
-                let mut next = self.state.clone();
-                if let Some(stored) = next.profiles.iter_mut().find(|p| p.id == profile.id) {
-                    *stored = profile;
-                } else {
-                    next.profiles.push(profile);
-                }
-                validate_state(&next)?;
+                let next = self.profile_candidate(*profile)?;
                 self.commit(next)?;
             }
             Command::SelectProfile { profile } => {
@@ -360,6 +345,17 @@ impl App {
             "Settings changed; reload before applying this edit"
         );
         Ok(())
+    }
+
+    pub fn profile_candidate(&self, profile: Profile) -> Result<AppState> {
+        let mut candidate = self.state.clone();
+        if let Some(stored) = candidate.profiles.iter_mut().find(|p| p.id == profile.id) {
+            *stored = profile;
+        } else {
+            candidate.profiles.push(profile);
+        }
+        validate_state(&candidate)?;
+        Ok(candidate)
     }
 
     pub fn bump(&mut self) -> Result<()> {

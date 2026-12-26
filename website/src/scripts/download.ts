@@ -1,12 +1,17 @@
-import { releasesPage } from '../data/site';
-import { resolveDownload } from '../lib/releases';
+import { resolveDownloads } from '../lib/releases';
 
-const button = document.querySelector<HTMLAnchorElement>('[data-download]');
-if (button) {
-  void resolveDownload().then((url) => {
-    if (url === releasesPage) return;
-    button.href = url;
-    // Let GitHub's attachment response start the download in the current tab.
-    button.removeAttribute('target');
-  });
-}
+void resolveDownloads().then((downloads) => {
+  for (const [kind, url] of Object.entries(downloads)) {
+    const link = document.querySelector<HTMLAnchorElement>(`[data-download="${kind}"]`);
+    if (!link) continue;
+    link.href = url;
+    link.removeAttribute('target');
+    link.hidden = false;
+  }
+  const linux = document.querySelector<HTMLElement>('[data-linux]');
+  if (downloads.appimage || downloads.deb) {
+    if (linux) linux.hidden = false;
+    const platforms = document.querySelector<HTMLElement>('[data-platforms]');
+    if (platforms) platforms.textContent = 'for Windows and Linux.';
+  }
+});

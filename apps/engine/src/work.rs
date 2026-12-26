@@ -12,13 +12,16 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use crosshair_core::{
-    AppState, Id, Preset,
+    AppState, Asset, Id, Preset,
     protocol::{ExportKind, StagingPurpose},
     validate_preset,
 };
 use crosshair_renderer::{Raster, Renderer};
 
-use crate::storage::{Stage, Staged, Store};
+use crate::{
+    overlay::render::validate_preset_scales,
+    storage::{Stage, Staged, Store, render_scales},
+};
 
 const QUEUE_CAPACITY: usize = 4;
 
@@ -52,8 +55,8 @@ pub enum Job {
         owner: Id,
     },
     ReadAssetChunk {
-        state: Box<AppState>,
         asset: Id,
+        metadata: Asset,
         offset: u64,
     },
     Export {
@@ -241,10 +244,11 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
             token,
             state,
         } => {
-            let staged =
-                store.stage_commit(owner, token, import_name, &state, rendering(renderer)?)?;
+            let renderer = rendering(renderer)?;
+            let staged = store.stage_commit(owner, token, import_name, &state, renderer)?;
             if let Staged::Document { preset, .. } = &staged {
-                validate_preset_scales(store, rendering(renderer)?, &state, preset)?;
+                let assets = |id| store.read_asset(&state, id);
+                validate_preset_scales(renderer, preset, &render_scales(&state), &assets)?;
             }
             WorkReply::Staged(staged)
         }
@@ -255,11 +259,11 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
             removed: store.disconnect(owner)?,
         },
         Job::ReadAssetChunk {
-            state,
             asset,
+            metadata,
             offset,
         } => {
-            let (bytes, complete) = store.read_asset_chunk(&state, asset, offset)?;
+            let (bytes, complete) = store.read_asset_chunk(asset, metadata, offset)?;
             WorkReply::Chunk { bytes, complete }
         }
         Job::Export {
@@ -306,8 +310,9 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
                 .context("Active profile is missing")?
                 .scale;
             let renderer = rendering(renderer)?;
-            validate_preset_scales(store, renderer, &state, &preset)?;
-            let raster = renderer.render(&preset, scale, &|id| store.read_asset(&state, id))?;
+            let assets = |id| store.read_asset(&state, id);
+            validate_preset_scales(renderer, &preset, &render_scales(&state), &assets)?;
+            let raster = renderer.render(&preset, scale, &assets)?;
             WorkReply::Validated {
                 preset,
                 scale,
@@ -328,38 +333,11 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
     })
 }
 
-fn scales(state: &AppState) -> BTreeSet<u32> {
-    std::iter::once(1.0f32.to_bits())
-        .chain(state.profiles.iter().flat_map(|profile| {
-            std::iter::once(profile.scale.to_bits()).chain(
-                profile
-                    .positions
-                    .iter()
-                    .map(|position| position.scale.to_bits()),
-            )
-        }))
-        .collect()
-}
-
 fn validate_library(store: &Store, renderer: &mut Renderer, state: &AppState) -> Result<()> {
+    let scales = render_scales(state);
+    let assets = |id| store.read_asset(state, id);
     for preset in &state.presets {
-        validate_preset_scales(store, renderer, state, preset)?;
-    }
-    Ok(())
-}
-
-fn validate_preset_scales(
-    store: &Store,
-    renderer: &mut Renderer,
-    state: &AppState,
-    preset: &Preset,
-) -> Result<()> {
-    for scale in scales(state) {
-        crate::overlay::render::validate_animation_bounds(renderer, preset, f32::from_bits(scale))?;
-        renderer.render(preset, f32::from_bits(scale), &|id| {
-            store.read_asset(state, id)
-        })?;
-        renderer.clear_raster_cache();
+        validate_preset_scales(renderer, preset, &scales, &assets)?;
     }
     Ok(())
 }
@@ -370,6 +348,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    #[cfg(windows)]
     fn failed_theme_commit_leaves_the_previous_settings_readable() -> Result<()> {
         use crosshair_core::AppTheme;
         use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};

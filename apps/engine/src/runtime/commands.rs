@@ -72,6 +72,20 @@ impl Runtime {
         Ok(())
     }
 
+    pub(super) fn queue_preset_validation(
+        &mut self,
+        preset: Preset,
+        pending: Pending,
+    ) -> Result<()> {
+        self.queue(
+            Job::ValidatePreset {
+                state: Box::new(self.app.state.clone()),
+                preset: Box::new(preset),
+            },
+            pending,
+        )
+    }
+
     pub(super) fn request(&mut self, owner: Id, request: Request) {
         if !self.app.clients.contains_key(&owner) {
             return;
@@ -177,6 +191,36 @@ impl Runtime {
             );
         }
         match command {
+            #[cfg(target_os = "linux")]
+            Command::CaptureInput { token, key, down } => {
+                ensure!(
+                    matches!(self.input, Some(input::Registration::Wayland(_)))
+                        && self.app.capture_owner == Some((owner, token))
+                        && self.app.input.capture_source() == Some(InputSource::KeyboardMouse)
+                        && key.source() == InputSource::KeyboardMouse,
+                    "Shortcut capture is no longer active"
+                );
+                self.input_event(InputEvent {
+                    device: crate::app::EDITOR_INPUT,
+                    key,
+                    down,
+                });
+            }
+            #[cfg(target_os = "linux")]
+            Command::SetGameInput { enabled } => {
+                ensure!(
+                    self.app.clients.get(&owner).is_some_and(|c| c.subscribed),
+                    "Open Settings to change game controls"
+                );
+                self.input
+                    .as_mut()
+                    .context("Input disabled")?
+                    .enable(enabled)?;
+                self.release_game_controls();
+                self.app.status.game_input = false;
+                self.app.status.game_input_error = None;
+                self.app.changed(None, false);
+            }
             Command::ClearPreview => {
                 if self
                     .preview
@@ -212,13 +256,7 @@ impl Runtime {
                 }
                 pending.after = After::Preview { expected_revision };
                 pending.structure = false;
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::Subscribe => {
@@ -245,13 +283,7 @@ impl Runtime {
             }
             Command::AddPreset { preset } => {
                 pending.after = After::Add;
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::ReplacePreset {
@@ -271,13 +303,7 @@ impl Runtime {
                     "Another connection owns this edit"
                 );
                 pending.after = After::Replace { expected_revision };
-                self.queue(
-                    Job::ValidatePreset {
-                        state: Box::new(self.app.state.clone()),
-                        preset: Box::new(preset),
-                    },
-                    pending,
-                )?;
+                self.queue_preset_validation(preset, pending)?;
                 return Ok(None);
             }
             Command::UpsertProfile {
@@ -285,18 +311,11 @@ impl Runtime {
                 expected_revision,
             } => {
                 self.app.expect_revision(expected_revision)?;
-                let profile = *profile;
                 ensure!(
                     self.app.history.editing().is_none(),
                     "Finish the current edit before changing profiles"
                 );
-                let mut candidate = self.app.state.clone();
-                if let Some(stored) = candidate.profiles.iter_mut().find(|p| p.id == profile.id) {
-                    *stored = profile;
-                } else {
-                    candidate.profiles.push(profile);
-                }
-                validate_state(&candidate)?;
+                let candidate = self.app.profile_candidate(*profile)?;
                 pending.after = After::State;
                 self.queue(
                     Job::ValidateState {
@@ -339,10 +358,16 @@ impl Runtime {
                 return Ok(None);
             }
             Command::ReadAsset { asset, offset } => {
+                let metadata = self
+                    .app
+                    .state
+                    .assets
+                    .get(&asset)
+                    .context("Image asset is not in this document")?;
                 self.queue(
                     Job::ReadAssetChunk {
-                        state: Box::new(self.app.state.clone()),
                         asset,
+                        metadata: metadata.clone(),
                         offset,
                     },
                     pending,
@@ -419,9 +444,7 @@ impl Runtime {
                     .close_request
                     .take()
                     .ok_or_else(|| anyhow::anyhow!("The close request has expired"))?;
-                unsafe {
-                    let _ = KillTimer(Some(self.window.0), CLOSE_TIMER);
-                }
+                self.dispatcher.cancel(CLOSE_TIMER);
                 if let Err(error) = self.save(Some(pending), next) {
                     self.app.broadcast(ServerMessage::CloseCancelled);
                     return Err(error);
@@ -437,9 +460,7 @@ impl Runtime {
                     self.close_request.take().is_some(),
                     "There is no pending close request"
                 );
-                unsafe {
-                    let _ = KillTimer(Some(self.window.0), CLOSE_TIMER);
-                }
+                self.dispatcher.cancel(CLOSE_TIMER);
                 self.app.broadcast(ServerMessage::CloseCancelled);
             }
             Command::CheckUpdate => {
@@ -454,20 +475,21 @@ impl Runtime {
             Command::CancelUpdate => self.updates.cancel(),
             Command::OpenEditor => self.open_editor()?,
             Command::OpenDataDirectory => {
-                return Ok(Some(lifecycle::open(
-                    &self.root.to_string_lossy(),
-                    self.window.0,
-                )?));
+                return Ok(Some(open_directory(&self.dispatcher, &self.root)?));
             }
+            #[cfg(target_os = "linux")]
+            Command::OpenGameBar => anyhow::bail!("Game Bar requires Windows"),
+            #[cfg(windows)]
             Command::OpenGameBar => {
                 let channel = self
-                    .widget_channel
+                    .game_bar
+                    .channel
                     .context("Open the installed desktop app to use Game Bar")?;
                 self.ensure_widget()?;
                 let family = channel.widget_family();
                 let target =
                     format!("ms-gamebar://launch/activate/{family}_Widget_CrosshairOverlay");
-                return Ok(Some(lifecycle::open(&target, self.window.0)?));
+                return Ok(Some(lifecycle::open(&target, self.dispatcher.0)?));
             }
             Command::ReadStartup => {
                 pending.after = After::ReadStartup;
@@ -555,9 +577,7 @@ impl Runtime {
             self.app.broadcast(ServerMessage::PrepareClose {
                 updating: matches!(next, SaveNext::Install),
             });
-            unsafe {
-                SetTimer(Some(self.window.0), CLOSE_TIMER, 120_000, None);
-            }
+            self.dispatcher.set(CLOSE_TIMER, 120_000);
             Ok(())
         } else {
             self.save(None, next)

@@ -142,10 +142,13 @@ pub struct Gamepads {
 
 impl Gamepads {
     pub fn new() -> Result<Self> {
-        // The engine owns Win32 dispatch and observes shortcuts while a game has focus.
+        #[cfg(windows)]
         ensure!(
-            set_with_priority("SDL_WINDOWS_ENABLE_MESSAGELOOP", "0", &Hint::Override)
-                && set_with_priority("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1", &Hint::Override),
+            set_with_priority("SDL_WINDOWS_ENABLE_MESSAGELOOP", "0", &Hint::Override),
+            "Could not disable the Windows SDL message loop"
+        );
+        ensure!(
+            set_with_priority("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1", &Hint::Override),
             "Could not configure background controller input"
         );
         let sdl = sdl3::init()?;
@@ -240,6 +243,7 @@ impl Gamepads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
 
     #[test]
@@ -279,6 +283,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn virtual_gamepad_opens_held_tracks_edges_and_disconnects() -> Result<()> {
         // Keep every Windows hardware backend out of this process-local fixture.
         for hint in [

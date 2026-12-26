@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "crosshair-rs",
+        "Name": "Crosshair-RS",
+        "Description": "Provide the active application class for Crosshair-RS visibility filters",
+        "License": "GPL-3.0-only",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

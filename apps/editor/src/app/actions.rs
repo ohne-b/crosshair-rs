@@ -95,7 +95,26 @@ impl App {
             "window-minimize" | "window-maximize" | "window-close" => {
                 self.stop_playback();
                 self.show_animated_target()?;
-                frame::caption_action(self.hwnd()?, action)?
+                frame::caption_action(self.native_window()?, action)?
+            }
+            #[cfg(target_os = "linux")]
+            "game-input" => self.send(
+                "game-input",
+                Command::SetGameInput {
+                    enabled: value.parse()?,
+                },
+            )?,
+            #[cfg(target_os = "linux")]
+            "quit" => self.send(
+                "quit",
+                Command::Quit {
+                    discard_unsaved: false,
+                },
+            )?,
+            #[cfg(target_os = "linux")]
+            "install-kwin-script" => {
+                frame::install_kwin_script()?;
+                store.set_error("Installed. Enable Crosshair-RS in System Settings → Window Management → KWin Scripts.".into());
             }
             "navigate" => {
                 self.stop_playback();
@@ -114,10 +133,13 @@ impl App {
                 }
                 self.show_animated_target()?;
             }
-            "discord" => dialogs::open_url(self.hwnd()?, DISCORD_INVITE_URL)?,
-            "github" => dialogs::open_url(self.hwnd()?, "https://github.com/ohne-b/crosshair-rs")?,
+            "discord" => dialogs::open_url(self.native_window()?, DISCORD_INVITE_URL)?,
+            "github" => dialogs::open_url(
+                self.native_window()?,
+                "https://github.com/ohne-b/crosshair-rs",
+            )?,
             "license" => dialogs::open_url(
-                self.hwnd()?,
+                self.native_window()?,
                 "https://github.com/ohne-b/crosshair-rs/blob/main/LICENSE.md",
             )?,
             "release-notes" => {
@@ -130,18 +152,21 @@ impl App {
                         format!("https://github.com/ohne-b/crosshair-rs/releases/tag/v{version}")
                     })
                     .unwrap_or_else(|| "https://github.com/ohne-b/crosshair-rs/releases".into());
-                dialogs::open_url(self.hwnd()?, &url)?;
+                dialogs::open_url(self.native_window()?, &url)?;
             }
             "update-help" => {
                 self.modal = Modal::None;
                 let message = self.status.update.error.clone().unwrap_or_else(|| {
+                    if cfg!(target_os = "linux") {
+                        return "Downloads are verified before installation. Updating a Debian package may require administrator approval. Save your changes before restarting.".into();
+                    }
                     "Downloads are verified with the project's updater key. Windows may ask for administrator approval to update the Game Bar widget or an all-users installation. The editor and overlay close during installation, then reopen with your settings.".into()
                 });
                 self.show_modal(5, "Application updates", &message, "", "", "");
             }
             "notices" => {
                 self.modal = Modal::None;
-                self.show_modal(4, "Third-party notices", "Slint — GNU GPLv3\nTabler Icons — MIT License\nManrope — SIL Open Font License 1.1\nRust logo — CC BY 4.0, modified for crosshair-rs. Rust Foundation trademarks belong to the Rust Foundation.\n\nRendering uses tiny-skia, resvg and Windows DirectWrite. Dependency licenses are included with the application package.", "", "", "");
+                self.show_modal(4, "Third-party notices", "Slint — GNU GPLv3\nTabler Icons — MIT License\nManrope — SIL Open Font License 1.1\nRust logo — CC BY 4.0, modified for crosshair-rs. Rust Foundation trademarks belong to the Rust Foundation.\n\nRendering uses tiny-skia and resvg. Dependency licenses are included with the application package.", "", "", "");
             }
             "input-help" => {
                 self.modal = Modal::None;
@@ -153,7 +178,7 @@ impl App {
             }
             "interface-help" => {
                 self.modal = Modal::None;
-                self.show_modal(5, "Interface", "The editor follows Windows display and text scaling, supports keyboard navigation, and avoids decorative animations. Windows minimize keeps the editor open; Close exits the editor while the crosshair engine stays running.", "", "", "");
+                self.show_modal(5, "Interface", "The editor follows display scaling and supports keyboard navigation. Minimizing keeps the editor open. Closing it leaves the crosshair engine running.", "", "", "");
             }
             "dismiss-error" => store.set_error(SharedString::default()),
             "reconnect" => self.client.reconnect()?,
@@ -377,12 +402,9 @@ impl App {
                     .as_ref()
                     .context("Open a crosshair first")?;
                 let code = if action == "copy-cs2-code" {
-                    let monitors = &self.status.monitors;
-                    let monitor = monitors
-                        .iter()
-                        .find(|m| Some(&m.id) == self.state.settings.monitor.as_ref())
-                        .or_else(|| monitors.iter().find(|m| m.primary));
-                    let height = monitor
+                    let height = self
+                        .status
+                        .target_monitor(self.state.settings.monitor.as_deref())
                         .and_then(|m| u16::try_from(m.bounds[3].checked_sub(m.bounds[1])?).ok())
                         .filter(|&h| h >= 240)
                         .unwrap_or(1080);
@@ -396,14 +418,19 @@ impl App {
             "export-all" => self.export(ExportKind::All)?,
             "paste-game-code" => {
                 let code = dialogs::paste_limited(
-                    self.hwnd()?,
+                    self.native_window()?,
                     2 * (crate::features::game_codes::native::MAX_CODE + 64),
                 )?;
                 self.preview_game_code(&code)?;
             }
             "import" => {
                 let path = if value.is_empty() {
-                    dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Document, "")?
+                    dialogs::choose(
+                        self.native_window()?,
+                        false,
+                        dialogs::FileKind::Document,
+                        "",
+                    )?
                 } else {
                     let path = std::path::PathBuf::from(value);
                     ensure!(
@@ -425,9 +452,12 @@ impl App {
                     !self.document.dirty && self.inflight.is_none(),
                     "Save or export the unsent draft before replacing all data"
                 );
-                if let Some(path) =
-                    dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Document, "")?
-                {
+                if let Some(path) = dialogs::choose(
+                    self.native_window()?,
+                    false,
+                    dialogs::FileKind::Document,
+                    "",
+                )? {
                     self.modal = Modal::ReplaceData(path);
                     self.show_modal(1, "Replace all data", "Replace profiles, crosshairs and settings from this all-data export? The engine preserves a recovery backup before applying the replacement.", "Replace all", "", "");
                 }
@@ -601,8 +631,12 @@ impl App {
                     .context("Open a crosshair first")?
                     .id;
                 let path = if value == "Screenshot" {
-                    let Some(path) =
-                        dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Background, "")?
+                    let Some(path) = dialogs::choose(
+                        self.native_window()?,
+                        false,
+                        dialogs::FileKind::Background,
+                        "",
+                    )?
                     else {
                         return Ok(());
                     };
@@ -611,12 +645,16 @@ impl App {
                     None
                 };
                 let name = value.to_owned();
+                let load = move || {
+                    let result = crate::features::scenes::load(&name, path.as_deref());
+                    post(Event::Background(document, name, result));
+                };
+                #[cfg(not(target_arch = "wasm32"))]
                 std::thread::Builder::new()
                     .name("preview-background".into())
-                    .spawn(move || {
-                        let result = crate::features::scenes::load(&name, path.as_deref());
-                        post(Event::Background(document, name, result));
-                    })?;
+                    .spawn(load)?;
+                #[cfg(target_arch = "wasm32")]
+                slint::Timer::single_shot(std::time::Duration::ZERO, load);
                 store.set_scene_loading(true);
             }
             "zoom-step" => {
@@ -743,10 +781,14 @@ impl App {
                     store.set_switching_output(true);
                 }
             }
+            #[cfg(windows)]
             "app-filter-browse" => {
-                if let Some(path) =
-                    dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Executable, "")?
-                {
+                if let Some(path) = dialogs::choose(
+                    self.native_window()?,
+                    false,
+                    dialogs::FileKind::Executable,
+                    "",
+                )? {
                     let name = path
                         .file_name()
                         .and_then(|name| name.to_str())
@@ -764,6 +806,7 @@ impl App {
             | "app-filter-mode"
             | "app-filter-add"
             | "app-filter-remove"
+            | "system-title-bar"
             | "hardware-acceleration"
             | "show-on-launch"
             | "check-updates-setting"
@@ -781,6 +824,8 @@ impl App {
                         };
                     }
                     "app-filter-add" => {
+                        #[cfg(target_os = "linux")]
+                        let value = &format!("linux:{value}");
                         if !settings.app_filter.add(value)? {
                             return Ok(());
                         }
@@ -793,6 +838,7 @@ impl App {
                             .and_then(|index| self.status.monitors.get(index))
                             .map(|monitor| monitor.id.clone())
                     }
+                    "system-title-bar" => settings.linux_system_title_bar = value.parse()?,
                     "hardware-acceleration" => {
                         settings.editor_hardware_acceleration = value.parse()?
                     }
@@ -1113,7 +1159,10 @@ fn requires_finished_edit(action: &str) -> bool {
             | "output-y"
             | "reset-position"
             | "startup"
+            | "system-title-bar"
             | "hardware-acceleration"
+            | "game-input"
+            | "quit"
             | "show-on-launch"
             | "check-updates-setting"
             | "allow-prereleases"

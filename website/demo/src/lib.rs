@@ -7,19 +7,19 @@ slint::include_modules!();
 mod features;
 mod platform;
 
-// These modules are shared with Windows, including branches that require
-// native services. The preview supplies its own in-memory host below.
+use web_time::Instant;
+
 #[allow(dead_code)]
-mod editor {
-    include!(concat!(env!("OUT_DIR"), "/editor.rs"));
+#[path = "../../../apps/editor/src"]
+mod desktop {
+    pub mod app;
 }
+use desktop::app as editor;
 #[allow(dead_code)]
-mod app {
-    include!(concat!(env!("OUT_DIR"), "/engine_app.rs"));
-}
-mod commands {
-    include!(concat!(env!("OUT_DIR"), "/engine_commands.rs"));
-}
+#[path = "../../../apps/engine/src/app.rs"]
+mod app;
+#[path = "../../../apps/engine/src/commands.rs"]
+mod commands;
 
 use platform::{ipc, overlay, storage};
 
@@ -39,7 +39,11 @@ impl Preview {
         slint::platform::set_platform(Box::new(backend))
             .map_err(|error| JsError::new(&error.to_string()))?;
         let ui = AppWindow::new()?;
-        let editor = editor::connect(&ui).map_err(|error| JsError::new(&error.to_string()))?;
+        let store = ui.global::<Store>();
+        store.set_diagnostics_available(false);
+        store.set_version(option_env!("EDITOR_VERSION").unwrap_or("Web").into());
+        store.set_browsing(true);
+        let editor = editor::connect_web(&ui);
         ui.show()?;
         slint::run_event_loop()?;
         Ok(Self {

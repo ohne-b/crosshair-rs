@@ -46,6 +46,10 @@ impl Client {
         }
     }
 
+    pub fn showcase(&self, _: Vec<u8>) -> Result<()> {
+        desktop_only()
+    }
+
     pub fn accepts(&self, epoch: u64) -> bool {
         epoch == 1
     }

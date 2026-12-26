@@ -1,6 +1,8 @@
+#[cfg_attr(target_os = "linux", path = "diagnostics/linux.rs")]
 mod system;
 
 use crate::{AppWindow, Store};
+#[cfg(windows)]
 use arboard::SetExtWindows;
 use crosshair_core::{AppFilterMode, AppState, OutputMode, protocol::EngineStatus};
 use slint::ComponentHandle;
@@ -50,6 +52,9 @@ pub(crate) fn attach(ui: &AppWindow, snapshot: impl Fn() -> Option<String> + 'st
         if !store.get_diagnostics_open() || text.is_empty() {
             return;
         }
+        #[cfg(target_os = "linux")]
+        let result = crate::platform::dialogs::copy(ui.clone_strong(), text.as_str());
+        #[cfg(windows)]
         let result = arboard::Clipboard::new().and_then(|mut clipboard| {
             clipboard
                 .set()
@@ -97,17 +102,10 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
             let _ = writeln!(report, "App filter: {rule} ({} apps)", filter.apps.len());
         }
     }
-    let selected = status
-        .monitors
-        .iter()
-        .find(|m| settings.monitor.as_ref() == Some(&m.id));
-    if settings.monitor.is_some() && selected.is_none() && !status.monitors.is_empty() {
-        report.push_str("Selected display unavailable, using fallback\n");
-    }
-    let target = selected
-        .or_else(|| status.monitors.iter().find(|m| m.primary))
-        .or_else(|| status.monitors.first());
-    if let Some(m) = target {
+    if let Some(m) = status.target_monitor(settings.monitor.as_deref()) {
+        if settings.monitor.as_ref().is_some_and(|id| id != &m.id) {
+            report.push_str("Selected display unavailable, using fallback\n");
+        }
         let [left, top, right, bottom] = m.bounds;
         let _ = writeln!(
             report,
@@ -203,11 +201,18 @@ mod tests {
             primary: false,
             bounds: [1920, -1331, 3360, 1229],
         });
+        status.monitors.push(crosshair_core::protocol::DisplayInfo {
+            id: "private primary".into(),
+            name: "private name".into(),
+            primary: true,
+            bounds: [0, 0, 1920, 1080],
+        });
         let text = overlay(&state, &status);
         assert!(text.contains("1440x2560 at 1920, -1331") && text.contains("144 DPI"));
-        assert!(!text.contains("private"));
+        assert!(!text.contains("private") && !text.contains("using fallback"));
         state.settings.monitor = Some("disconnected".into());
         let fallback = overlay(&state, &status);
-        assert!(fallback.contains("using fallback") && fallback.contains("1440x2560"));
+        assert!(fallback.contains("using fallback") && fallback.contains("1920x1080"));
+        assert!(!fallback.contains("private"));
     }
 }

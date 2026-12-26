@@ -259,6 +259,10 @@ export component Keybinds inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Shortcut help"; quiet: true; clicked => { Store.action("input-help", ""); } }
             }
+            if Store.wayland && !Store.game-input: Text {
+                text: Store.game-input-error != "" ? Store.game-input-error : "To use keyboard and mouse shortcuts, enable game controls in Settings → General.";
+                color: Theme.muted; font-size: 12px * Theme.text-scale; wrap: word-wrap;
+            }
             if Store.controller-error != "": Text { text: Store.controller-error; color: Theme.text; font-size: 12px * Theme.text-scale; wrap: word-wrap; }
             SectionTitle { text: "ACTIONS"; }
             Rectangle { vertical-stretch: 0; background: Theme.surface; border-radius: 10px; clip: true; border-width: 1px; border-color: Theme.border;

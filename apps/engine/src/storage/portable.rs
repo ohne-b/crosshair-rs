@@ -150,7 +150,12 @@ fn select_export(state: &AppState, kind: ExportKind) -> Result<(Kind, AppState)>
     validate_state(state)?;
     let mut result = state.clone();
     let kind = match kind {
-        ExportKind::All | ExportKind::Recovery => return Ok((Kind::All, result)),
+        ExportKind::All => {
+            // Window decoration belongs to the local desktop, not the portable library.
+            result.settings.linux_system_title_bar = false;
+            return Ok((Kind::All, result));
+        }
+        ExportKind::Recovery => return Ok((Kind::All, result)),
         ExportKind::Preset { preset } => {
             result.presets = vec![
                 state
@@ -305,7 +310,7 @@ fn decode(
         staged: &mut staged,
     }
     .deserialize(&mut decoder)?;
-    quota.set(1024);
+    quota.set(MAX_PORTABLE_BYTES);
     decoder.end()?;
     validate_state(&imported.state)?;
     ensure!(
@@ -349,17 +354,12 @@ fn merge_import(
 ) -> Result<AppState> {
     let (candidate, mappings) = merge(current, imported.state, imported.kind, replace)?;
     validate_state(&candidate)?;
-    // Check each reachable scale: floor/ceil pixel bounds can differ even for
-    // almost-equal scales when a transformed origin lands between pixels.
-    let scales: BTreeSet<_> = candidate
-        .profiles
-        .iter()
-        .flat_map(|profile| {
-            std::iter::once(profile.scale)
-                .chain(profile.positions.iter().map(|position| position.scale))
-        })
-        .map(f32::to_bits)
-        .chain(std::iter::once(1.0f32.to_bits()))
+    // A merge appends presets and profiles without modifying existing ones.
+    // Recheck old presets only at newly reachable scales. Replacements check every pair.
+    let scales = super::render_scales(&candidate);
+    let new_scales: BTreeSet<_> = scales
+        .difference(&super::render_scales(current))
+        .copied()
         .collect();
     let source = |id| -> Result<AssetData> {
         if current.assets.contains_key(&id) {
@@ -371,16 +371,13 @@ fn merge_import(
             .context("Imported asset mapping is missing")?;
         staged.read(*original)
     };
-    for preset in &candidate.presets {
-        for scale in &scales {
-            crate::overlay::render::validate_animation_bounds(
-                renderer,
-                preset,
-                f32::from_bits(*scale),
-            )?;
-            renderer.render(preset, f32::from_bits(*scale), &source)?;
-            renderer.clear_raster_cache();
-        }
+    for (index, preset) in candidate.presets.iter().enumerate() {
+        let required = if replace || index >= current.presets.len() {
+            &scales
+        } else {
+            &new_scales
+        };
+        crate::overlay::render::validate_preset_scales(renderer, preset, required, &source)?;
     }
     if replace {
         store.create_backup(current)?;
@@ -483,6 +480,7 @@ fn merge(
     }
     imported.assets = assets;
     let mut candidate = if replace {
+        imported.settings.linux_system_title_bar = current.settings.linux_system_title_bar;
         imported
     } else {
         let mut result = current.clone();
@@ -573,10 +571,11 @@ impl<'de> Visitor<'de> for PortableSeed<'_> {
                         staged: self.staged,
                     })?;
                 }
+                "format" | "version" | "kind" | "state" | "assets" => {
+                    return Err(de::Error::custom("Duplicate portable document field"));
+                }
                 _ => {
-                    return Err(de::Error::custom(
-                        "Unknown or duplicate portable document field",
-                    ));
+                    map.next_value::<de::IgnoredAny>()?;
                 }
             }
         }

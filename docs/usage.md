@@ -46,6 +46,10 @@ Choose **Saved → Import** or **Designer → File → Import**. Drop a `.json` 
 `.crosshair` file on the popover, choose **Browse files** or use **Paste crosshair code**.
 Check the preview, edit the name if needed and choose **Import**.
 
+**Export all** keeps the Linux title bar preference on each device. Restoring a
+backup leaves the destination's title bar unchanged. Use the same app version
+on both devices for Linux app filters and mouse movement bindings.
+
 **Share** uses the current draft, including unsaved edits.
 
 | Format | What you get |
@@ -119,7 +123,7 @@ to keep its settings or choose **Remove animation** to delete it.
 | --- | --- | --- |
 | Aim | Right mouse | Can animate even with **No action** selected. |
 | Fire | Left mouse | Plays the firing effect. |
-| Movement | W/A/S/D | Stays active until all movement inputs are released, even opposing directions. Preview with **Move**. |
+| Movement | W/A/S/D | Accepts keys, mouse buttons and controller inputs. Stays active until the last direction is released. Preview with **Move**. |
 | Reload | R | Resets all effects, including paused ones. Release held triggers before starting again. |
 
 Change these inputs in **Keybinds** for each profile. To use a stick, select a
@@ -143,6 +147,24 @@ of in-game speed, recoil or ammunition.
 
 Choose **Default**, **OhneB** or **OLED** in **Settings → General → Theme**.
 Windows contrast themes take priority. Your crosshair colors stay the same.
+
+### Linux window controls
+
+The editor puts window controls in its header. To use your desktop's buttons
+and window menu, turn on **Settings → General → Use system title bar**.
+
+On Wayland, the integrated header has rounded corners when **Hardware
+acceleration** is on. Reopen the editor after changing acceleration.
+Software rendering on Wayland uses square corners.
+
+<details>
+<summary>Compare title bars on KDE Plasma</summary>
+
+| Integrated | System |
+| --- | --- |
+| ![Window controls beside the profile picker](images/linux-integrated-title-bar.png) | ![KDE controls above the editor](images/linux-system-title-bar.png) |
+
+</details>
 
 ## Discord Rich Presence
 

@@ -9,13 +9,13 @@ import CrosshairGallery from './CrosshairGallery.astro';
     <div class="hero-text">
       <h1 id="hero-title">
         A crosshair overlay
-        <br /> <span>for Windows.</span>
+        <br /> <span data-platforms>for Windows.</span>
       </h1>
       <p class="hero__lead">Free to use and light on memory.</p>
       <div class="btn-row">
         <a
           class="btn btn--primary"
-          data-download
+          data-download="windows"
           href={site.download}
           target="_blank"
           rel="noopener noreferrer"
@@ -31,6 +31,11 @@ import CrosshairGallery from './CrosshairGallery.astro';
         >
           View source <ExternalArrow />
         </a>
+      </div>
+      <div class="linux-downloads" data-linux hidden>
+        Linux x64
+        <a data-download="appimage" hidden>AppImage</a>
+        <a data-download="deb" hidden>Debian (.deb)</a>
       </div>
     </div>
 
@@ -80,6 +85,20 @@ import CrosshairGallery from './CrosshairGallery.astro';
     justify-content: center;
     gap: 28px;
     margin-top: 32px;
+  }
+  .linux-downloads {
+    margin-top: 16px;
+    font-size: 14px;
+    color: var(--p-muted);
+  }
+  .linux-downloads a {
+    display: inline-block;
+    padding: 8px;
+    color: var(--p-ink);
+    text-underline-offset: 4px;
+  }
+  .linux-downloads a[hidden] {
+    display: none;
   }
   .hero .btn {
     display: inline-flex;
