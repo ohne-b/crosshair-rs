@@ -29,11 +29,14 @@ fn require(condition: bool, field: &str, message: &str) -> Result {
 }
 
 fn number(value: f32, min: f32, max: f32, field: &str) -> Result {
-    require(
-        value.is_finite() && (min..=max).contains(&value),
-        field,
-        &format!("must be a finite value from {min} to {max}"),
-    )
+    if value.is_finite() && (min..=max).contains(&value) {
+        Ok(())
+    } else {
+        Err(ValidationError::new(
+            field,
+            format!("must be a finite value from {min} to {max}"),
+        ))
+    }
 }
 
 fn name(value: &str, field: &str) -> Result {
@@ -670,6 +673,56 @@ mod tests {
         state.presets[0].layers[0].transform.scale = 1.0;
         state.profiles[0].selected_preset = Id::new_v4();
         assert!(validate_state(&state).is_err());
+    }
+
+    #[test]
+    fn numbers_accept_inclusive_bounds_and_report_the_exact_range() {
+        let validate = |value| number(value, 0.1, 256.0, "stroke.width");
+        validate(0.1).unwrap();
+        validate(256.0).unwrap();
+        for value in [
+            0.1_f32.next_down(),
+            256.0_f32.next_up(),
+            f32::MIN,
+            f32::MAX,
+            f32::NAN,
+            f32::NEG_INFINITY,
+            f32::INFINITY,
+        ] {
+            assert_eq!(
+                validate(value),
+                Err(ValidationError::new(
+                    "stroke.width",
+                    "must be a finite value from 0.1 to 256",
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn drawing_checks_the_last_coordinate_before_later_layers() {
+        let mut preset = Preset::new("Drawing");
+        let mut points = vec![Point::default(); MAX_DRAWING_POINTS];
+        points.last_mut().unwrap().y = f32::NAN;
+        let drawing = Freehand {
+            strokes: vec![Stroke {
+                points,
+                width: 1.0,
+                color: Color::WHITE,
+                erase: false,
+            }],
+        };
+        preset.layers[0].opacity = f32::INFINITY;
+        preset
+            .layers
+            .insert(0, Layer::new("Pen", Content::Freehand(drawing)));
+        assert_eq!(
+            validate_preset_geometry(&preset),
+            Err(ValidationError::new(
+                "stroke.point",
+                "must be a finite value from -4096 to 4096",
+            ))
+        );
     }
 
     #[test]
