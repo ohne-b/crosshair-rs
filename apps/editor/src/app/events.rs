@@ -726,15 +726,10 @@ impl App {
                 raster,
                 thumbnail,
             }) => {
-                self.thumbnails.insert(
-                    id,
-                    (
-                        revision,
-                        preview::image(&raster),
-                        preview::image(&thumbnail),
-                    ),
-                );
-                self.refresh_library();
+                let image = preview::image(&raster);
+                self.thumbnails
+                    .insert(id, (revision, image.clone(), preview::image(&thumbnail)));
+                self.refresh_thumbnail(id, &image);
                 self.refresh_status();
             }
             Event::Preview(preview::Event::Fonts(fonts)) => {
@@ -864,6 +859,8 @@ impl App {
                     "The draft changed while recovery was preparing. Retry with the current draft."
                 );
                 self.state = state;
+                // Recovery can replace the saved order without a regular state event.
+                self.refresh_library();
                 match action {
                     preview::RecoveryAction::Reapply | preview::RecoveryAction::Save => {
                         let current = self.state.preset(changed.id).context(

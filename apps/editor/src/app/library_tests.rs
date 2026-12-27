@@ -1657,6 +1657,120 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
     Ok(())
 }
 
+fn thumbnail_event(preset: &Preset) -> Event {
+    let pixel = |red| crosshair_renderer::Raster {
+        width: 1,
+        height: 1,
+        origin: [0, 0],
+        pixels: vec![red, 0, 0, 255],
+    };
+    Event::Preview(preview::Event::Thumbnail {
+        id: preset.id,
+        revision: preset.revision,
+        raster: Arc::new(pixel(255)),
+        thumbnail: pixel(127),
+    })
+}
+
+#[test]
+fn thumbnail_delivery_preserves_models_and_updates_each_order_in_place() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    app.state.presets[0].name = "Zulu".into();
+    app.state.presets[0].revision = 7;
+    let target = app.state.presets[0].clone();
+    store.set_sort(1);
+    store.set_library_columns(2);
+    store.set_selector_favorites(true);
+    app.refresh_library();
+    let saved = store.get_preset_thumbnails();
+    let selector = store.get_selector_presets();
+    let cards = store.get_presets();
+    let groups = store.get_preset_groups();
+    let last = groups.row_data(1).unwrap().items;
+    let mut expected = cards.iter().collect::<Vec<_>>();
+    assert_eq!(expected[2].id, target.id.to_string());
+    assert!(expected[2].favorite && expected[2].selected);
+
+    app.event(thumbnail_event(&target))?;
+    let (revision, image, small) = &app.thumbnails[&target.id];
+    assert_eq!(*revision, 7);
+    assert_eq!(
+        image.to_rgba8_premultiplied().unwrap().as_bytes(),
+        [255, 0, 0, 255]
+    );
+    assert_eq!(store.get_active_thumbnail(), *small);
+    expected[2].thumbnail = image.clone();
+    assert_eq!(store.get_preset_thumbnails(), saved);
+    assert_eq!(store.get_selector_presets(), selector);
+    assert_eq!(store.get_presets(), cards);
+    assert_eq!(store.get_preset_groups(), groups);
+    assert_eq!(groups.row_data(1).unwrap().items, last);
+    assert_eq!(cards.iter().collect::<Vec<_>>(), expected);
+    assert_eq!(last.row_data(0).unwrap(), expected[2]);
+    assert_eq!(selector.row_data(0).unwrap(), expected[2]);
+    assert_eq!(saved.row_data(0).unwrap(), *image);
+    assert_eq!(saved.row_data(2).unwrap(), slint::Image::default());
+    Ok(())
+}
+
+#[test]
+fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    app.palette = crate::features::presets::presets();
+    app.browse = crate::features::browse::presets();
+    store.set_selector_search("Wide".into());
+    store.set_browsing(true);
+    app.refresh_library();
+
+    let saved = app.state.presets[0].clone();
+    app.document.open(saved.clone())?;
+    let mut state = app.state.clone();
+    let late = state.presets.remove(1);
+    state.presets.swap(0, 1);
+    app.event(Event::Preview(preview::Event::Recovered {
+        original: saved.clone(),
+        changed: saved.clone(),
+        state,
+        action: preview::RecoveryAction::Reapply,
+    }))?;
+    let cards = store.get_presets();
+    let before = cards.iter().collect::<Vec<_>>();
+    app.event(thumbnail_event(&late))?;
+    app.event(thumbnail_event(&saved))?;
+    app.event(thumbnail_event(&app.palette[1]))?;
+    let images = store.get_preset_thumbnails();
+    assert_eq!(images.row_count(), 2);
+    assert_eq!(images.row_data(0).unwrap(), slint::Image::default());
+    assert_eq!(images.row_data(1).unwrap(), app.thumbnails[&saved.id].1);
+    assert_eq!(
+        store.get_selector_presets().row_data(0).unwrap().thumbnail,
+        slint::Image::default()
+    );
+    assert_eq!(
+        store.get_layer_presets().row_data(1).unwrap().thumbnail,
+        app.thumbnails[&app.palette[1].id].1
+    );
+    assert_eq!(cards.iter().collect::<Vec<_>>(), before);
+
+    app.event(thumbnail_event(&app.browse[1]))?;
+    let group = store.get_preset_groups().row_data(0).unwrap();
+    assert_eq!(
+        cards.row_data(1).unwrap().thumbnail,
+        app.thumbnails[&app.browse[1].id].1
+    );
+    assert_eq!(group.items.row_data(1), cards.row_data(1));
+    app.action("library-tab", "saved")?;
+    assert_eq!(
+        store.get_presets().row_data(1).unwrap().thumbnail,
+        app.thumbnails[&saved.id].1
+    );
+    Ok(())
+}
+
 #[test]
 fn saved_card_actions_hide_after_favorite_clicks_and_show_for_keyboard_focus() -> Result<()> {
     use slint::Model;

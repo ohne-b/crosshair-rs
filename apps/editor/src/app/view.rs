@@ -272,6 +272,44 @@ impl App {
         }
     }
 
+    pub(super) fn refresh_thumbnail(&self, id: Id, image: &slint::Image) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let store = ui.global::<Store>();
+        // Shortcut and Aim targets use saved order, independent of both filters.
+        let saved = self.state.presets.iter().position(|preset| preset.id == id);
+        if let Some(index) = saved {
+            store
+                .get_preset_thumbnails()
+                .set_row_data(index, image.clone());
+        }
+
+        let id = id.to_string();
+        let update = |rows: ModelRc<PresetRow>, hint: Option<usize>| {
+            // Try the usual position first, but always check IDs after filtering or sorting.
+            let (index, mut row) =
+                hint.into_iter()
+                    .chain(0..rows.row_count())
+                    .find_map(|index| {
+                        let row = rows.row_data(index)?;
+                        (row.id == id).then_some((index, row))
+                    })?;
+            row.thumbnail = image.clone();
+            rows.set_row_data(index, row);
+            Some(index)
+        };
+        update(store.get_selector_presets(), saved);
+        update(store.get_layer_presets(), None);
+        // Each group contains a chunk of the same filtered Saved or Browse rows.
+        let columns = store.get_library_columns().clamp(2, 20) as usize;
+        if let Some(index) = update(store.get_presets(), saved)
+            && let Some(group) = store.get_preset_groups().row_data(index / columns)
+        {
+            update(group.items, Some(index % columns));
+        }
+    }
+
     pub(super) fn refresh_status(&self) {
         let Some(ui) = self.ui.upgrade() else {
             return;
