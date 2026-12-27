@@ -889,14 +889,19 @@ impl App {
                     "The engine connection changed during recovery. Retry with the current draft."
                 );
                 // Recovery reads a snapshot independently of the engine event queue.
+                let recovered_revision = state.preset(changed.id).map(|p| p.revision);
                 let accepted = state.revision >= self.state.revision || self.new_connection;
                 if accepted {
                     self.state = state;
                     self.refresh_preset_models();
                 }
                 let current = self.state.preset(changed.id);
-                let conflict = matches!(action, preview::RecoveryAction::Save)
-                    && current.is_some_and(|preset| preset.revision != original.revision);
+                let conflict = current.is_some_and(|preset| match action {
+                    preview::RecoveryAction::Save => preset.revision != original.revision,
+                    // Reapply can replace the version read by recovery, never a later edit.
+                    preview::RecoveryAction::Reapply => Some(preset.revision) != recovered_revision,
+                    preview::RecoveryAction::Export { .. } => false,
+                });
                 // Successful Save and Reapply already request thumbnails with the draft.
                 if accepted
                     && (current.is_none()

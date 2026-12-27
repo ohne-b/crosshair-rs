@@ -1905,14 +1905,34 @@ fn delayed_recovery_keeps_newer_order_conflicts_and_deletions() -> Result<()> {
         preset: original.id,
     };
     app.event(Event::Engine(0, client::Event::State(current.clone())))?;
+    for action in [
+        preview::RecoveryAction::Save,
+        preview::RecoveryAction::Reapply,
+    ] {
+        let error = app.event(recovered(0, action)).unwrap_err();
+        assert!(error.to_string().contains("saved crosshair changed"));
+        assert!(app.document.conflict);
+        assert!(!app.save_requested);
+        assert_eq!(app.document.draft.as_ref(), Some(&original));
+        assert_eq!(app.state, current);
+    }
+
+    // On retry the worker sees the new design. A later reorder alone is safe.
+    let retry = current.clone();
+    current.revision += 1;
+    current.presets.swap(0, 2);
+    app.event(Event::Engine(0, client::Event::State(current.clone())))?;
     let names = store.get_preset_names();
-    let error = app
-        .event(recovered(0, preview::RecoveryAction::Save))
-        .unwrap_err();
-    assert!(error.to_string().contains("saved crosshair changed"));
-    assert!(app.document.conflict);
-    app.event(recovered(0, preview::RecoveryAction::Reapply))?;
+    app.event(Event::Preview(preview::Event::Recovered {
+        epoch: 0,
+        original: original.clone(),
+        changed: original.clone(),
+        state: retry,
+        action: preview::RecoveryAction::Reapply,
+    }))?;
     assert!(!app.document.conflict);
+    assert!(app.save_requested);
+    assert_eq!(app.state, current);
     assert_eq!(
         app.document.draft.as_ref().unwrap().revision,
         current.presets[1].revision
