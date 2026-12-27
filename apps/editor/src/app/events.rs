@@ -27,6 +27,17 @@ impl App {
         Ok(())
     }
 
+    fn thumbnail_is_current(&self, id: Id, revision: u64) -> bool {
+        // Browse can switch sections while the worker is rendering.
+        self.state
+            .presets
+            .iter()
+            .chain(&self.palette)
+            .chain(&self.browse)
+            .find(|preset| preset.id == id)
+            .is_some_and(|preset| preset.revision == revision)
+    }
+
     pub(super) fn event(&mut self, event: Event) -> Result<()> {
         if let Event::Engine(epoch, _) = &event {
             if !self.client.accepts(*epoch) {
@@ -216,6 +227,7 @@ impl App {
                 if let Err(error) = self.apply_pending_document_changes() {
                     // The snapshot already changed the order used by incoming thumbnails.
                     self.refresh_preset_models();
+                    self.request_missing_thumbnails();
                     return Err(error);
                 }
                 self.refresh();
@@ -735,6 +747,10 @@ impl App {
                 raster,
                 thumbnail,
             }) => {
+                if !self.thumbnail_is_current(id, revision) {
+                    self.preview.discard_thumbnail(id, revision);
+                    return Ok(());
+                }
                 let image = preview::image(&raster);
                 self.thumbnails
                     .insert(id, (revision, image.clone(), preview::image(&thumbnail)));
@@ -856,6 +872,7 @@ impl App {
                 self.refresh_document();
             }
             Event::Preview(preview::Event::Recovered {
+                epoch,
                 original,
                 mut changed,
                 state,
@@ -867,17 +884,33 @@ impl App {
                     }),
                     "The draft changed while recovery was preparing. Retry with the current draft."
                 );
-                self.state = state;
-                // Recovery can replace the saved order without a regular state event.
-                self.refresh_preset_models();
+                anyhow::ensure!(
+                    self.client.accepts(epoch),
+                    "The engine connection changed during recovery. Retry with the current draft."
+                );
+                // Recovery reads a snapshot independently of the engine event queue.
+                let accepted = state.revision >= self.state.revision || self.new_connection;
+                if accepted {
+                    self.state = state;
+                    self.refresh_preset_models();
+                }
+                let current = self.state.preset(changed.id);
+                let conflict = matches!(action, preview::RecoveryAction::Save)
+                    && current.is_some_and(|preset| preset.revision != original.revision);
+                // Successful Save and Reapply already request thumbnails with the draft.
+                if accepted
+                    && (current.is_none()
+                        || conflict
+                        || matches!(action, preview::RecoveryAction::Export { .. }))
+                {
+                    self.request_missing_thumbnails();
+                }
                 match action {
                     preview::RecoveryAction::Reapply | preview::RecoveryAction::Save => {
-                        let current = self.state.preset(changed.id).context(
+                        let current = current.context(
                             "This crosshair was deleted. Export the draft to preserve it.",
                         )?;
-                        if matches!(action, preview::RecoveryAction::Save)
-                            && current.revision != original.revision
-                        {
+                        if conflict {
                             self.document.conflict = true;
                             anyhow::bail!(
                                 "The saved crosshair changed. Review the draft before replacing it."

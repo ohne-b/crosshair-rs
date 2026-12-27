@@ -751,18 +751,8 @@ impl App {
         }
     }
 
-    fn render(&mut self) {
-        if self.animate {
-            self.stop_playback();
-        } else {
-            self.playback_generation = self.preview.cancel_bitmap();
-        }
-        self.preview_pending = self.document.draft.is_some();
-        if self.image_target.is_none() {
-            self.client.pin_assets(self.document.asset_ids());
-        }
-        let presets = self
-            .state
+    fn missing_thumbnails(&self) -> Vec<Preset> {
+        self.state
             .presets
             .iter()
             .chain(self.palette.iter())
@@ -773,7 +763,35 @@ impl App {
                     .is_none_or(|(revision, _, _)| *revision != preset.revision)
             })
             .cloned()
-            .collect();
+            .collect()
+    }
+
+    fn request_missing_thumbnails(&self) {
+        let presets = self.missing_thumbnails();
+        if !presets.is_empty() {
+            self.preview.request_thumbnails(preview::Request {
+                presets,
+                assets: self.state.assets.clone(),
+                view: self.canvas_view(),
+                resizing: false,
+                code_preview: None,
+                document: None,
+                pivot_base: None,
+                max_output_scale: 1.0,
+            });
+        }
+    }
+
+    fn render(&mut self) {
+        if self.animate {
+            self.stop_playback();
+        } else {
+            self.playback_generation = self.preview.cancel_bitmap();
+        }
+        self.preview_pending = self.document.draft.is_some();
+        if self.image_target.is_none() {
+            self.client.pin_assets(self.document.asset_ids());
+        }
         let resizing = if let Some(Drag::Resize { preview, .. }) = &mut self.drag {
             *preview = ResizePreview::Current;
             true
@@ -794,7 +812,7 @@ impl App {
             },
             view: self.canvas_view(),
             document: self.document.draft.clone(),
-            presets,
+            presets: self.missing_thumbnails(),
             assets: self.state.assets.clone(),
             pivot_base: self.pivot_base.clone(),
             max_output_scale: self

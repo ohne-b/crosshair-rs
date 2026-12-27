@@ -1658,6 +1658,10 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
 }
 
 fn thumbnail_event(preset: &Preset) -> Event {
+    colored_thumbnail(preset, 255)
+}
+
+fn colored_thumbnail(preset: &Preset, red: u8) -> Event {
     let pixel = |red| crosshair_renderer::Raster {
         width: 1,
         height: 1,
@@ -1667,8 +1671,8 @@ fn thumbnail_event(preset: &Preset) -> Event {
     Event::Preview(preview::Event::Thumbnail {
         id: preset.id,
         revision: preset.revision,
-        raster: Arc::new(pixel(255)),
-        thumbnail: pixel(127),
+        raster: Arc::new(pixel(red)),
+        thumbnail: pixel(red / 2),
     })
 }
 
@@ -1720,6 +1724,8 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
     let ui = test_support::test_window();
     let store = ui.global::<Store>();
     let mut app = test_support::app(&ui);
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
     app.palette = crate::features::presets::presets();
     app.browse = crate::features::browse::presets();
     store.set_selector_search("Wide".into());
@@ -1733,9 +1739,11 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
     assert_eq!(store.get_target_index(), 0);
     app.document.open(saved.clone())?;
     let mut state = app.state.clone();
+    state.revision += 1;
     let late = state.presets.remove(1);
     state.presets.swap(0, 1);
     app.event(Event::Preview(preview::Event::Recovered {
+        epoch: app.connection_epoch,
         original: saved.clone(),
         changed: saved.clone(),
         state,
@@ -1744,6 +1752,7 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
     let cards = store.get_presets();
     let before = cards.iter().collect::<Vec<_>>();
     app.event(thumbnail_event(&late))?;
+    assert!(!app.thumbnails.contains_key(&late.id));
     app.event(thumbnail_event(&saved))?;
     app.event(thumbnail_event(&app.palette[1]))?;
     let images = store.get_preset_thumbnails();
@@ -1771,6 +1780,15 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
         app.thumbnails[&app.browse[1].id].1
     );
     assert_eq!(group.items.row_data(1), cards.row_data(1));
+    let hidden = app.browse.last().unwrap().clone();
+    assert!(!app.browse_previews().any(|preset| preset.id == hidden.id));
+    for mut preset in [hidden, app.palette[1].clone()] {
+        app.event(thumbnail_event(&preset))?;
+        let cached = app.thumbnails[&preset.id].clone();
+        preset.revision += 1;
+        app.event(colored_thumbnail(&preset, 32))?;
+        assert_eq!(app.thumbnails[&preset.id], cached);
+    }
     app.action("library-tab", "saved")?;
     assert_eq!(
         store.get_presets().row_data(1).unwrap().thumbnail,
@@ -1802,9 +1820,13 @@ fn thumbnail_delivery_uses_new_order_after_open_or_image_import_fails() -> Resul
         (0, "Image import no longer has a target"),
     ] {
         let previous = app.state.clone();
+        let old = previous.preset(target.id).unwrap();
+        let cached = app.thumbnails.get(&target.id).cloned();
         let mut reordered = previous.clone();
         reordered.revision += 1;
         reordered.presets.swap(0, 1);
+        reordered.presets[index].revision += 1;
+        let current = reordered.presets[index].clone();
         if index == 1 {
             app.open_after_refresh = Some(Id::new_v4());
         } else {
@@ -1814,8 +1836,25 @@ fn thumbnail_delivery_uses_new_order_after_open_or_image_import_fails() -> Resul
             .event(Event::Engine(0, client::Event::State(reordered)))
             .unwrap_err();
         assert_eq!(error.to_string(), message);
+        let request = app.preview.take_request_for_test();
+        assert!(request.document.is_none());
+        assert!(request.presets.contains(&current));
+        assert!(!request.presets.contains(&other));
+        app.event(colored_thumbnail(old, 64))?;
+        assert_eq!(app.thumbnails.get(&target.id), cached.as_ref());
+        let placeholder = cached.map(|(_, image, _)| image).unwrap_or_default();
+        assert_eq!(
+            store.get_preset_thumbnails().row_data(index).unwrap(),
+            placeholder
+        );
+        app.event(colored_thumbnail(&current, 128 + index as u8))?;
+        let delivered = app.thumbnails[&target.id].clone();
+        assert_eq!(delivered.0, current.revision);
+        assert_ne!(delivered.1, placeholder);
+        app.event(colored_thumbnail(old, 32))?;
         app.event(Event::Engine(0, client::Event::State(previous)))?;
-        app.event(thumbnail_event(&target))?;
+        assert_eq!(app.thumbnails[&target.id], delivered);
+        assert_eq!(store.get_active_thumbnail(), delivered.2);
 
         assert_eq!(store.get_document_name(), "Uncommitted name");
         assert_eq!(store.get_bindings(), bindings);
@@ -1834,6 +1873,76 @@ fn thumbnail_delivery_uses_new_order_after_open_or_image_import_fails() -> Resul
         assert_eq!(card.id, target.id.to_string());
         assert_eq!(card.thumbnail, app.thumbnails[&target.id].1);
     }
+    Ok(())
+}
+
+#[test]
+fn delayed_recovery_keeps_newer_order_conflicts_and_deletions() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
+    let original = app.state.presets[0].clone();
+    app.document.open(original.clone())?;
+    app.document.dirty = true;
+    let old = app.state.clone();
+    let recovered = |epoch, action| {
+        Event::Preview(preview::Event::Recovered {
+            epoch,
+            original: original.clone(),
+            changed: original.clone(),
+            state: old.clone(),
+            action,
+        })
+    };
+    let mut current = old.clone();
+    current.revision += 1;
+    current.presets.swap(0, 1);
+    current.presets[1].name = "Newer".into();
+    current.presets[1].revision += 1;
+    current.profiles[0].actions.aim_action = AimAction::TogglePreset {
+        preset: original.id,
+    };
+    app.event(Event::Engine(0, client::Event::State(current.clone())))?;
+    let names = store.get_preset_names();
+    let error = app
+        .event(recovered(0, preview::RecoveryAction::Save))
+        .unwrap_err();
+    assert!(error.to_string().contains("saved crosshair changed"));
+    assert!(app.document.conflict);
+    app.event(recovered(0, preview::RecoveryAction::Reapply))?;
+    assert!(!app.document.conflict);
+    assert_eq!(
+        app.document.draft.as_ref().unwrap().revision,
+        current.presets[1].revision
+    );
+    assert_eq!(store.get_preset_names(), names);
+    assert_eq!(names.row_data(1).unwrap(), "Newer");
+    assert_eq!(store.get_aim_target_index(), 1);
+
+    current.revision += 1;
+    current.presets.remove(1);
+    current.profiles[0].selected_preset = current.presets[0].id;
+    current.profiles[0].actions.aim_action = AimAction::default();
+    app.event(Event::Engine(0, client::Event::State(current)))?;
+    let error = app
+        .event(recovered(0, preview::RecoveryAction::Reapply))
+        .unwrap_err();
+    assert!(error.to_string().contains("was deleted"));
+    app.event(recovered(
+        0,
+        preview::RecoveryAction::Export {
+            destination: "draft.png".into(),
+            format: DraftFormat::Png,
+        },
+    ))?;
+    assert!(app.state.preset(original.id).is_none());
+    assert_eq!(store.get_preset_names().row_count(), 2);
+    let error = app
+        .event(recovered(1, preview::RecoveryAction::Reapply))
+        .unwrap_err();
+    assert!(error.to_string().contains("connection changed"));
     Ok(())
 }
 
