@@ -434,8 +434,10 @@ preview to Slint's event loop without blocking it on I/O.
 | Linux control | Use a private, session-scoped Unix socket under `$XDG_RUNTIME_DIR`. Verify peer credentials, session and sibling executables. Separate AppImage mounts must match the expected sibling bytes. |
 | Widget | One AppContainer pipe connection. Check registered package, version, path and logon session. The widget checks server user, session and executable against the desktop installation record. |
 
-**Control protocol v14** uses length-prefixed UTF-8 JSON with 1 MiB frames,
-bounded requests and incomplete-frame deadlines. Rebuild both binaries together.
+**Control protocol v15** uses length-prefixed UTF-8 JSON with 1 MiB frames,
+bounded requests and incomplete-frame deadlines. Snapshot and asset replies
+carry up to 64 KiB per chunk, encoded as standard padded Base64.
+Rebuild both binaries together.
 Check connection epochs on delivery and order status independently. Reject
 stale responses by ID and revision. Use typed commands and engine-issued
 staging tokens. Never expose arbitrary file or process execution.

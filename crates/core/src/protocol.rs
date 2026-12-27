@@ -230,6 +230,7 @@ pub enum Reply {
         bytes: u64,
     },
     Chunk {
+        #[serde(with = "chunk_bytes")]
         bytes: Vec<u8>,
         complete: bool,
     },
@@ -259,6 +260,41 @@ pub enum Reply {
     Status {
         status: EngineStatus,
     },
+}
+
+mod chunk_bytes {
+    use std::borrow::Cow;
+
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::CHUNK_BYTES;
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        if bytes.len() > CHUNK_BYTES {
+            return Err(serde::ser::Error::custom("Chunk exceeds the size limit"));
+        }
+        serializer.serialize_str(&STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        #[derive(Deserialize)]
+        struct Encoded<'a>(#[serde(borrow)] Cow<'a, str>);
+
+        let Encoded(encoded) = Encoded::deserialize(deserializer)?;
+        if encoded.len() > CHUNK_BYTES.div_ceil(3) * 4 {
+            return Err(serde::de::Error::custom(
+                "Encoded chunk exceeds the size limit",
+            ));
+        }
+        // The last quartet can encode up to two extra bytes with less padding.
+        let mut bytes = vec![0; base64::decoded_len_estimate(encoded.len()).min(CHUNK_BYTES)];
+        let len = STANDARD
+            .decode_slice(encoded.as_bytes(), &mut bytes)
+            .map_err(serde::de::Error::custom)?;
+        bytes.truncate(len);
+        Ok(bytes)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -550,6 +586,79 @@ mod tests {
         );
         header = vec![0, 0, 0, 0];
         assert!(read_frame::<Request>(&mut header.as_slice()).is_err());
+    }
+
+    #[test]
+    fn chunk_frames_preserve_bytes_and_completion() {
+        let full: Vec<u8> = (0..=255).cycle().take(CHUNK_BYTES).collect();
+        for (expected, done) in [(full, false), (vec![251, 255], true), (vec![], true)] {
+            let message = ServerMessage::Response(Response {
+                id: 17,
+                revision: 42,
+                result: Ok(Reply::Chunk {
+                    bytes: expected.clone(),
+                    complete: done,
+                }),
+            });
+            let mut frame = Vec::new();
+            write_frame(&mut frame, &message).unwrap();
+            let ServerMessage::Response(Response {
+                id: 17,
+                revision: 42,
+                result: Ok(Reply::Chunk { bytes, complete }),
+            }) = read_frame(&mut frame.as_slice()).unwrap()
+            else {
+                panic!("Unexpected chunk response");
+            };
+            assert_eq!(bytes, expected);
+            assert_eq!(complete, done);
+        }
+    }
+
+    #[test]
+    fn chunk_wire_format_requires_standard_padded_base64() {
+        let reply = Reply::Chunk {
+            bytes: vec![251, 255],
+            complete: true,
+        };
+        let mut wire = serde_json::to_value(&reply).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({"type": "chunk", "bytes": "+/8=", "complete": true})
+        );
+        assert!(serde_json::from_value::<Reply>(wire.clone()).is_ok());
+        for invalid in ["-_8=", "+/8", "+/9=", "AA=A", "!!!!"] {
+            wire["bytes"] = invalid.into();
+            assert!(serde_json::from_value::<Reply>(wire.clone()).is_err());
+        }
+        wire["bytes"] = serde_json::json!([251, 255]);
+        assert!(serde_json::from_value::<Reply>(wire).is_err());
+    }
+
+    #[test]
+    fn chunk_rejects_oversize_before_writing_and_on_decode() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        let mut frame = Vec::new();
+        let reply = Reply::Chunk {
+            bytes: vec![0; CHUNK_BYTES + 1],
+            complete: true,
+        };
+        assert!(write_frame(&mut frame, &reply).is_err());
+        assert!(frame.is_empty());
+
+        for extra in 1..=3 {
+            let bytes = STANDARD.encode(vec![0; CHUNK_BYTES + extra]);
+            let wire = serde_json::json!({"type": "chunk", "bytes": bytes, "complete": true});
+            frame.clear();
+            write_frame(&mut frame, &wire).unwrap();
+            assert_eq!(
+                read_frame::<Reply>(&mut frame.as_slice())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
     }
 
     #[test]
