@@ -649,12 +649,12 @@ impl Runtime {
             .render_preset(&self.app.state, key.preset)
             .filter(|p| p.revision == key.revision)
         {
-            self.render.submit(render::Job {
+            self.render.submit(render::Job::new(
                 key,
-                frame: None,
-                preset: preset.clone(),
-                assets: self.app.state.assets.clone(),
-            });
+                None,
+                preset.clone(),
+                &self.app.state.assets,
+            ));
             self.rendering = Some(key);
         }
     }

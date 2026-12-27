@@ -78,11 +78,40 @@ pub fn validate_animation_bounds(
 }
 
 pub struct Job {
-    pub key: Key,
-    pub frame: Option<(u64, u64)>,
-    pub preset: Preset,
-    pub assets: BTreeMap<Id, Asset>,
+    key: Key,
+    frame: Option<(u64, u64)>,
+    preset: Preset,
+    assets: BTreeMap<Id, Asset>,
 }
+
+impl Job {
+    pub fn new(
+        key: Key,
+        frame: Option<(u64, u64)>,
+        preset: Preset,
+        index: &BTreeMap<Id, Asset>,
+    ) -> Self {
+        let mut assets = BTreeMap::new();
+        for layer in &preset.layers {
+            if assets.len() == index.len() {
+                break;
+            }
+            // Leave missing IDs for the worker to report if the renderer requests them.
+            if let Some(id) = layer.content.asset_id()
+                && let Some(asset) = index.get(&id)
+            {
+                assets.entry(id).or_insert_with(|| asset.clone());
+            }
+        }
+        Self {
+            key,
+            frame,
+            preset,
+            assets,
+        }
+    }
+}
+
 pub struct Completed {
     pub key: Key,
     pub frame: Option<(u64, u64)>,
@@ -237,6 +266,78 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crosshair_core::{ArmShape, AssetKind, Content, Crosshair, Image, Layer};
+
+    #[test]
+    fn job_snapshots_only_referenced_images_and_image_arms() {
+        let image = Id::new_v4();
+        let arm = Id::new_v4();
+        let metadata = |hash: &str| Asset {
+            sha256: hash.repeat(64),
+            kind: AssetKind::Svg,
+            source_bytes: 100,
+            width: 32,
+            height: 32,
+        };
+        let mut index = BTreeMap::from([
+            (image, metadata("a")),
+            (arm, metadata("b")),
+            (Id::new_v4(), metadata("c")),
+        ]);
+        let mut preset = Preset::new("Image arms");
+        let key = Key::new(&preset, 1.0);
+        assert!(
+            Job::new(key, None, preset.clone(), &index)
+                .assets
+                .is_empty()
+        );
+
+        preset.layers[0].content = Content::Crosshair(Crosshair {
+            shape: ArmShape::Image(Image::new(arm, 8.0, 4.0)),
+            ..Default::default()
+        });
+        preset.layers.push(preset.layers[0].duplicate());
+        let mut hidden = Layer::new("Image", Content::Image(Image::new(image, 32.0, 32.0)));
+        hidden.visible = false;
+        preset.layers.push(hidden);
+
+        let job = Job::new(key, Some((1, 17)), preset, &index);
+        index.clear();
+        assert_eq!(
+            job.assets,
+            BTreeMap::from([(image, metadata("a")), (arm, metadata("b"))])
+        );
+    }
+
+    #[test]
+    fn worker_reports_a_missing_image_only_when_requested() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let (send, receive) = std::sync::mpsc::channel();
+        let worker = Worker::start(root.path().to_owned(), move |done| send.send(done).unwrap())?;
+        let mut preset = Preset::new("Missing image");
+        preset.layers.push(Layer::new(
+            "Image",
+            Content::Image(Image::new(Id::new_v4(), 32.0, 32.0)),
+        ));
+        for visible in [false, true] {
+            preset.layers[1].visible = visible;
+            preset.revision += 1;
+            let key = Key::new(&preset, 1.0);
+            worker.submit(Job::new(key, None, preset.clone(), &BTreeMap::new()));
+            let done = receive.recv_timeout(std::time::Duration::from_secs(10))?;
+            assert_eq!(done.key, key);
+            if visible {
+                assert_eq!(
+                    done.result.unwrap_err().root_cause().to_string(),
+                    "Image asset is not in this document"
+                );
+            } else {
+                done.result?;
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_transition_can_retain_two_versions_of_the_same_preset() {
         let mut cache = Cache::default();

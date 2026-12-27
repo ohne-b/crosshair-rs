@@ -121,12 +121,12 @@ impl Runtime {
             .app
             .render_preset(candidate, key.preset)
             .ok_or(HistoryError::Missing)?;
-        self.render.submit(render::Job {
+        self.render.submit(render::Job::new(
             key,
-            frame: None,
-            preset: preset.clone(),
-            assets: candidate.assets.clone(),
-        });
+            None,
+            preset.clone(),
+            &candidate.assets,
+        ));
         self.rendering = Some(key);
         Ok(())
     }
