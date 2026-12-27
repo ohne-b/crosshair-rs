@@ -338,7 +338,9 @@ impl Runtime {
         } else {
             self.app.input(event)
         };
-        self.sync_animation();
+        if self.animation.needs_input_sync(&self.app, changed) {
+            self.sync_animation();
+        }
         changed
     }
 
@@ -649,12 +651,12 @@ impl Runtime {
             .render_preset(&self.app.state, key.preset)
             .filter(|p| p.revision == key.revision)
         {
-            self.render.submit(render::Job {
+            self.render.submit(render::Job::new(
                 key,
-                frame: None,
-                preset: preset.clone(),
-                assets: self.app.state.assets.clone(),
-            });
+                None,
+                preset.clone(),
+                &self.app.state.assets,
+            ));
             self.rendering = Some(key);
         }
     }
