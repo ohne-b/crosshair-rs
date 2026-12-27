@@ -31,5 +31,6 @@ pub const MAX_LAYERS: usize = 64;
 pub const MAX_PRESETS: usize = 500;
 pub const MAX_PROFILES: usize = 32;
 pub const MAX_BINDINGS: usize = 256;
+pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_TEXT_CHARS: usize = 1024;
 pub const MAX_DRAWING_POINTS: usize = 20_000;

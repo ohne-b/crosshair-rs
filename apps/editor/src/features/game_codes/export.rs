@@ -45,7 +45,7 @@ impl Design {
             );
             ensure!(
                 (arc || (t.x == 0.0 && t.y == 0.0))
-                    && t.rotation == 0.0
+                    && t.rotation % 360.0 == 0.0
                     && t.anchor == Anchor::Center,
                 "Game codes need centered, unrotated layers ({}).",
                 layer.name

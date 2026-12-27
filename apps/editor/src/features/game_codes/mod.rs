@@ -180,6 +180,20 @@ mod tests {
     }
 
     #[test]
+    fn full_turns_export_like_zero_rotation() -> Result<()> {
+        let mut renderer = Renderer::new()?;
+        let mut draft = Preset::new("Full turn");
+        for rotation in [-360.0, 360.0] {
+            draft.layers[0].transform.rotation = rotation;
+            verify_export(&mut renderer, &draft, &cs2_code(&draft, 1440)?)?;
+            verify_export(&mut renderer, &draft, &valorant_code(&draft)?)?;
+        }
+        draft.layers[0].transform.rotation = 1.0;
+        assert!(cs2_code(&draft, 1440).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn unsupported_drafts_explain_what_to_change() {
         let mut p = Preset::new("Test");
         p.layers[0].content = Content::Triangle(Default::default());

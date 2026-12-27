@@ -59,7 +59,7 @@ export component Settings inherits Rectangle {
                     if root.category == 0: VerticalLayout { spacing: 12px; alignment: start;
                         SectionTitle { text: "DISPLAY"; }
                         Group {
-                            Setting { label: Store.switching-output ? "Switching display mode…" : "Display mode";
+                            if !Store.linux: Setting { label: Store.switching-output ? "Switching display mode…" : "Display mode";
                                 DropDown { width: 180px; model: ["Desktop", "Game Bar"]; enabled: Store.interactive && !Store.switching-output; current-index: Store.output-mode; accessible-label: "Output mode"; selected(index) => { Store.action("output-mode", index); } }
                                 ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Display compatibility"; quiet: true; clicked => { Store.action("gamebar-help", ""); } }
                             }
@@ -82,8 +82,12 @@ export component Settings inherits Rectangle {
                                     clicked => { Store.modal-kind = 6; }
                                 }
                             }
+                            if Store.appimage && Store.wayland && Store.app-filter-unavailable: Setting {
+                                label: "Plasma Wayland app detection"; last: true;
+                                ActionButton { text: "Install KWin script"; clicked => { Store.action("install-kwin-script", ""); } }
+                            }
                             if Store.app-filter-unavailable: Text {
-                                text: "Windows could not watch the foreground app. In Manage apps, select Show everywhere, then select your filter again.";
+                                text: Store.linux ? "App detection is unavailable. On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. Choose Show everywhere to disable filtering." : "Windows could not watch the foreground app. In Manage apps, select Show everywhere, then select your filter again.";
                                 color: Theme.error; font-size: 12px * Theme.text-scale;
                                 wrap: word-wrap; height: self.preferred-height + 12px;
                             }
@@ -105,7 +109,7 @@ export component Settings inherits Rectangle {
                                 ActionButton { icon: @image-url("../../../../assets/icons/trash.svg"); label: "Remove saved position"; enabled: Store.positions.length > 0 && Store.interactive; quiet: true; clicked => { Store.action("position-delete", Store.position-index); } }
                             }
                         }
-                        if Store.gamebar-setup || Store.output-mode == 1: VerticalLayout { spacing: 12px;
+                        if !Store.linux && (Store.gamebar-setup || Store.output-mode == 1): VerticalLayout { spacing: 12px;
                             SectionTitle { text: "GAME BAR"; }
                             Group { Setting { label: Store.widget-status; last: true;
                                 if Store.widget-ready && Store.output-mode == 0: ActionButton { text: "Use Game Bar"; primary: true; enabled: Store.interactive && !Store.switching-output; clicked => { Store.action("output-mode", "1"); } }
@@ -129,9 +133,26 @@ export component Settings inherits Rectangle {
                             }
                             Setting { label: "Show crosshair on launch"; last: true; Switch { checked: Store.show-on-launch; label: "Show crosshair on launch"; toggled => { Store.action("show-on-launch", Store.show-on-launch ? "false" : "true"); } } }
                         }
+                        if Store.wayland: SectionTitle { text: "GAME CONTROLS"; }
+                        if Store.wayland: Group {
+                            Setting { label: "Keyboard and mouse"; last: true;
+                                ActionButton {
+                                    text: Store.game-input ? "Disconnect game controls" : "Enable game controls";
+                                    enabled: Store.interactive && Store.connected;
+                                    clicked => { Store.action("game-input", Store.game-input ? "false" : "true"); }
+                                }
+                            }
+                            Text {
+                                text: "Allow Crosshair-RS to read keyboard and mouse input for your bindings, even while another app has focus. No keys are logged. Access ends when you disconnect or quit Crosshair-RS.";
+                                color: Theme.muted; font-size: 12px * Theme.text-scale; wrap: word-wrap; height: self.preferred-height + 12px;
+                            }
+                            if Store.game-input-error != "": Text {
+                                text: Store.game-input-error; color: Theme.error; font-size: 12px * Theme.text-scale; wrap: word-wrap; height: self.preferred-height + 12px;
+                            }
+                        }
                         SectionTitle { text: "INTERFACE"; }
                         Group {
-                            Setting { label: "Accessibility"; ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Windows text scaling and reduced motion"; quiet: true; clicked => { Store.action("interface-help", ""); } } }
+                            Setting { label: "Accessibility"; ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Text scaling and reduced motion"; quiet: true; clicked => { Store.action("interface-help", ""); } } }
                             Setting { label: "Hardware acceleration"; last: true;
                                 Switch { checked: Store.hardware-acceleration; label: "Hardware acceleration"; enabled: Store.interactive && Store.connected;
                                     toggled => { Store.action("hardware-acceleration", Store.hardware-acceleration ? "false" : "true"); }
@@ -145,6 +166,11 @@ export component Settings inherits Rectangle {
                                 wrap: word-wrap; height: self.preferred-height + 12px;
                             }
                             Divider {}
+                            if Store.linux: Setting { label: "Use system title bar";
+                                Switch { checked: Store.system-title-bar; label: "Use system title bar"; enabled: Store.interactive && Store.connected;
+                                    toggled => { Store.action("system-title-bar", Store.system-title-bar ? "false" : "true"); }
+                                }
+                            }
                             Setting { label: "Editor layout"; last: true; ActionButton { text: "Reset layout"; clicked => { Store.action("reset-layout", ""); } } }
                         }
                         SectionTitle { text: "DISCORD"; }
@@ -154,6 +180,11 @@ export component Settings inherits Rectangle {
                             }
                             if Store.discord-presence: Setting { label: "Style"; last: true;
                                 DropDown { width: 180px; model: ["Simple", "Quote"]; current-index: Store.discord-style; accessible-label: "Discord presence style"; selected(index) => { Store.action("discord-style", index); } }
+                            }
+                        }
+                        if Store.linux: Group {
+                            Setting { label: "Close the editor and stop the overlay"; last: true;
+                                ActionButton { text: "Quit Crosshair-RS"; enabled: Store.interactive && Store.connected; clicked => { Store.action("quit", ""); } }
                             }
                         }
                         if Store.installed: SectionTitle { text: "INSTALLATION"; }
@@ -212,7 +243,7 @@ export component Settings inherits Rectangle {
                         SectionTitle { text: "ABOUT"; }
                         Group {
                             Setting { label: "crosshair-rs - " + Store.version; ActionButton { text: "Source"; quiet: true; clicked => { Store.action("github", ""); } } }
-                            Setting { label: "GNU GPLv3 + Game Bar exception"; ActionButton { text: "License"; quiet: true; clicked => { Store.action("license", ""); } } }
+                            Setting { label: Store.linux ? "GNU GPLv3" : "GNU GPLv3 + Game Bar exception"; ActionButton { text: "License"; quiet: true; clicked => { Store.action("license", ""); } } }
                             Setting { label: "Built with Slint"; last: true; ActionButton { text: "Third-party notices"; quiet: true; clicked => { Store.action("notices", ""); } } }
                         }
                     }

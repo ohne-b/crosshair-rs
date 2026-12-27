@@ -8,6 +8,18 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use crosshair_core::{AppState, Id, MAX_CONFIG_BYTES, migrate_state, validate_state};
 
+#[cfg(target_os = "linux")]
+pub fn default_data_directory() -> Result<PathBuf> {
+    use crosshair_platform::desktop::{channel, local_app_data};
+    let root = local_app_data()?.join("crosshair-rs");
+    Ok(match channel() {
+        "release" => root,
+        "preview" => root.join("preview"),
+        _ => root.join("source"),
+    })
+}
+
+#[cfg(windows)]
 pub fn default_data_directory() -> Result<PathBuf> {
     use crosshair_platform::desktop::{current_installation, local_app_data};
 
@@ -43,7 +55,16 @@ impl Drop for Store {
 
 impl Store {
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
-        fs::create_dir_all(root.as_ref()).context("Could not create the data directory")?;
+        let mut directory = fs::DirBuilder::new();
+        directory.recursive(true);
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            directory.mode(0o700);
+        }
+        directory
+            .create(root.as_ref())
+            .context("Could not create the data directory")?;
         let root = root.as_ref().canonicalize()?;
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
@@ -52,9 +73,19 @@ impl Store {
             use std::os::windows::fs::OpenOptionsExt;
             options.share_mode(0);
         }
-        let lock = options.open(root.join("state.lock")).context(
-            "crosshair-rs is already using this data in another process or Windows session",
-        )?;
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        let lock = options
+            .open(root.join("state.lock"))
+            .context("crosshair-rs is already using this data in another process or session")?;
+        #[cfg(target_os = "linux")]
+        {
+            lock.try_lock()
+                .context("Another engine is using this data directory")?;
+        }
         for name in ["assets", "staging", "backups"] {
             let path = root.join(name);
             fs::create_dir_all(&path)?;
@@ -300,6 +331,11 @@ pub(super) fn open_read(path: &Path) -> Result<File> {
         use std::os::windows::fs::OpenOptionsExt;
         options.share_mode(1).custom_flags(0x0020_0000);
     }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
     let file = options.open(path)?;
     #[cfg(windows)]
     {
@@ -392,6 +428,7 @@ fn replace(temporary: &Path, destination: &Path) -> Result<()> {
     #[cfg(not(windows))]
     {
         fs::rename(temporary, destination)?;
+        File::open(destination.parent().context("Missing data directory")?)?.sync_all()?;
         Ok(())
     }
 }
@@ -399,6 +436,22 @@ fn replace(temporary: &Path, destination: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_lock_rejects_symlinks_and_excludes_other_engines() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("store");
+        let store = Store::open(&root)?;
+        assert!(Store::open(&root).is_err());
+        drop(store);
+        let lock = root.join("state.lock");
+        fs::remove_file(&lock)?;
+        std::os::unix::fs::symlink(dir.path().join("other"), &lock)?;
+        assert!(Store::open(&root).is_err());
+        assert!(!dir.path().join("other").exists());
+        Ok(())
+    }
 
     #[test]
     #[cfg(windows)]

@@ -1,11 +1,12 @@
-//! Windows identity and authenticated local transport shared by the two native apps.
+//! Native identity and authenticated local transport shared by both processes.
+#[cfg(any(windows, target_os = "linux"))]
+mod framing;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{desktop, http, identity, pipe};
+
 #[cfg(windows)]
-pub mod desktop;
+mod windows;
 #[cfg(windows)]
-pub mod foreground;
-#[cfg(windows)]
-pub mod http;
-#[cfg(windows)]
-pub mod identity;
-#[cfg(windows)]
-pub mod pipe;
+pub use windows::{desktop, foreground, http, identity, pipe};

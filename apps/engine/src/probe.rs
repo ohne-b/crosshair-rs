@@ -1,6 +1,7 @@
 use std::{mem::size_of, time::Instant};
 
 use anyhow::{Result, ensure};
+use crosshair_core::protocol::DisplayInfo;
 use serde::Serialize;
 use windows::Win32::{
     Foundation::RECT,
@@ -13,12 +14,12 @@ use windows::Win32::{
     },
 };
 
-use crate::overlay::{DesktopOverlay, Monitor, enumerate_monitors};
+use crate::overlay::{DesktopOverlay, enumerate_monitors};
 
 #[derive(Serialize)]
 struct Report {
     version: &'static str,
-    monitors: Vec<Monitor>,
+    monitors: Vec<DisplayInfo>,
     window_bounds: [i32; 4],
     window_extended_styles: u32,
     initial_focus_preserved: bool,

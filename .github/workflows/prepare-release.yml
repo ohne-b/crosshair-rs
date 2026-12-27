@@ -60,7 +60,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Scoped publication credential setup failed.' }
           git push --set-upstream origin $branch
           if ($LASTEXITCODE) { throw 'Release branch push failed.' }
-          $body = "Updates the Cargo workspace and lockfile version together.`n`nAdd a concise CHANGELOG.md entry for this version. Keep this PR in draft until validation and independent adversarial review pass. After merging, run Publish release from main with this version; latest.json is generated and attached automatically."
+          $body = "Updates the Cargo workspace and lockfile version together.`n`nAdd a concise CHANGELOG.md entry for this version. Keep this PR in draft until validation and independent adversarial review pass. After merging, run Publish release from main with this version; both update manifests are generated and attached automatically."
           [IO.File]::WriteAllText((Join-Path $PWD 'target/release-pr.md'), $body)
           gh pr create --draft --base main --head $branch --title "chore(release): prepare $env:RELEASE_VERSION" --body-file target/release-pr.md
           if ($LASTEXITCODE) { throw 'Draft release PR creation failed.' }

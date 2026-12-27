@@ -18,8 +18,6 @@ pub(super) fn release() -> Manifest {
     Manifest {
         schema_version: 2,
         version: "1.2.3".into(),
-        notes: "[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)".into(),
-        pub_date: "2026-11-11T12:00:00Z".into(),
         platforms: Platforms { windows: Artifact {
             url: "https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe".into(),
             signature: SIGNATURE.into(),
@@ -48,7 +46,6 @@ fn streamed_signature_authenticates_bytes_and_version_comment() {
 
     let mut forged = release.clone();
     forged.version = "2.0.0".into();
-    forged.notes = forged.notes.replace("1.2.3", "2.0.0");
     let artifact = &mut forged.platforms.windows;
     artifact.url = artifact.url.replace("1.2.3", "2.0.0");
     let signature = String::from_utf8(STANDARD.decode(&artifact.signature).unwrap())
@@ -127,19 +124,8 @@ fn metadata_rejects_oversize_unknown_schema_and_relabeled_versions() {
     value.version = "1.2.4".into();
     assert!(value.validate().is_err());
     let mut value = release();
-    value.notes.push_str("?html=true");
-    assert!(value.validate().is_err());
-    let mut value = release();
     value.platforms.windows.url.push_str("?other=true");
     assert!(value.validate().is_err());
-    let mut value = release();
-    value.pub_date = "2026-99-11T12:00:00Z".into();
-    assert!(value.validate().is_err());
-    let mut value = release();
-    value.pub_date = "2025-02-29T12:00:00Z".into();
-    assert!(value.validate().is_err());
-    value.pub_date = "2024-02-29T12:00:00Z".into();
-    assert!(value.validate().is_ok());
     let text = serde_json::to_string(&release()).unwrap();
     let duplicate = text.replace(
         "\"schemaVersion\":2",
@@ -200,7 +186,8 @@ fn versions_use_semver_and_fit_windows_without_downgrading() {
 
 #[test]
 fn redirects_cannot_change_origin_scheme_port_repository_or_credentials() {
-    let initial = manifest::ENDPOINT;
+    let initial = manifest::stable_endpoint("latest.json");
+    let initial = initial.as_str();
     assert!(manifest::request_target(initial, initial, false).is_ok());
     assert!(
         manifest::request_target(
@@ -282,7 +269,7 @@ fn release_discovery_pins_api_paths_and_matches_metadata_to_the_selected_tag() {
     );
     for wrong in [
         format!("{api}&other=true"),
-        api.replace("page=1", "page=11"),
+        api.replace("&page=1", "&page=0"),
         api.replace("api.github.com", "api.github.com.evil.test"),
         format!("{}/latest/../other", super::discovery::API),
     ] {
@@ -389,20 +376,4 @@ fn public_github_release_discovery() -> anyhow::Result<()> {
         }
     }
     Ok(())
-}
-
-#[test]
-fn setup_exit_codes_distinguish_hot_restart_from_reboot() {
-    use super::SetupResult;
-    assert_eq!(
-        SetupResult::from_code(Some(0)).unwrap(),
-        SetupResult::Complete
-    );
-    for code in [1641, 3010] {
-        assert_eq!(
-            SetupResult::from_code(Some(code)).unwrap(),
-            SetupResult::RebootRequired
-        );
-    }
-    assert!(SetupResult::from_code(Some(1602)).is_err());
 }

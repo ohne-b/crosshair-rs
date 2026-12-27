@@ -4,7 +4,7 @@
 
 <h1 align="center">crosshair-rs</h1>
 
-<p align="center">A lightweight, customizable crosshair overlay for Windows.</p>
+<p align="center">A lightweight, customizable crosshair overlay for Windows and Linux.</p>
 
 <p align="center">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-GPLv3-F97316?style=flat-square" alt="License: GPLv3 with Game Bar exception"></a>
@@ -19,11 +19,11 @@ shortcuts. Close the editor to leave the overlay running.
 
 ## Get started
 
-Windows 11, x64. See [Releases](https://github.com/ohne-b/crosshair-rs/releases)
+Windows 11 x64 or [Linux x64](docs/installation.md#linux-x64). See [Releases](https://github.com/ohne-b/crosshair-rs/releases)
 and the [installation guide](docs/installation.md).
 
 [Documentation](docs/README.md) covers the editor, shortcuts, Game Bar and troubleshooting.
-Fullscreen compatibility depends on Xbox Game Bar and the game.
+Fullscreen compatibility depends on the game and desktop.
 
 ## More projects
 

@@ -9,7 +9,10 @@ mod keybinds;
 #[cfg(test)]
 mod library_tests;
 mod prompts;
+#[cfg(not(target_arch = "wasm32"))]
 mod renderer;
+#[cfg(test)]
+mod test_support;
 mod view;
 
 use crate::{
@@ -19,7 +22,7 @@ use crate::{
         designer::{Document, Field},
     },
     platform::{
-        client::{self, Client, Options},
+        client::{self, Client},
         dialogs, frame, preview,
     },
 };
@@ -33,15 +36,9 @@ use std::{
     rc::{Rc, Weak},
     sync::Arc,
 };
-use windows::Win32::{
-    Foundation::HWND,
-    System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
-};
-
 thread_local! { static APPLICATION: RefCell<Weak<RefCell<App>>> = const { RefCell::new(Weak::new()) }; }
 thread_local! { static EVENTS: RefCell<VecDeque<Event>> = const { RefCell::new(VecDeque::new()) }; }
 enum Event {
-    #[cfg(windows)]
     Showcase(Result<Vec<u8>>),
     Background(Id, String, Result<crosshair_renderer::Raster>),
     ViewportChanged,
@@ -49,7 +46,9 @@ enum Event {
     Preview(preview::Event),
     Appearance(crate::platform::accessibility::Appearance),
     WorkArea([f32; 2]),
+    #[cfg(windows)]
     Maximized(bool),
+    #[cfg(windows)]
     CaptionHover(i32),
     Ui(UiEvent),
 }
@@ -71,6 +70,7 @@ fn post(event: Event) {
         drain_events();
     });
 }
+#[cfg(windows)]
 pub(crate) fn system_appearance_changed() {
     let _ = slint::invoke_from_event_loop(|| {
         if let Ok(appearance) = crate::platform::accessibility::current() {
@@ -79,17 +79,35 @@ pub(crate) fn system_appearance_changed() {
         }
     });
 }
-pub(crate) fn work_area_changed(hwnd: HWND) {
+#[cfg(windows)]
+pub(crate) fn work_area_changed(hwnd: frame::Owner) {
     if let Ok(size) = frame::work_area(hwnd) {
         post(Event::WorkArea(size));
     }
 }
+#[cfg(windows)]
 pub(crate) fn window_maximized_changed(maximized: bool) {
     post(Event::Maximized(maximized));
 }
+#[cfg(windows)]
 pub(crate) fn caption_hover_changed(index: i32) {
     post(Event::CaptionHover(index));
 }
+#[cfg(target_os = "linux")]
+pub(crate) fn focus_editor() {
+    let _ = slint::invoke_from_event_loop(|| {
+        dispatch(|app| {
+            frame::focus(app.window()?);
+            Ok(())
+        })
+    });
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn monitor_size_changed(size: [f32; 2]) {
+    post(Event::WorkArea(size));
+}
+
 fn drain_events() {
     APPLICATION.with(|application| {
         let Some(application) = application.borrow().upgrade() else {
@@ -213,7 +231,7 @@ pub(crate) struct App {
     animate: bool,
     animation_trigger: AnimationTrigger,
     playback: Playback,
-    playback_started: std::time::Instant,
+    playback_started: crate::Instant,
     playback_timer: slint::Timer,
     playback_generation: u64,
     playback_next: Option<u64>,
@@ -269,182 +287,35 @@ pub(crate) struct App {
     new_connection: bool,
 }
 
-pub fn run() -> Result<()> {
-    let (options, link) = Options::parse()?;
-    let normal = options.scope == "app";
-    let scope = crosshair_platform::identity::instance_scope(&options.scope)?;
-    let Some(instance) =
-        frame::Instance::acquire(&scope).context("Could not initialize the editor instance")?
-    else {
-        if let Some(link) = link {
-            crate::platform::showcase::forward(&link)?;
-        }
-        return Ok(());
-    };
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
-            .ok()
-            .context("Could not initialize Windows COM")?;
-    }
-    struct Com;
-    impl Drop for Com {
-        fn drop(&mut self) {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-    let _com = Com;
-    let (client, startup) = renderer::connect(options);
-    let renderer = startup.renderer;
-    let ready = Rc::new(std::cell::Cell::new(false));
-    let result = renderer.run(&ready, || {
-        run_window(
-            scope,
-            client.clone(),
-            startup,
-            ready.clone(),
-            normal.then_some(link),
-        )
-    });
-    client.stop();
-    if let Err(error) = &result
-        && renderer.should_retry(ready.get())
-    {
-        // Slint installs its backend once per process. Retry once with a fresh event loop.
-        drop(instance);
-        std::process::Command::new(std::env::current_exe()?)
-            .args(std::env::args_os().skip(1))
-            .arg("--software-rendering")
-            .spawn()
-            .with_context(|| {
-                format!("Could not restart with software rendering after {error:#}")
-            })?;
-        return Ok(());
-    }
-    result
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn connect_web(ui: &AppWindow) -> Rc<RefCell<App>> {
+    let client = Client::start(
+        client::Options,
+        Arc::new(|epoch, event| post(Event::Engine(epoch, event))),
+    );
+    let app = connect(ui, client);
+    app.borrow().client.refresh();
+    app
 }
 
-fn run_window(
-    scope: String,
-    client: Client,
-    startup: renderer::Startup,
-    ready: Rc<std::cell::Cell<bool>>,
-    activation: Option<Option<String>>,
-) -> Result<()> {
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name(startup.renderer.name().into())
-        .with_winit_window_attributes_hook(|attributes| {
-            use slint::winit_030::winit::{
-                platform::windows::{IconExtWindows, WindowAttributesExtWindows},
-                window::Icon,
-            };
-            attributes
-                .with_transparent(true)
-                .with_taskbar_icon(Icon::from_resource(1, None).ok())
-        })
-        .select()
-        .context("Could not initialize the editor renderer")?;
-    let ui = AppWindow::new().context("Could not create the editor interface")?;
-    ui.global::<Store>()
-        .set_software_fallback(startup.renderer == renderer::Renderer::SoftwareFallback);
-    startup.forward();
+fn connect(ui: &AppWindow, client: Client) -> Rc<RefCell<App>> {
     let preview = preview::Preview::start(
         client.clone(),
         Arc::new(|event| post(Event::Preview(event))),
     );
     let app = Rc::new(RefCell::new(App {
-        ui: ui.as_weak(),
-        client,
-        preview,
-        state: AppState::default(),
-        status: EngineStatus::default(),
-        document: Document::default(),
-        fonts: Vec::new(),
-        fields: Vec::new(),
-        animate: false,
-        animation_trigger: AnimationTrigger::Fire,
-        playback: Playback::default(),
-        playback_started: std::time::Instant::now(),
-        playback_timer: slint::Timer::default(),
-        playback_generation: 0,
-        playback_next: None,
-        playing: false,
         collapsed: BTreeSet::from(["Timing".to_owned()]),
-        thumbnails: BTreeMap::new(),
         palette: crate::features::presets::presets(),
         browse: crate::features::browse::presets(),
-        browse_save_feedback_timer: slint::Timer::default(),
-        bounds: Vec::new(),
-        hits: Default::default(),
-        inverses: BTreeMap::new(),
-        anchors: BTreeMap::new(),
-        preview_generation: 0,
-        canvas_coverage: None,
-        inflight: None,
-        preview_inflight: None,
-        preview_sent: None,
-        preview_scale: 0,
-        preview_inflight_scale: 0,
-        last_valid: None,
-        preview_error: None,
-        save_requested: false,
-        save_flushes: VecDeque::new(),
-        group_open: false,
-        group_ending: false,
-        finish_group: false,
-        cancel_group: false,
-        pending_command: None,
-        open_after_refresh: None,
-        open_after_save: None,
-        deferred_ui: VecDeque::new(),
-        image_target: None,
-        image_ready: None,
-        capture: None,
-        capture_token: None,
-        capture_profile: None,
-        pending_aim: None,
-        capture_region: None,
-        failed_shortcut: None,
-        modal: Modal::None,
-        drag: None,
-        pivot_base: None,
-        closing: false,
-        close_flush_pending: false,
-        recovery_shown: false,
-        connection_epoch: 0,
-        pending_theme: None,
-        output_ack_revision: None,
-        install_requested: false,
-        shutdown_requested: None,
-        preview_pending: false,
-        new_connection: false,
+        ..App::new(ui, client, preview)
     }));
-    let diagnostics_app = Rc::downgrade(&app);
-    crate::diagnostics::attach(&ui, move || {
-        let app = diagnostics_app.upgrade()?;
-        let app = app.borrow();
-        Some(crate::diagnostics::overlay(&app.state, &app.status))
-    });
     APPLICATION.with(|application| *application.borrow_mut() = Rc::downgrade(&app));
-    let _accessibility = crate::platform::accessibility::Watcher::new(Arc::new(|appearance| {
-        post(Event::Appearance(appearance))
-    }))
-    .context("Could not read Windows accessibility settings")?;
-    ui.global::<Store>()
-        .set_version(env!("CARGO_PKG_VERSION").into());
-    ui.global::<Store>().set_installed(
-        crosshair_platform::desktop::current_installation()
-            .ok()
-            .flatten()
-            .is_some(),
-    );
     ui.global::<Store>()
         .on_commit_focused_input(slint::platform::update_timers_and_animations);
     ui.global::<Store>()
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
     ui.global::<Store>().on_copy_frame(copy_tick::frame);
+    #[cfg(windows)]
     ui.global::<Store>().on_app_picker_options(|icon_size| {
         let mut apps = Vec::new();
         dispatch(|app| {
@@ -510,6 +381,118 @@ fn run_window(
             });
             handled
         });
+    app
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    // SAFETY: This is the first operation in main, before any worker or UI starts.
+    unsafe {
+        crosshair_platform::desktop::prepare_wayland_socket()?;
+    }
+    let (options, link) = client::Options::parse()?;
+    let normal = options.scope == "app";
+    let scope = crosshair_platform::identity::instance_scope(&options.scope)?;
+    let Some(instance) =
+        frame::Instance::acquire(&scope).context("Could not initialize the editor instance")?
+    else {
+        if let Some(link) = link {
+            crate::platform::showcase::forward(&link)?;
+        } else if cfg!(target_os = "linux") && normal {
+            crate::platform::showcase::forward("")?;
+        }
+        return Ok(());
+    };
+    #[cfg(windows)]
+    let _com = crate::platform::Com::initialize()?;
+    let (client, startup) = renderer::connect(options);
+    let renderer = startup.renderer;
+    let ready = Rc::new(std::cell::Cell::new(false));
+    let result = renderer.run(&ready, || {
+        run_window(
+            #[cfg(windows)]
+            scope,
+            client.clone(),
+            startup,
+            ready.clone(),
+            normal.then_some(link),
+        )
+    });
+    client.stop();
+    if let Err(error) = &result
+        && renderer.should_retry(ready.get())
+    {
+        // Slint installs its backend once per process. Retry once with a fresh event loop.
+        drop(instance);
+        let executable = std::env::current_exe()?;
+        #[cfg(target_os = "linux")]
+        let executable = std::env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or(executable);
+        std::process::Command::new(executable)
+            .args(std::env::args_os().skip(1))
+            .arg("--software-rendering")
+            .spawn()
+            .with_context(|| {
+                format!("Could not restart with software rendering after {error:#}")
+            })?;
+        return Ok(());
+    }
+    result
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_window(
+    #[cfg(windows)] scope: String,
+    client: Client,
+    startup: renderer::Startup,
+    ready: Rc<std::cell::Cell<bool>>,
+    activation: Option<Option<String>>,
+) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let wayland = crosshair_platform::desktop::is_wayland();
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name(startup.renderer.name().into())
+        .with_winit_window_attributes_hook(frame::window_attributes)
+        .select()
+        .context("Could not initialize the editor renderer")?;
+    let ui = AppWindow::new().context("Could not create the editor interface")?;
+    ui.global::<Store>()
+        .set_software_fallback(startup.renderer == renderer::Renderer::SoftwareFallback);
+    #[cfg(target_os = "linux")]
+    let accelerated = startup.renderer == renderer::Renderer::FemtoVG;
+    startup.forward();
+    let app = connect(&ui, client);
+    let diagnostics_app = Rc::downgrade(&app);
+    crate::diagnostics::attach(&ui, move || {
+        let app = diagnostics_app.upgrade()?;
+        let app = app.borrow();
+        Some(crate::diagnostics::overlay(&app.state, &app.status))
+    });
+    let _accessibility = crate::platform::accessibility::Watcher::new(Arc::new(|appearance| {
+        post(Event::Appearance(appearance))
+    }))
+    .context("Could not read accessibility settings")?;
+    ui.global::<Store>()
+        .set_version(env!("CARGO_PKG_VERSION").into());
+    #[cfg(target_os = "linux")]
+    {
+        let store = ui.global::<Store>();
+        store.set_linux(true);
+        store.set_wayland(wayland);
+        // Softbuffer presents opaque XRGB buffers on Wayland.
+        store.set_transparent_frame(!wayland || accelerated);
+        store.set_appimage(std::env::var_os("APPIMAGE").is_some());
+    }
+    #[cfg(windows)]
+    ui.global::<Store>().set_installed(
+        crosshair_platform::desktop::current_installation()
+            .ok()
+            .flatten()
+            .is_some(),
+    );
     let close_ui = ui.as_weak();
     ui.window().on_close_requested(move || {
         let close_ui = close_ui.clone();
@@ -529,14 +512,34 @@ fn run_window(
             return (-1.0, -1.0);
         };
         let window = ui.window();
-        let [x, y] = frame::handle(window)
-            .and_then(frame::pointer_position)
-            .unwrap_or([-1.0, -1.0]);
+        let position = frame::owner(ui.clone_strong()).and_then(frame::pointer_position);
+        let [x, y] = position.unwrap_or([-1.0, -1.0]);
         (x / window.scale_factor(), y / window.scale_factor())
     });
 
     // A zero-delay timer may run before Winit has created its native window.
     ui.window().on_winit_window_event(move |window, event| {
+        #[cfg(target_os = "linux")]
+        {
+            use slint::winit_030::winit::event::WindowEvent;
+            frame::observe(window, event);
+            if matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+            ) && window.with_winit_window(|native| native.has_focus()) == Some(true)
+            {
+                let mut recorded = false;
+                dispatch(|app| {
+                    recorded = app.record_focused_input(event)?;
+                    Ok(())
+                });
+                if recorded {
+                    return EventResult::PreventDefault;
+                }
+            }
+        }
         if matches!(
             event,
             slint::winit_030::winit::event::WindowEvent::Focused(false)
@@ -568,12 +571,15 @@ fn run_window(
         }
         if !ready.get() && window.has_winit_window() {
             ready.set(true);
+            #[cfg(windows)]
             if let Err(error) = frame::install(window, &scope) {
                 dispatch(|app| {
                     app.error(format!("Could not initialize the window frame: {error}"));
                     Ok(())
                 });
-            } else if let Some(ui) = drop_ui.upgrade() {
+            }
+            #[cfg(windows)]
+            if let Some(ui) = drop_ui.upgrade() {
                 frame::apply_colors(&ui);
             }
         }
@@ -591,11 +597,81 @@ fn run_window(
 }
 
 impl App {
+    fn new(ui: &AppWindow, client: Client, preview: preview::Preview) -> Self {
+        Self {
+            ui: ui.as_weak(),
+            client,
+            preview,
+            state: AppState::default(),
+            status: EngineStatus::default(),
+            document: Document::default(),
+            fonts: Vec::new(),
+            fields: Vec::new(),
+            animate: false,
+            animation_trigger: AnimationTrigger::Fire,
+            playback: Playback::default(),
+            playback_started: crate::Instant::now(),
+            playback_timer: slint::Timer::default(),
+            playback_generation: 0,
+            playback_next: None,
+            playing: false,
+            collapsed: BTreeSet::new(),
+            thumbnails: BTreeMap::new(),
+            palette: Vec::new(),
+            browse: Vec::new(),
+            browse_save_feedback_timer: slint::Timer::default(),
+            bounds: Vec::new(),
+            hits: Default::default(),
+            inverses: BTreeMap::new(),
+            anchors: BTreeMap::new(),
+            preview_generation: 0,
+            canvas_coverage: None,
+            inflight: None,
+            preview_inflight: None,
+            preview_sent: None,
+            preview_scale: 0,
+            preview_inflight_scale: 0,
+            last_valid: None,
+            preview_error: None,
+            save_requested: false,
+            save_flushes: VecDeque::new(),
+            group_open: false,
+            group_ending: false,
+            finish_group: false,
+            cancel_group: false,
+            pending_command: None,
+            open_after_refresh: None,
+            open_after_save: None,
+            deferred_ui: VecDeque::new(),
+            image_target: None,
+            image_ready: None,
+            capture: None,
+            capture_token: None,
+            capture_profile: None,
+            pending_aim: None,
+            capture_region: None,
+            failed_shortcut: None,
+            modal: Modal::None,
+            drag: None,
+            pivot_base: None,
+            closing: false,
+            close_flush_pending: false,
+            recovery_shown: false,
+            connection_epoch: 0,
+            pending_theme: None,
+            output_ack_revision: None,
+            install_requested: false,
+            shutdown_requested: None,
+            preview_pending: false,
+            new_connection: false,
+        }
+    }
+
     fn window(&self) -> Result<AppWindow> {
         self.ui.upgrade().context("The editor window has closed")
     }
-    fn hwnd(&self) -> Result<HWND> {
-        frame::handle(self.window()?.window())
+    fn native_window(&self) -> Result<frame::Owner> {
+        frame::owner(self.window()?)
     }
     fn error(&self, message: String) {
         if let Some(ui) = self.ui.upgrade() {
@@ -792,7 +868,7 @@ impl App {
     fn export(&self, kind: ExportKind) -> Result<()> {
         let png = matches!(kind, ExportKind::Png { .. });
         if let Some(path) = dialogs::choose(
-            self.hwnd()?,
+            self.native_window()?,
             true,
             if png {
                 dialogs::FileKind::Png
@@ -817,15 +893,23 @@ impl App {
     }
 }
 
+impl UiEvent {
+    fn can_replace(&self, previous: &Self) -> bool {
+        match (self, previous) {
+            (Self::Canvas(1, ..), Self::Canvas(1, ..)) => true,
+            (
+                Self::Property(selection, key, _, phase),
+                Self::Property(prev_selection, prev_key, _, prev_phase),
+            ) => {
+                *phase < 2 && phase == prev_phase && selection == prev_selection && key == prev_key
+            }
+            _ => false,
+        }
+    }
+}
+
 fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
-    let replace = matches!(
-        (queue.back(), &event),
-        (
-            Some(UiEvent::Canvas(1, _, _, _)),
-            UiEvent::Canvas(1, _, _, _)
-        )
-    ) || matches!((queue.back(), &event), (Some(UiEvent::Property(before_selection, before, _, phase)), UiEvent::Property(after_selection, after, _, next)) if before_selection == after_selection && before == after && phase == next && *phase < 2);
-    if replace {
+    if queue.back().is_some_and(|last| event.can_replace(last)) {
         queue.pop_back();
     }
     anyhow::ensure!(
@@ -838,38 +922,16 @@ fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::{click, key, test_window};
     use super::*;
+    use slint::platform::{Key, WindowEvent};
 
     #[test]
     fn new_shortcut_records_in_its_own_row_and_can_be_cancelled() {
         use crate::{BindingRow, PresetRow};
         use slint::Model;
-        use slint::platform::{Platform, WindowAdapter, WindowEvent, software_renderer::*};
         use std::time::Duration;
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        fn click(ui: &AppWindow, x: f32, y: f32) {
-            let position = slint::LogicalPosition::new(x, y);
-            for event in [
-                WindowEvent::PointerPressed {
-                    position,
-                    button: slint::platform::PointerEventButton::Left,
-                },
-                WindowEvent::PointerReleased {
-                    position,
-                    button: slint::platform::PointerEventButton::Left,
-                },
-            ] {
-                ui.window().dispatch_event(event);
-            }
-        }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        let ui = test_window();
         let store = ui.global::<Store>();
         store.set_connected(true);
         store.set_page(2);
@@ -955,25 +1017,13 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         slint::platform::update_timers_and_animations();
         assert!(store.get_capture_id().is_empty());
-        let enter = slint::SharedString::from(slint::platform::Key::Return);
-        ui.window().dispatch_event(WindowEvent::KeyPressed {
-            text: enter.clone(),
-        });
-        ui.window()
-            .dispatch_event(WindowEvent::KeyReleased { text: enter });
+        key(&ui, Key::Return);
         assert_eq!(store.get_capture_id(), "new-shortcut");
         let [x, y, width, height] = region.borrow().unwrap();
         assert!(y > 420.0, "recording must be below the New row: {y}");
         events.borrow_mut().clear();
-        for text in [
-            slint::SharedString::from(slint::platform::Key::Return),
-            " ".into(),
-        ] {
-            ui.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            ui.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
+        key(&ui, Key::Return);
+        key(&ui, " ");
         assert!(
             events.borrow().is_empty(),
             "recording must not reopen the New picker"
@@ -1033,34 +1083,7 @@ mod tests {
 
     #[test]
     fn profile_menu_selects_profiles_and_opens_settings() {
-        use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        fn press(ui: &AppWindow, text: impl Into<SharedString>) {
-            let text = text.into();
-            ui.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            ui.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
-        fn click(ui: &AppWindow, x: f32, y: f32) {
-            let position = slint::LogicalPosition::new(x, y);
-            ui.window().dispatch_event(WindowEvent::PointerPressed {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-            ui.window().dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-        }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        let ui = test_window();
         let store = ui.global::<Store>();
         store.set_connected(true);
         store.on_commit_focused_input(slint::platform::update_timers_and_animations);
@@ -1080,21 +1103,21 @@ mod tests {
         });
         ui.show().unwrap();
         click(&ui, 900.0, 24.0);
-        press(&ui, Key::DownArrow);
-        press(&ui, Key::Return);
+        key(&ui, Key::DownArrow);
+        key(&ui, Key::Return);
         assert_eq!(
             events.borrow().last(),
             Some(&("select-profile".into(), "1".into()))
         );
         events.borrow_mut().clear();
         click(&ui, 900.0, 24.0);
-        press(&ui, Key::End);
-        press(&ui, Key::Escape);
+        key(&ui, Key::End);
+        key(&ui, Key::Escape);
         assert!(events.borrow().is_empty());
         assert_eq!(store.get_settings_category(), 0);
         click(&ui, 900.0, 24.0);
-        press(&ui, Key::End);
-        press(&ui, Key::Return);
+        key(&ui, Key::End);
+        key(&ui, Key::Return);
         assert_eq!(*events.borrow(), [("navigate".into(), "3".into())]);
         assert_eq!(store.get_settings_category(), 2);
         events.borrow_mut().clear();
@@ -1108,45 +1131,18 @@ mod tests {
 
     #[test]
     fn focused_name_commits_before_save_and_close() {
-        use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        fn press(ui: &AppWindow, text: impl Into<SharedString>) {
-            let text = text.into();
-            ui.window()
-                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            ui.window()
-                .dispatch_event(WindowEvent::KeyReleased { text });
-        }
-        fn click(ui: &AppWindow, x: f32, y: f32) {
-            let position = slint::LogicalPosition::new(x, y);
-            ui.window().dispatch_event(WindowEvent::PointerPressed {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-            ui.window().dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
-        }
         fn replace_name(ui: &AppWindow, name: &str) {
             click(ui, 160.0, 70.0);
             ui.window().dispatch_event(WindowEvent::KeyPressed {
                 text: Key::Control.into(),
             });
-            press(ui, "a");
+            key(ui, "a");
             ui.window().dispatch_event(WindowEvent::KeyReleased {
                 text: Key::Control.into(),
             });
-            press(ui, name);
+            key(ui, name);
         }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let ui = AppWindow::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        let ui = test_window();
         let store = ui.global::<Store>();
         store.set_connected(true);
         store.set_page(1);
@@ -1175,7 +1171,7 @@ mod tests {
         ui.window().dispatch_event(WindowEvent::KeyPressed {
             text: Key::Control.into(),
         });
-        press(&ui, "s");
+        key(&ui, "s");
         ui.window().dispatch_event(WindowEvent::KeyReleased {
             text: Key::Control.into(),
         });

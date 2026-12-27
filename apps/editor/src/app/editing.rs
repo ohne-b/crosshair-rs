@@ -193,6 +193,17 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn cancel_edit(&mut self) -> Result<()> {
+        self.preview_pending = false;
+        self.cancel_document_gesture();
+        self.cancel_group = true;
+        self.finish_group = true;
+        self.finish_edit()?;
+        self.render();
+        self.refresh_document();
+        Ok(())
+    }
+
     pub(super) fn finish_edit(&mut self) -> Result<()> {
         if self.drag.is_none()
             && let Some(ui) = self.ui.upgrade()
@@ -206,11 +217,7 @@ impl App {
                 self.cancel_group = false;
                 self.pivot_base = None;
                 self.refresh_document();
-                EVENTS.with(|events| {
-                    events
-                        .borrow_mut()
-                        .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                });
+                self.requeue_deferred_ui();
             }
             return Ok(());
         }
@@ -266,14 +273,7 @@ impl App {
         );
         if phase == 4 {
             // Restore every selected layer, including differing starting values.
-            self.preview_pending = false;
-            self.cancel_document_gesture();
-            self.cancel_group = true;
-            self.finish_group = true;
-            self.finish_edit()?;
-            self.render();
-            self.refresh_document();
-            return Ok(());
+            return self.cancel_edit();
         }
         ensure!(
             !self.animate || self.document.selected.len() == 1,
@@ -458,7 +458,10 @@ impl App {
             })?,
             "duplicate-layers" | "paste-layers" => {
                 let source: Vec<Layer> = if action == "paste-layers" {
-                    designer::parse_clipboard(&dialogs::paste(self.hwnd()?)?, &self.state.assets)?
+                    designer::parse_clipboard(
+                        &dialogs::paste(self.native_window()?)?,
+                        &self.state.assets,
+                    )?
                 } else {
                     self.document
                         .draft
@@ -495,7 +498,7 @@ impl App {
             "copy-layers" | "cut-layers" => {
                 self.document.copy_selection();
                 dialogs::copy(
-                    self.hwnd()?,
+                    self.native_window()?,
                     &serde_json::to_string(
                         &serde_json::json!({"format":"crosshair-rs-layers-4","layers":self.document.clipboard}),
                     )?,
@@ -584,7 +587,8 @@ impl App {
 
     pub(super) fn import_image(&mut self) -> Result<()> {
         let result = (|| -> Result<bool> {
-            if let Some(path) = dialogs::choose(self.hwnd()?, false, dialogs::FileKind::Image, "")?
+            if let Some(path) =
+                dialogs::choose(self.native_window()?, false, dialogs::FileKind::Image, "")?
             {
                 self.client
                     .stage_file(path, StagingPurpose::Image, "image")?;
@@ -695,13 +699,7 @@ impl App {
             } else if self.drag.is_some() || self.group_open {
                 self.drag = None;
                 self.pivot_base = None;
-                self.preview_pending = false;
-                self.cancel_document_gesture();
-                self.cancel_group = true;
-                self.finish_group = true;
-                self.finish_edit()?;
-                self.render();
-                self.refresh_document();
+                self.cancel_edit()?;
             } else {
                 self.window()?.global::<Store>().set_drawing(false);
             }

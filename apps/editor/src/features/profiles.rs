@@ -3,7 +3,7 @@ use crosshair_core::{AppState, Id, Profile};
 pub fn duplicate(profile: &Profile) -> Profile {
     let mut copy = profile.clone();
     copy.id = Id::new_v4();
-    copy.name = format!("{} copy", profile.name.chars().take(74).collect::<String>());
+    copy.name = crosshair_core::copy_name(&profile.name);
     for binding in &mut copy.bindings {
         binding.id = Id::new_v4();
     }
@@ -26,6 +26,13 @@ pub fn new_name(state: &AppState, base: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copy_uses_the_full_name_budget_in_characters() {
+        let mut profile = AppState::default().profiles.remove(0);
+        profile.name = "?".repeat(80);
+        assert_eq!(duplicate(&profile).name, format!("{} copy", "?".repeat(75)));
+    }
+
     #[test]
     fn profile_copy_has_independent_ids_but_same_preset() {
         let state = AppState::default();

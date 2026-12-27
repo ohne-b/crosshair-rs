@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets } from '../release.mjs';
+import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets, validateLinuxBuild, digest } from '../release.mjs';
 
 test('release versions preserve SemVer order in unsigned MSIX package versions', () => {
   const versions = ['0.1.0-alpha.0', '0.1.0-alpha.1', '0.1.0-alpha.19999', '0.1.0-beta.0', '0.1.0-beta.19999', '0.1.0-rc.0', '0.1.0-rc.19999', '0.1.0', '0.1.1-alpha.0'];
@@ -23,6 +23,11 @@ test('release versions preserve SemVer order in unsigned MSIX package versions',
 test('notes have a single generated comparison and issue footer', () => {
   assert.equal(releaseNotes('- Fixed a bug.\r\n- Improved rendering.'), '- Fixed a bug.\n- Improved rendering.');
   for (const value of ['', '# Changes', 'Changelog: link', '- Changelog: duplicate', '- Fixed.\nReport an issue']) assert.throws(() => releaseNotes(value));
+  const note = '- fix: Repair the Open an issue button and Report issue link.';
+  assert.equal(releaseNotes(note), note);
+  const section = '## v1.2.3\n\n' + note + '\n';
+  assert.ok(notesFor('1.2.3', section).startsWith(note));
+  assert.throws(() => notesFor('1.2.3', section.repeat(2)));
   const body = releaseBody('- Fixed.', '1.2.3', '1.2.2');
   assert.equal(body.match(/Changelog:/g).length, 1);
   assert.equal(body.match(/open an issue/g).length, 1);
@@ -75,11 +80,19 @@ test('latest manifest rejects wrong signed version and legacy signatures', () =>
   const data = Buffer.alloc(74); data.write('ED');
   const signature = `untrusted comment: fixture\n${data.toString('base64')}\ntrusted comment: desktop:1.2.3\n${Buffer.alloc(64).toString('base64')}\n`;
   const result = manifest('1.2.3', signature, '2026-11-11T12:00:00Z');
-  assert.equal(result.notes, '[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)');
-  assert.deepEqual(Object.keys(result.platforms), ['windows-x86_64-nsis']);
-  assert.equal(result.platforms['windows-x86_64-nsis'].url,
-    'https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe');
-  assert.equal(Buffer.from(result.platforms['windows-x86_64-nsis'].signature, 'base64').toString(), signature);
+  // The v0.9.0 reader rejects extra fields at every level of this document.
+  assert.deepEqual(result, {
+    schemaVersion: 2,
+    version: '1.2.3',
+    notes: '[Check release notes on GitHub](https://github.com/ohne-b/crosshair-rs/releases/tag/v1.2.3)',
+    pub_date: '2026-11-11T12:00:00Z',
+    platforms: {
+      'windows-x86_64-nsis': {
+        url: 'https://github.com/ohne-b/crosshair-rs/releases/download/v1.2.3/crosshair-rs-1.2.3-windows-x64-setup.exe',
+        signature: Buffer.from(signature).toString('base64'),
+      },
+    },
+  });
   assert.throws(() => manifest('1.2.3', undefined, result.pub_date));
   assert.throws(() => manifest('1.2.4', signature, result.pub_date));
   assert.throws(() => manifest('1.2.3', signature, '2026-02-31T12:00:00Z'));
@@ -100,7 +113,44 @@ test('release asset verification rejects changed installers, missing files and e
     writeFileSync(join(directory, filename), 'fixture');
     const signatureFile = join(root, 'private.minisig');
     writeFileSync(signatureFile, signature);
-    metadata(directory, version, signatureFile);
+    const signatures = {};
+    for (const [platform, extension] of [['appimage', 'AppImage'], ['deb', 'deb']]) {
+      const domain = `linux-x86_64-${platform}`;
+      signatures[domain] = signature.replace('desktop:', `${domain}:`);
+      writeFileSync(join(root, `${domain}.minisig`), signatures[domain]);
+      writeFileSync(join(directory, `crosshair-rs-${version}-linux-x64.${extension}`), extension);
+    }
+    const debSignature = join(root, 'linux-x86_64-deb.minisig');
+    writeFileSync(debSignature, signatures['linux-x86_64-appimage']);
+    assert.throws(() => metadata(directory, version, signatureFile, root));
+    writeFileSync(debSignature, signatures['linux-x86_64-deb']);
+    metadata(directory, version, signatureFile, root);
+    verifyAssets(directory, version);
+    const legacy = JSON.parse(readFileSync(join(directory, 'latest.json')));
+    const unified = JSON.parse(readFileSync(join(directory, 'latest-v2.json')));
+    assert.deepEqual(legacy, manifest(version, signature, unified.pub_date));
+    assert.deepEqual(Object.keys(unified.platforms).sort(), ['linux-x86_64-appimage', 'linux-x86_64-deb', 'windows-x86_64-nsis']);
+    assert.deepEqual(unified.platforms['windows-x86_64-nsis'], legacy.platforms['windows-x86_64-nsis']);
+    // Even a matching checksum must not let the two Windows offers diverge.
+    const unifiedPath = join(directory, 'latest-v2.json');
+    const sumsPath = join(directory, 'SHA256SUMS');
+    const originalUnified = readFileSync(unifiedPath);
+    const sums = readFileSync(sumsPath, 'utf8');
+    const reordered = JSON.stringify(Object.fromEntries(Object.entries(unified).reverse()));
+    writeFileSync(unifiedPath, reordered);
+    writeFileSync(sumsPath, sums.replace(digest(originalUnified), digest(reordered)));
+    verifyAssets(directory, version);
+    unified.platforms['windows-x86_64-nsis'].url += '?other';
+    const changed = JSON.stringify(unified);
+    writeFileSync(unifiedPath, changed);
+    writeFileSync(sumsPath, sums.replace(digest(originalUnified), digest(changed)));
+    assert.throws(() => verifyAssets(directory, version), /Unified updater metadata/);
+    writeFileSync(unifiedPath, originalUnified);
+    writeFileSync(sumsPath, sums);
+    const deb = join(directory, `crosshair-rs-${version}-linux-x64.deb`);
+    writeFileSync(deb, 'changed');
+    assert.throws(() => verifyAssets(directory, version));
+    writeFileSync(deb, 'deb');
     verifyAssets(directory, version);
     writeFileSync(join(directory, filename), 'changed');
     assert.throws(() => verifyAssets(directory, version));
@@ -118,4 +168,29 @@ test('release asset verification rejects changed installers, missing files and e
     rmSync(join(directory, filename));
     assert.throws(() => verifyAssets(directory, version));
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Linux release binds both payloads to the same clean build and compiled key', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'crosshair-linux-'));
+  try {
+    const version = '1.2.3-rc.2';
+    const commit = 'a'.repeat(40);
+    const files = {};
+    for (const ext of ['AppImage', 'deb']) {
+      const name = `crosshair-rs-${version}-linux-x64.${ext}`;
+      writeFileSync(join(directory, name), ext);
+      files[name] = digest(ext);
+    }
+    const build = { schemaVersion: 1, version, commit, dirty: false, platform: 'linux-x86_64', releaseCandidate: true,
+      configuration: { updatesConfigured: true, updatePublicKey: 'fixture', version, packageName: 'crosshair-rs' }, files };
+    const check = changes => {
+      writeFileSync(join(directory, 'linux.json'), JSON.stringify({ ...build, ...changes }));
+      validateLinuxBuild(directory, version, commit, 'fixture');
+    };
+    check({});
+    for (const change of [{ dirty: true }, { commit: 'bad' }, { files: {} }, { releaseCandidate: false },
+      { configuration: { ...build.configuration, updatePublicKey: 'other' } }]) assert.throws(() => check(change));
+    writeFileSync(join(directory, `crosshair-rs-${version}-linux-x64.AppImage`), 'changed');
+    assert.throws(() => check({}));
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

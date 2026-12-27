@@ -1,5 +1,14 @@
 $ErrorActionPreference = 'Stop'
 
+function Write-NsisConfig([string]$Path, [System.Collections.IDictionary]$Definitions) {
+    $config = foreach ($entry in $Definitions.GetEnumerator()) {
+        $literal = [string]$entry.Value
+        if ($literal.Contains('"') -or $literal.Contains('${') -or $literal.Contains('$%') -or $literal.Contains("`r") -or $literal.Contains("`n")) { throw 'Unsupported characters in an installer build path.' }
+        '!define ' + $entry.Key + ' "' + $literal + '"'
+    }
+    [IO.File]::WriteAllLines($Path, $config, [Text.UTF8Encoding]::new($false))
+}
+
 function Get-WorkspaceProductVersion([string]$RepoRoot) {
     $cargo = Get-Content -LiteralPath (Join-Path $RepoRoot 'Cargo.toml') -Raw
     $packageSection = [regex]::Match($cargo, '(?ms)^\[workspace\.package\]\s*(.*?)(?=^\[|\z)').Groups[1].Value

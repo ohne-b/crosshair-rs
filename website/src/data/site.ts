@@ -3,9 +3,9 @@ export const releasesPage = `${repository}/releases`;
 
 export const site = {
   name: 'crosshair-rs',
-  title: 'crosshair-rs — Crosshair overlay for Windows',
+  title: 'crosshair-rs — Crosshair overlay',
   description:
-    'Create a custom crosshair, save presets and switch them with a shortcut. Download crosshair-rs for Windows 11.',
+    'Create a custom crosshair, save presets and switch them with a shortcut. Download crosshair-rs for free.',
   repository,
   discord: 'https://discord.gg/fX5yC8CduV',
   download: releasesPage,

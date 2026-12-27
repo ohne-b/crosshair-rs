@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+bin="$APPDIR/usr/lib/crosshair-rs"
+if [ -n "${APPIMAGE:-}" ]; then
+    CROSSHAIR_IMAGE_ID=$(stat -Lc '%d:%i' -- "$APPIMAGE")
+    export CROSSHAIR_IMAGE_ID
+fi
+if [ "${1:-}" = --engine ]; then
+    shift
+    exec "$bin/crosshair-engine" "$@"
+fi
+exec "$bin/crosshair-editor" "$@"

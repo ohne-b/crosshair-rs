@@ -4,14 +4,34 @@ on:
   pull_request:
     paths:
       - 'website/**'
-      - 'assets/icons/brand-discord.svg'
+      - 'apps/editor/**'
+      - 'apps/engine/src/app.rs'
+      - 'apps/engine/src/commands.rs'
+      - 'crates/core/**'
+      - 'crates/renderer/**'
+      - 'crates/crosshair-sharecodes/**'
+      - 'Cargo.toml'
+      - 'scripts/generate-notices.mjs'
+      - 'scripts/license-overrides.json'
+      - 'assets/**'
+      - 'rust-toolchain.toml'
       - '.github/workflows/website-validation.yml'
       - '!**/*.md'
   push:
     branches: [main]
     paths:
       - 'website/**'
-      - 'assets/icons/brand-discord.svg'
+      - 'apps/editor/**'
+      - 'apps/engine/src/app.rs'
+      - 'apps/engine/src/commands.rs'
+      - 'crates/core/**'
+      - 'crates/renderer/**'
+      - 'crates/crosshair-sharecodes/**'
+      - 'Cargo.toml'
+      - 'scripts/generate-notices.mjs'
+      - 'scripts/license-overrides.json'
+      - 'assets/**'
+      - 'rust-toolchain.toml'
       - '.github/workflows/website-validation.yml'
       - '!**/*.md'
   workflow_dispatch:

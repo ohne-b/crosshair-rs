@@ -28,9 +28,15 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
         down: true,
     };
     app.input(down);
-    assert!(app.update_app_filter(Some("chat.exe")));
-    assert!(!app.update_app_filter(None));
-    assert!(app.update_app_filter(Some("game.exe")));
+    assert!(app.update_app_filter(Some("chat.exe"), false));
+    assert!(!app.update_app_filter(None, false));
+    let revision = app.status.revision;
+    assert!(app.update_app_filter(None, true));
+    assert!(app.status.app_filter_unavailable && app.status.app_filter_hidden);
+    assert!(!app.update_app_filter(None, true));
+    assert!(app.update_app_filter(Some("game.exe"), false));
+    assert!(!app.status.app_filter_unavailable && !app.status.app_filter_hidden);
+    assert_eq!(app.status.revision, revision + 2);
     assert!(!app.status().visible);
     app.input(InputEvent {
         down: false,
@@ -40,8 +46,8 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
     assert_eq!(app.state, saved);
     assert!(app.save_at.is_none());
     app.state.base_visible = false;
-    app.update_app_filter(None);
-    app.update_app_filter(Some("game.exe"));
+    app.update_app_filter(None, false);
+    app.update_app_filter(Some("game.exe"), false);
     assert!(!app.status().enabled);
     assert!(!app.status().visible);
     Ok(())
@@ -201,6 +207,36 @@ fn aim_target_matching_saved_base_publishes_browse_selection_changes() -> Result
         assert_eq!(app.status.revision, revision + 2);
         assert_eq!(app.state, before);
     }
+    Ok(())
+}
+
+#[test]
+fn profile_updates_preserve_order_and_reject_stale_or_invalid_changes() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    let upsert = |profile, expected_revision| Command::UpsertProfile {
+        profile: Box::new(profile),
+        expected_revision,
+    };
+    let mut first = app.state.profiles[0].clone();
+    let second = Profile::new("Second", app.state.presets[1].id);
+    let revision = app.state.revision;
+    app.command(Id::nil(), upsert(second.clone(), revision))?;
+    assert_eq!(app.state.profiles, [first.clone(), second.clone()]);
+
+    let before = app.state.clone();
+    first.name = "Renamed".into();
+    assert!(
+        app.command(Id::nil(), upsert(first.clone(), revision))
+            .is_err()
+    );
+    let mut invalid = first.clone();
+    invalid.selected_preset = Id::new_v4();
+    assert!(app.profile_candidate(invalid).is_err());
+    assert_eq!(app.state, before);
+
+    app.command(Id::nil(), upsert(first.clone(), before.revision))?;
+    assert_eq!(app.state.active_profile, first.id);
+    assert_eq!(app.state.profiles, [first, second]);
     Ok(())
 }
 
@@ -727,11 +763,21 @@ fn recovery_refuses_mutations_until_an_explicit_atomic_reset() -> Result<()> {
 
 #[test]
 fn failed_save_retains_memory_and_does_not_create_an_idle_retry_loop() -> Result<()> {
+    #[cfg(windows)]
     use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
     let (directory, store, mut app) = application()?;
     store.save(&app.state)?;
     app.saved(app.state.revision);
     let original = store.load()?;
+    #[cfg(target_os = "linux")]
+    {
+        fs::rename(
+            directory.path().join("state.json"),
+            directory.path().join("original"),
+        )?;
+        fs::create_dir(directory.path().join("state.json"))?;
+    }
+    #[cfg(windows)]
     let locked = OpenOptions::new()
         .read(true)
         .share_mode(0)
@@ -744,7 +790,16 @@ fn failed_save_retains_memory_and_does_not_create_an_idle_retry_loop() -> Result
     assert!(app.status.unsaved);
     assert!(app.save_at.is_none());
     assert_ne!(app.state.base_visible, original.base_visible);
+    #[cfg(windows)]
     drop(locked);
+    #[cfg(target_os = "linux")]
+    {
+        fs::remove_dir(directory.path().join("state.json"))?;
+        fs::rename(
+            directory.path().join("original"),
+            directory.path().join("state.json"),
+        )?;
+    }
     assert_eq!(store.load()?, original);
     store.save(&app.state)?;
     app.saved(app.state.revision);
@@ -807,6 +862,34 @@ fn stale_cancel_does_not_stop_a_replacement_capture() -> Result<()> {
     assert!(app.input.capturing());
     assert_eq!(app.capture_owner, Some((owner, current)));
     app.command(owner, Command::CancelCapture { token: current })?;
+    assert!(!app.input.capturing());
+    Ok(())
+}
+
+#[test]
+fn visibility_toggle_releases_the_capture_lease_and_editor_modifiers() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    let owner = Id::new_v4();
+    let begin = || Command::BeginCapture {
+        source: InputSource::KeyboardMouse,
+        token: Id::new_v4(),
+    };
+    app.command(owner, begin())?;
+    #[cfg(target_os = "linux")]
+    app.input(InputEvent {
+        device: crate::app::EDITOR_INPUT,
+        key: InputChord::key(0x2a).trigger,
+        down: true,
+    });
+    app.command(Id::nil(), Command::ToggleVisibility)?;
+    assert_eq!(app.capture_owner, None);
+    app.command(owner, begin())?;
+    assert!(app.input.capturing());
+    app.input(InputEvent {
+        device: 42,
+        key: InputChord::key(0x20).trigger,
+        down: true,
+    });
     assert!(!app.input.capturing());
     Ok(())
 }

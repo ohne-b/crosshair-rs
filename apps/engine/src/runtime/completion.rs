@@ -88,7 +88,7 @@ impl Runtime {
                     }
                     After::ReadStartup => {
                         self.app.status.startup_enabled = None;
-                        eprintln!("Windows startup status could not be read: {error:#}");
+                        eprintln!("Startup status could not be read: {error:#}");
                     }
                     _ => {}
                 }
@@ -238,13 +238,7 @@ impl Runtime {
                     let mut pending = pending.clone();
                     pending.after = After::Preview { expected_revision };
                     pending.structure = false;
-                    self.queue(
-                        Job::ValidatePreset {
-                            state: Box::new(self.app.state.clone()),
-                            preset: Box::new(preset),
-                        },
-                        pending,
-                    )?;
+                    self.queue_preset_validation(preset, pending)?;
                     return Ok(None);
                 }
                 return self

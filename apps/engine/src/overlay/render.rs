@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex,
@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::Result;
 use crosshair_core::{Asset, Id, Preset};
-use crosshair_renderer::{Raster, Renderer};
+use crosshair_renderer::{AssetSource, Raster, Renderer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Key {
@@ -26,6 +26,21 @@ impl Key {
             scale: scale.to_bits(),
         }
     }
+}
+
+pub fn validate_preset_scales(
+    renderer: &mut Renderer,
+    preset: &Preset,
+    scales: &BTreeSet<u32>,
+    assets: &impl AssetSource,
+) -> Result<()> {
+    for &bits in scales {
+        let scale = f32::from_bits(bits);
+        validate_animation_bounds(renderer, preset, scale)?;
+        renderer.render(preset, scale, assets)?;
+        renderer.clear_raster_cache();
+    }
+    Ok(())
 }
 
 pub fn validate_animation_bounds(

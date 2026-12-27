@@ -1,6 +1,10 @@
 use super::*;
 
 impl App {
+    pub(super) fn requeue_deferred_ui(&mut self) {
+        EVENTS.with_borrow_mut(|events| events.extend(self.deferred_ui.drain(..).map(Event::Ui)));
+    }
+
     fn cancel_close(&mut self) {
         self.closing = false;
         if self.shutdown_requested.take().is_some() {
@@ -20,7 +24,6 @@ impl App {
             }
         }
         match event {
-            #[cfg(windows)]
             Event::Showcase(result) => {
                 let bytes = result?;
                 anyhow::ensure!(
@@ -44,7 +47,9 @@ impl App {
                     store.set_scene_name(name.into());
                 }
             }
+            #[cfg(windows)]
             Event::Maximized(value) => self.window()?.global::<Store>().set_window_maximized(value),
+            #[cfg(windows)]
             Event::CaptionHover(value) => {
                 let ui = self.window()?;
                 let store = ui.global::<Store>();
@@ -105,6 +110,7 @@ impl App {
                     theme.set_system_on_accent(color(accent_text));
                 }
                 theme.set_high_contrast(appearance.colors.is_some());
+                #[cfg(windows)]
                 frame::apply_colors(&ui);
             }
             Event::WorkArea([width, height]) => {
@@ -256,7 +262,7 @@ impl App {
                     }
                 }
                 ServerMessage::FocusEditor => {
-                    frame::focus(self.hwnd()?);
+                    frame::focus(self.native_window()?);
                 }
                 ServerMessage::PrepareClose { updating } => {
                     self.shutdown_requested = Some(updating);
@@ -313,11 +319,7 @@ impl App {
                 } else if tag == "clear-preview" || tag == "equip-browse" {
                 } else if tag == "save-cancel" {
                     self.client.refresh();
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 } else if tag == "save-flush" {
                     self.save_flushes.pop_front();
                     if let Some(id) = self.open_after_save.take() {
@@ -353,11 +355,7 @@ impl App {
                     self.cancel_group = false;
                     self.document.gesture = None;
                     self.reapply_draft()?;
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 } else if tag == "end-edit" || tag == "cancel-edit" {
                     let more_edits = self.document.dirty && tag != "cancel-edit";
                     self.group_open = false;
@@ -377,11 +375,7 @@ impl App {
                         self.send("install-flush", Command::Flush)?;
                     }
                     self.client.refresh();
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 } else if tag == "close-flush" {
                     if self.shutdown_requested.is_some() {
                         self.send("confirm-quit", Command::ConfirmQuit)?;
@@ -462,6 +456,16 @@ impl App {
                     conflict,
                 },
             ) => {
+                #[cfg(target_os = "linux")]
+                if let Some(token) = tag.strip_prefix("capture-input:") {
+                    // A release can be in flight when the preceding press finishes capture.
+                    if token.parse::<Id>().ok() != self.capture_token {
+                        return Ok(());
+                    }
+                    self.clear_capture()?;
+                    self.error(message);
+                    return Ok(());
+                }
                 if tag == "read-startup" {
                     self.window()?
                         .global::<Store>()
@@ -533,11 +537,7 @@ impl App {
                     self.group_ending = false;
                     self.finish_group = false;
                     self.cancel_group = false;
-                    EVENTS.with(|events| {
-                        events
-                            .borrow_mut()
-                            .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                    });
+                    self.requeue_deferred_ui();
                 }
                 if tag
                     .strip_prefix("capture:")
@@ -621,11 +621,7 @@ impl App {
                     self.pivot_base = None;
                     self.preview_pending = false;
                 }
-                EVENTS.with(|events| {
-                    events
-                        .borrow_mut()
-                        .extend(self.deferred_ui.drain(..).map(Event::Ui))
-                });
+                self.requeue_deferred_ui();
                 self.window()?
                     .global::<Store>()
                     .set_capture_id(SharedString::default());
@@ -811,7 +807,11 @@ impl App {
                         .is_some_and(|p| crate::features::designer::same_design(p, &original))
                 {
                     let code = result.map_err(anyhow::Error::msg)?;
-                    dialogs::copy_if_current(self.hwnd()?, &code, Some(clipboard_sequence))?;
+                    dialogs::copy_if_current(
+                        self.native_window()?,
+                        &code,
+                        Some(clipboard_sequence),
+                    )?;
                     store.set_game_code_copied(true);
                     store.set_error(SharedString::default());
                 }

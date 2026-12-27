@@ -130,7 +130,7 @@ component Diagnostics inherits VerticalLayout {
     padding: 20px; spacing: 12px;
     Text {
         text: Store.diagnostics-available
-            ? "Check your Windows version, hardware, displays and overlay status. The app doesn’t save or upload the report. Review it before sharing."
+            ? Store.linux ? "Review your desktop and overlay status before sharing. The app doesn’t save or upload the report." : "Check your Windows version, hardware, displays and overlay status. The app doesn’t save or upload the report. Review it before sharing."
             : "Open Help center → Diagnostics in the Windows app to view a report for your PC.";
         color: Theme.muted; font-size: 13px * Theme.text-scale; wrap: word-wrap; vertical-stretch: 0;
     }

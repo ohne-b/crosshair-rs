@@ -8,6 +8,8 @@ use anyhow::{Context, Result, ensure};
 use crosshair_core::protocol::PRODUCT_VERSION;
 use crosshair_platform::desktop::{self, Channel, Installation};
 
+pub const DOWNLOAD: &str = "setup.exe";
+
 pub fn current() -> Result<Installation> {
     let installed = desktop::current_installation()?
         .filter(|installation| installation.channel == Channel::Stable)

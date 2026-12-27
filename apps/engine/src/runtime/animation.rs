@@ -132,20 +132,14 @@ impl AnimationOutput {
 
 impl Runtime {
     pub(super) fn stop_animation_timer(&self) {
-        unsafe {
-            let _ = KillTimer(Some(self.window.0), ANIMATION_TIMER);
-        }
+        self.dispatcher.cancel(ANIMATION_TIMER);
     }
 
     fn animation_timer(&self, when: u64) {
-        unsafe {
-            SetTimer(
-                Some(self.window.0),
-                ANIMATION_TIMER,
-                when.saturating_sub(self.app.elapsed_ms()).clamp(1, 10_000) as u32,
-                None,
-            );
-        }
+        self.dispatcher.set(
+            ANIMATION_TIMER,
+            when.saturating_sub(self.app.elapsed_ms()).clamp(1, 10_000) as u32,
+        );
     }
 
     pub(super) fn sync_animation(&mut self) {
@@ -283,45 +277,52 @@ impl Runtime {
         center: [i32; 2],
     ) {
         let origin = [center[0] + raster.origin[0], center[1] + raster.origin[1]];
+        #[cfg(windows)]
         if self.app.state.settings.output_mode == OutputMode::GameBar {
             self.overlay.hide();
-            if let Some(widget) = &self.widget {
+            if let Some(widget) = &self.game_bar.widget {
                 if self.last_image.as_ref().is_none_or(|(previous, position)| {
                     !Arc::ptr_eq(previous, &raster) || *position != origin
-                }) || self.widget_center
+                }) || self.game_bar.center
                 {
-                    widget.present(Some(raster.clone()), origin, self.widget_center);
-                    self.widget_center = false;
+                    widget.present(Some(raster.clone()), origin, self.game_bar.center);
+                    self.game_bar.center = false;
                     self.last_image = Some((raster, origin));
                 }
                 self.app.status.render_error = None;
             } else {
                 self.app.status.render_error = Some(self.widget_unavailable().into());
             }
-        } else {
-            if !self.preparing_widget()
-                && let Some(widget) = &self.widget
-            {
-                widget.present(None, [0, 0], false);
-            }
-            if self.last_image.as_ref().is_none_or(|(previous, position)| {
-                !Arc::ptr_eq(previous, &raster) || *position != origin
-            }) {
-                match self
-                    .overlay
-                    .present_at([raster.width, raster.height], &raster.pixels, origin)
-                {
-                    Ok(()) => {
-                        self.app.status.render_error = None;
-                        self.last_image = Some((raster, origin));
-                    }
-                    Err(error) => {
-                        self.hide();
-                        self.app.status.render_error = Some(error.to_string());
-                    }
-                }
-            }
+            return;
         }
+        #[cfg(windows)]
+        if !self.preparing_widget()
+            && let Some(widget) = &self.game_bar.widget
+        {
+            widget.present(None, [0, 0], false);
+        }
+        if self
+            .last_image
+            .as_ref()
+            .is_some_and(|(previous, position)| {
+                Arc::ptr_eq(previous, &raster) && *position == origin
+            })
+        {
+            return;
+        }
+        #[cfg(windows)]
+        if let Err(error) =
+            self.overlay
+                .present_at([raster.width, raster.height], &raster.pixels, origin)
+        {
+            self.hide();
+            self.app.status.render_error = Some(error.to_string());
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        self.overlay.present(raster.clone(), center);
+        self.app.status.render_error = None;
+        self.last_image = Some((raster, origin));
     }
 }
 

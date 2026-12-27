@@ -1,9 +1,11 @@
 # Installation
 
-Requires **Windows 11 x64**. Desktop mode works with ordinary windows and
+## Windows 11 x64
+
+Desktop mode works with ordinary windows and
 borderless games. For fullscreen games, try [Xbox Game Bar](#fullscreen-with-game-bar).
 
-## Install a release
+### Install a release
 
 1. Download `crosshair-rs-VERSION-windows-x64-setup.exe` from [Releases](https://github.com/ohne-b/crosshair-rs/releases) and open it normally.
 2. Choose your components. **Xbox Game Bar widget** is selected by default.
@@ -39,6 +41,52 @@ to move a library between versions.
 
 Building from source? See [Development](CONTRIBUTING.md#development).
 
+## Linux x64
+
+Use **KDE Plasma on Wayland** or a **composited X11 desktop**. On Wayland,
+the compositor must offer Layer Shell. GNOME Wayland lacks this interface.
+Fullscreen games and nested Gamescope sessions can behave differently from
+desktop windows. Try borderless mode if a game covers the crosshair.
+
+Choose one file from a release that includes Linux builds.
+
+- **AppImage** — Keep the file in a writable folder, mark it executable in
+  Properties and open it. If you move it, turn launch at sign-in off and on
+  to register the new path.
+- **Debian or Ubuntu** — Open the `.deb` with the system package installer
+  and launch Crosshair-RS from the applications menu.
+
+Closing the editor leaves the overlay running. Quit from the tray or reopen
+the editor and quit from Settings. For source builds see
+[Linux development](CONTRIBUTING.md#linux-development).
+
+### Game controls
+
+X11 uses passive XInput events. On Wayland, record a shortcut with the editor
+focused. To use keyboard and mouse controls while a game has focus, choose
+**Settings → General → Enable game controls** and approve the system prompt.
+The reader needs a local seat, systemd-logind and a desktop authorization agent.
+Disconnect in Settings to revoke access. Enable it again after restarting,
+locking the session, sleeping or disconnecting an input device.
+
+The Debian package installs the reader. A portable AppImage cannot authorize
+code from its writable mount. To use this feature with an AppImage, an
+administrator must first install the matching system component. From a
+verified release, extract the AppImage with `--appimage-extract`. Install
+`crosshair-engine` and `libSDL3.so.0` from `squashfs-root/usr/lib/crosshair-rs/`
+in `/usr/local/lib/crosshair-rs/`. Keep the directory and files root-owned
+and writable only by root. Update or remove those two files separately.
+The editor and overlay always run as your desktop user. See [input privacy](data-and-privacy.md#what-stays-local).
+
+### App filters
+
+In **Settings → Display**, enter the application's exact ID on Wayland or
+window class on X11. For Plasma, enable **Crosshair-RS** under **System
+Settings → Window Management → KWin Scripts**, then switch to the game.
+The Debian package includes the script. AppImage users can install it from
+Display settings. A filter with unknown focus hides the overlay until the
+desktop identifies the focused app.
+
 ## Fullscreen with Game Bar
 
 1. In **Settings → Display**, choose **Game Bar** and click **Open widget**.
@@ -57,14 +105,26 @@ Crosshair-RS never injects code into games or bypasses these restrictions.
 ## Updates
 
 Open **Settings → Updates**, check for updates and choose **Download**.
-After verification, select **Install and restart** and approve any Windows prompt.
+After verification, select **Install and restart** and approve any system prompt.
 The editor and overlay close during setup. Updates keep your folder and settings.
 
 - **Automatic checks** can be turned off. You always start downloads and installs yourself.
 - **Include prereleases** adds alpha, beta and release candidates. Turning it off
   keeps your installed version. Check again to see available stable updates.
 
+On Linux, the updater replaces the writable AppImage in its current location
+or asks the package manager to upgrade the installed Debian package.
+If authorization is unavailable or the image is read-only, download the
+matching file manually. Preview and source builds cannot install release updates.
+
 ## Uninstall
+
+On Linux, disable launch at sign-in, quit, then delete the AppImage or
+remove the Debian package with your package manager. Remove any KWin script
+or input component you installed manually. Your library remains in
+[the data folder](data-and-privacy.md).
+
+### Windows
 
 Choose **Settings → General → Installation → Uninstall…** in the editor or
 remove **crosshair-rs** from **Windows Settings → Apps → Installed apps**.

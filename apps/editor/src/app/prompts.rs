@@ -204,7 +204,7 @@ impl App {
             .clone()
             .context("Open a crosshair first")?;
         if let Some(path) = dialogs::choose(
-            self.hwnd()?,
+            self.native_window()?,
             true,
             match format {
                 DraftFormat::Png => dialogs::FileKind::Png,

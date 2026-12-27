@@ -5,8 +5,10 @@ use std::{
     os::windows::{
         fs::{MetadataExt, OpenOptionsExt},
         io::{AsRawHandle, OwnedHandle},
+        process::CommandExt,
     },
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -26,7 +28,7 @@ use windows::{
 };
 
 use super::{
-    Ready,
+    Ready, RestartIntent,
     manifest::{self, Manifest},
     package,
 };
@@ -37,11 +39,50 @@ const PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON: u
 const PROCESS_CREATION_MITIGATION_POLICY_BLOCK_NON_MICROSOFT_BINARIES_ALWAYS_ON: u64 =
     0x0000_1000_0000_0000;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RestartIntent {
-    pub visible: bool,
-    pub reopen_editor: bool,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SetupResult {
+    Complete,
+    RebootRequired,
+}
+
+impl SetupResult {
+    fn from_code(code: Option<i32>) -> Result<Self> {
+        match code {
+            Some(0) => Ok(Self::Complete),
+            Some(3010 | 1641) => Ok(Self::RebootRequired),
+            Some(code) => anyhow::bail!("Setup was cancelled or failed (exit code {code})."),
+            None => anyhow::bail!("Setup stopped without returning an exit code."),
+        }
+    }
+}
+
+// The caller holds a verified file handle denying writes and deletion until exit.
+fn run_update_setup(setup: &Path) -> Result<SetupResult> {
+    let status = Command::new(setup)
+        .args(["/S", "/UPDATE"])
+        .current_dir(setup.parent().context("Missing installer directory")?)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status()
+        .context("Could not start setup")?;
+    SetupResult::from_code(status.code())
+}
+
+#[test]
+fn setup_exit_codes_distinguish_hot_restart_from_reboot() {
+    assert_eq!(
+        SetupResult::from_code(Some(0)).unwrap(),
+        SetupResult::Complete
+    );
+    for code in [1641, 3010] {
+        assert_eq!(
+            SetupResult::from_code(Some(code)).unwrap(),
+            SetupResult::RebootRequired
+        );
+    }
+    assert!(SetupResult::from_code(Some(1602)).is_err());
 }
 
 #[derive(Debug)]
@@ -423,7 +464,7 @@ pub fn run_helper(arguments: &[String]) -> Result<()> {
         wait_for_desktop_editor(&parent_identity)?;
         journal.phase = Phase::Deploying;
         write_journal(&root, &journal)?;
-        if super::run_update_setup(&job.join("setup.exe"))? == super::SetupResult::RebootRequired {
+        if run_update_setup(&job.join("setup.exe"))? == SetupResult::RebootRequired {
             journal.phase = Phase::RebootRequired;
             return Ok(());
         }

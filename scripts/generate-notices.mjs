@@ -79,8 +79,11 @@ function sourceLink(value) {
   return url.href;
 }
 
-export function renderNotices(packages, overrides = {}, overrideRoot = root) {
-  const sections = ['# Rust dependency notices\n\nGenerated from Cargo.lock for x86_64-pc-windows-msvc. Normal and build dependencies reachable from crosshair-engine and crosshair-editor are included. Upstream license expressions describe the offered terms; see [NOTICE.md](../NOTICE.md) for the selected Slint GPLv3 license.\n'];
+const windows = 'x86_64-pc-windows-msvc';
+const linux = 'x86_64-unknown-linux-gnu';
+
+export function renderNotices(packages, overrides = {}, overrideRoot = root, target = windows) {
+  const sections = [`# Rust dependency notices\n\nGenerated from Cargo.lock for ${target}. Normal and build dependencies reachable from crosshair-engine and crosshair-editor are included. Upstream license expressions describe the offered terms; see [NOTICE.md](../NOTICE.md) for the selected Slint GPLv3 license.\n`];
   const missing = [];
   const used = new Set();
   const identities = new Set();
@@ -132,13 +135,14 @@ export function renderNotices(packages, overrides = {}, overrideRoot = root) {
   return sections.join('');
 }
 
-export function generate(output, overrideFile) {
-  const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-msvc'],
+export function generate(output, overrideFile, target = windows) {
+  if (![windows, linux].includes(target)) throw new Error('Unsupported notice target');
+  const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--format-version', '1', '--filter-platform', target],
     { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));
   const overrides = overrideFile ? JSON.parse(readFileSync(overrideFile, 'utf8')) : {};
   if (typeof overrides !== 'object' || overrides === null || Array.isArray(overrides)) throw new Error('License overrides must be an object keyed by exact crate@version.');
   // Metadata also resolves optional feature combinations which the application does not build.
-  const tree = execFileSync('cargo', ['tree', '--locked', '--color', 'never', '--target', 'x86_64-pc-windows-msvc',
+  const tree = execFileSync('cargo', ['tree', '--locked', '--color', 'never', '--target', target,
     '--edges', 'normal,build', '--prefix', 'none', '--format', '{p}', '-p', 'crosshair-engine', '-p', 'crosshair-editor'],
     { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   const compiled = new Set(tree.trim().split(/\r?\n/).filter(Boolean).map(line => {
@@ -147,17 +151,21 @@ export function generate(output, overrideFile) {
     return `${match[1]}@${match[2]}`;
   }));
   const packages = reachablePackages(metadata, compiled);
-  const text = renderNotices(packages, overrides);
+  const selected = Object.fromEntries(Object.entries(overrides).filter(([, entry]) => {
+    if (entry.target && ![windows, linux].includes(entry.target)) throw new Error('Unsupported override target');
+    return !entry.target || entry.target === target;
+  }));
+  const text = renderNotices(packages, selected, root, target);
   mkdirSync(dirname(resolve(output)), { recursive: true });
   writeFileSync(output, text);
-  console.log(`Generated complete notices for ${packages.length} Windows Rust dependencies.`);
+  console.log(`Generated complete notices for ${packages.length} Rust dependencies for ${target}.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [, , output, overrideFile] = process.argv;
+    const [, , output, overrideFile, target] = process.argv;
     if (!output) throw new Error('Usage: node scripts/generate-notices.mjs OUTPUT [EXACT_VERSION_OVERRIDES.json]');
-    generate(output, overrideFile ?? (existsSync(join(root, 'scripts/license-overrides.json')) ? join(root, 'scripts/license-overrides.json') : undefined));
+    generate(output, overrideFile ?? (existsSync(join(root, 'scripts/license-overrides.json')) ? join(root, 'scripts/license-overrides.json') : undefined), target);
   } catch (error) {
     console.error(error.status !== undefined ? 'Cargo metadata failed; restore the locked dependencies before generating notices.' : error.message);
     process.exitCode = 1;

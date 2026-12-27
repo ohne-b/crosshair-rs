@@ -32,6 +32,11 @@ windows = { workspace = true, features = [
     "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Security", "Win32_UI_Controls_Dialogs",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+rfd = "0.18.0"
+zbus = "5.19.0"
+
 [build-dependencies]
 slint-build = "=1.19.0"
 

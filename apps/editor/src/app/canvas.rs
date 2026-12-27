@@ -139,13 +139,7 @@ impl App {
             }
             3 if self.drag.take().is_some() => {
                 self.pivot_base = None;
-                self.preview_pending = false;
-                self.cancel_document_gesture();
-                self.cancel_group = true;
-                self.finish_group = true;
-                self.finish_edit()?;
-                self.render();
-                self.refresh_document();
+                self.cancel_edit()?;
             }
             _ => {}
         }

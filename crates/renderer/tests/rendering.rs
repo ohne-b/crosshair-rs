@@ -1179,7 +1179,7 @@ fn image_arms_repeat_cropped_source_and_preserve_the_gap() {
 }
 
 #[test]
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn text_arms_repeat_real_shaped_glyphs() {
     let raster = render(Content::Crosshair(Crosshair {
         gap: 12.0,
@@ -1264,11 +1264,12 @@ fn invalid_dimensions_and_cancelled_jobs_fail_before_loading_assets() {
 }
 
 #[test]
-#[cfg(windows)]
-fn directwrite_shapes_bundled_and_system_fonts_including_circular_text() {
+#[cfg(any(windows, target_os = "linux"))]
+fn shapes_bundled_and_system_fonts_including_circular_text() {
     let mut renderer = Renderer::new().unwrap();
     let fonts = renderer.font_families().unwrap();
     assert!(fonts.iter().any(|name| name == "Manrope"));
+    #[cfg(windows)]
     assert!(fonts.iter().any(|name| name == "Segoe UI"));
     let mut text = Text {
         content: "O".into(),
@@ -1281,7 +1282,14 @@ fn directwrite_shapes_bundled_and_system_fonts_including_circular_text() {
     assert!(ring.pixels.chunks_exact(4).any(|p| p[3] > 0));
     assert_eq!(pixel(&ring, 0, 0)[3], 0, "The O counter must remain empty");
     text.content = "AV office café العربية".into();
-    text.font_family = "Segoe UI".into();
+    #[cfg(windows)]
+    {
+        text.font_family = "Segoe UI".into();
+    }
+    #[cfg(target_os = "linux")]
+    if fonts.iter().any(|name| name == "DejaVu Sans") {
+        text.font_family = "DejaVu Sans".into();
+    }
     text.size = 16.0;
     let straight = renderer
         .render(&preset(Content::Text(text.clone())), 1.0, &no_assets)

@@ -57,15 +57,7 @@ try {
 
 $defines = [ordered]@{ PRODUCT_NAME=$product; SETUP_OUT=$Output; VERSION=$Version; PACKAGE_VERSION=$packageVersion; BUILD_DIR=$stage; APP_ICON=$icon; SIDEBAR=(Join-Path $stage 'welcome.bmp'); HEADER_IMAGE=(Join-Path $stage 'header.bmp'); CHANNEL=$channel; ARP_KEY=$arpKey }
 $configPath = Join-Path $stage 'config.nsh'
-function Write-Config {
-    $lines = foreach ($entry in $defines.GetEnumerator()) {
-        $value = [string]$entry.Value
-        if ($value -match '["\r\n$]') { throw 'Unsupported character in an installer build path.' }
-        '!define ' + $entry.Key + ' "' + $value + '"'
-    }
-    [IO.File]::WriteAllLines($configPath, $lines, [Text.UTF8Encoding]::new($false))
-}
-Write-Config
+Write-NsisConfig $configPath $defines
 & $nsis /V2 "/DCONFIG=$configPath" /DBUILD_UNINSTALLER (Join-Path $source 'setup.nsi')
 if ($LASTEXITCODE) { throw 'Uninstaller compilation failed.' }
 $writer = Start-Process -FilePath (Join-Path $stage 'write-uninstaller.exe') -WindowStyle Hidden -Wait -PassThru
@@ -100,7 +92,7 @@ $defines.DESKTOP_MSI = Join-Path $stage 'desktop.msi'
 $defines.MSI_HASH = (Get-FileHash -LiteralPath $defines.DESKTOP_MSI).Hash.ToLowerInvariant()
 $defines.GAMEBAR_SETUP = $gameBar.FullName
 $defines.GAMEBAR_HASH = (Get-FileHash -LiteralPath $gameBar.FullName).Hash.ToLowerInvariant()
-Write-Config
+Write-NsisConfig $configPath $defines
 & $nsis /V2 "/DCONFIG=$configPath" (Join-Path $source 'setup.nsi')
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath $Output -PathType Leaf)) { throw 'Windows setup build failed.' }
 Write-Output $Output

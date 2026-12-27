@@ -83,6 +83,12 @@ fn check_count(count: usize) -> Result<(), ValidationError> {
 }
 
 pub fn compare_executables(left: &str, right: &str) -> Ordering {
+    match (left.strip_prefix("linux:"), right.strip_prefix("linux:")) {
+        (Some(a), Some(b)) => return a.cmp(b),
+        (Some(_), None) => return Ordering::Greater,
+        (None, Some(_)) => return Ordering::Less,
+        _ => {}
+    }
     #[cfg(windows)]
     if !left.is_ascii() || !right.is_ascii() {
         return compare_unicode_names(left, right);
@@ -113,6 +119,20 @@ fn compare_unicode_names(left: &str, right: &str) -> Ordering {
 }
 
 pub fn validate_executable(name: &str) -> Result<(), ValidationError> {
+    if let Some(id) = name.strip_prefix("linux:") {
+        if id.is_empty()
+            || id.trim() != id
+            || id.len() > 255
+            || id.contains(['/', '\\'])
+            || id.chars().any(char::is_control)
+        {
+            return Err(ValidationError::new(
+                "app_filter.apps",
+                "invalid Linux app ID",
+            ));
+        }
+        return Ok(());
+    }
     let has_suffix = name
         .rsplit_once('.')
         .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("exe"));
@@ -151,6 +171,32 @@ mod tests {
     use super::*;
     use crate::{AppState, Settings, validate_state};
     use AppFilterMode::*;
+
+    #[test]
+    fn linux_ids_are_distinct_from_windows_names_and_round_trip() {
+        let mut rule = AppFilter {
+            mode: AppFilterMode::Only,
+            ..Default::default()
+        };
+        for name in [
+            "Game.exe",
+            "linux:Game.exe",
+            "linux:game.exe",
+            "linux:org.game.App",
+        ] {
+            assert!(rule.add(name).unwrap());
+        }
+        assert!(!rule.allows(Some("linux:GAME.exe")));
+        assert!(rule.allows(Some("GAME.EXE")));
+        assert!(!rule.allows(None));
+        for bad in ["linux:", "linux:/path", "linux: id", "linux:a\nb"] {
+            assert!(rule.add(bad).is_err());
+        }
+        let restored: AppFilter =
+            serde_json::from_slice(&serde_json::to_vec(&rule).unwrap()).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(restored, rule);
+    }
 
     #[test]
     fn focus_rules_cover_constant_and_unknown_foregrounds() {

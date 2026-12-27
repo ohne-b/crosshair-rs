@@ -50,7 +50,7 @@ impl App {
             return Ok(());
         }
         if !self.playing {
-            self.playback_started = std::time::Instant::now();
+            self.playback_started = crate::Instant::now();
             self.playback.select(base, [false, false, false], 0);
             self.playing = true;
             self.window()?.global::<Store>().set_animation_playing(true);

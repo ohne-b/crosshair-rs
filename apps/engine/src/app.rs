@@ -1,7 +1,5 @@
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use crate::Instant;
+use std::{collections::BTreeMap, time::Duration};
 
 use anyhow::Result;
 use crosshair_core::{protocol::*, *};
@@ -13,6 +11,9 @@ pub struct Connection {
     pub subscribed: bool,
     pub snapshot: Option<(Id, Vec<u8>, Instant)>,
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) const EDITOR_INPUT: u64 = u64::MAX;
 
 pub struct App {
     pub state: AppState,
@@ -175,6 +176,11 @@ impl App {
     }
 
     pub fn captured(&mut self, outcome: CaptureOutcome) {
+        // The focused editor stops forwarding releases as soon as capture
+        // ends, including timeout, cancellation and client disconnect.
+        #[cfg(target_os = "linux")]
+        self.input
+            .remove_device(InputSource::KeyboardMouse, EDITOR_INPUT);
         let (chord, cancelled) = match outcome {
             CaptureOutcome::Captured(chord) => (Some(chord), false),
             CaptureOutcome::Cleared => (None, false),
@@ -191,10 +197,20 @@ impl App {
         }
     }
 
-    pub fn reset_input(&mut self) {
+    fn cancel_capture(&mut self) {
         if let Some(outcome) = self.input.cancel_capture() {
             self.captured(outcome);
         }
+    }
+
+    pub fn toggle_visibility(&mut self) {
+        self.cancel_capture();
+        self.input.toggle_visibility(&mut self.state);
+        self.reset_playback();
+    }
+
+    pub fn reset_input(&mut self) {
+        self.cancel_capture();
         self.input.reset();
         self.reset_playback();
     }
@@ -207,8 +223,7 @@ impl App {
     pub fn disconnect(&mut self, id: Id) {
         self.clients.remove(&id);
         if self.capture_owner.is_some_and(|(owner, _)| owner == id) {
-            self.input.cancel_capture();
-            self.capture_owner = None;
+            self.cancel_capture();
             self.reset_playback();
         }
         if self.edit_owner == Some(id) {
@@ -235,12 +250,15 @@ impl App {
         !app_filter_hidden && self.resolved_presentation(state).is_some_and(|p| p.visible)
     }
 
-    pub fn update_app_filter(&mut self, executable: Option<&str>) -> bool {
-        let hidden = !self.state.settings.app_filter.allows(executable);
-        if self.status.app_filter_hidden == hidden {
+    pub fn update_app_filter(&mut self, identity: Option<&str>, unavailable: bool) -> bool {
+        let hidden = !self.state.settings.app_filter.allows(identity);
+        if self.status.app_filter_hidden == hidden
+            && self.status.app_filter_unavailable == unavailable
+        {
             return false;
         }
         self.status.app_filter_hidden = hidden;
+        self.status.app_filter_unavailable = unavailable;
         self.changed(None, false);
         true
     }
@@ -284,16 +302,11 @@ impl App {
         let preset = self.selected_preset_of(state)?;
         let monitor = self
             .status
-            .monitors
-            .iter()
-            .find(|m| state.settings.monitor.as_ref() == Some(&m.id))
-            .or_else(|| self.status.monitors.iter().find(|m| m.primary))
-            .or_else(|| self.status.monitors.first());
-        let monitor = monitor?;
-        let [left, top, right, bottom] = monitor.bounds;
+            .target_monitor(state.settings.monitor.as_deref())?;
+        let [x, y] = monitor.center();
         let center = [
-            left + (right - left) / 2 + profile.offset.x.round() as i32,
-            top + (bottom - top) / 2 + profile.offset.y.round() as i32,
+            x + profile.offset.x.round() as i32,
+            y + profile.offset.y.round() as i32,
         ];
         Some((Key::new(preset, profile.scale), center))
     }

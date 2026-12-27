@@ -207,15 +207,33 @@ pub fn chord_label(chord: &InputChord) -> String {
                 Modifier::Shift => "Shift",
                 Modifier::Control => "Ctrl",
                 Modifier::Alt => "Alt",
-                Modifier::Windows => "Win",
+                Modifier::Windows => {
+                    if cfg!(target_os = "linux") {
+                        "Super"
+                    } else {
+                        "Win"
+                    }
+                }
                 Modifier::LeftShift => "Left Shift",
                 Modifier::RightShift => "Right Shift",
                 Modifier::LeftControl => "Left Ctrl",
                 Modifier::RightControl => "Right Ctrl",
                 Modifier::LeftAlt => "Left Alt",
                 Modifier::RightAlt => "Right Alt",
-                Modifier::LeftWindows => "Left Win",
-                Modifier::RightWindows => "Right Win",
+                Modifier::LeftWindows => {
+                    if cfg!(target_os = "linux") {
+                        "Left Super"
+                    } else {
+                        "Left Win"
+                    }
+                }
+                Modifier::RightWindows => {
+                    if cfg!(target_os = "linux") {
+                        "Right Super"
+                    } else {
+                        "Right Win"
+                    }
+                }
             }
             .into()
         })
@@ -244,16 +262,157 @@ fn keyboard_name(scan_code: u16, extended: bool) -> String {
             return String::from_utf16_lossy(&buffer[..length as usize]);
         }
     }
+    #[cfg(target_os = "linux")]
+    if let Some(label) = physical_key(scan_code, extended) {
+        return label.into();
+    }
     format!(
         "Key {scan_code:02X}{}",
         if extended { " extended" } else { "" }
     )
 }
 
+// Profiles store PC set-1 physical positions. Keep the keypad and extended
+// navigation keys distinct even when they produce the same character.
+#[cfg(target_os = "linux")]
+fn physical_key(code: u16, extended: bool) -> Option<&'static str> {
+    const MAIN: [&str; 83] = [
+        "Esc",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "0",
+        "-",
+        "=",
+        "Backspace",
+        "Tab",
+        "Q",
+        "W",
+        "E",
+        "R",
+        "T",
+        "Y",
+        "U",
+        "I",
+        "O",
+        "P",
+        "[",
+        "]",
+        "Enter",
+        "Left Ctrl",
+        "A",
+        "S",
+        "D",
+        "F",
+        "G",
+        "H",
+        "J",
+        "K",
+        "L",
+        ";",
+        "'",
+        "`",
+        "Left Shift",
+        "\\",
+        "Z",
+        "X",
+        "C",
+        "V",
+        "B",
+        "N",
+        "M",
+        ",",
+        ".",
+        "/",
+        "Right Shift",
+        "Num *",
+        "Left Alt",
+        "Space",
+        "Caps Lock",
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7",
+        "F8",
+        "F9",
+        "F10",
+        "Num Lock",
+        "Scroll Lock",
+        "Num 7",
+        "Num 8",
+        "Num 9",
+        "Num -",
+        "Num 4",
+        "Num 5",
+        "Num 6",
+        "Num +",
+        "Num 1",
+        "Num 2",
+        "Num 3",
+        "Num 0",
+        "Num .",
+    ];
+    Some(match (code, extended) {
+        (1..=0x53, false) => MAIN[usize::from(code - 1)],
+        (0x56, false) => "ISO key",
+        (0x57, false) => "F11",
+        (0x58, false) => "F12",
+        (0x64..=0x6e, false) => [
+            "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23",
+        ][usize::from(code - 0x64)],
+        (0x76, false) => "F24",
+        (0x10, true) => "Previous track",
+        (0x19, true) => "Next track",
+        (0x20, true) => "Mute",
+        (0x22, true) => "Play / Pause",
+        (0x24, true) => "Stop",
+        (0x2e, true) => "Volume down",
+        (0x30, true) => "Volume up",
+        (0x1c, true) => "Num Enter",
+        (0x1d, true) => "Right Ctrl",
+        (0x35, true) => "Num /",
+        (0x37, true) => "Print Screen",
+        (0x38, true) => "Right Alt",
+        (0x45, true) => "Pause",
+        (0x47, true) => "Home",
+        (0x48, true) => "Up",
+        (0x49, true) => "Page Up",
+        (0x4b, true) => "Left",
+        (0x4d, true) => "Right",
+        (0x4f, true) => "End",
+        (0x50, true) => "Down",
+        (0x51, true) => "Page Down",
+        (0x52, true) => "Insert",
+        (0x53, true) => "Delete",
+        (0x5b, true) => "Left Super",
+        (0x5c, true) => "Right Super",
+        (0x5d, true) => "Menu",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crosshair_core::{ActionBindings, AppState, Binding};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn labels_distinguish_navigation_from_the_keypad() {
+        assert_eq!(keyboard_name(0x11, false), "W");
+        assert_eq!(keyboard_name(0x39, false), "Space");
+        assert_eq!(keyboard_name(0x48, false), "Num 8");
+        assert_eq!(keyboard_name(0x48, true), "Up");
+    }
 
     #[test]
     fn role_conflicts_exclude_own_and_disabled_but_include_inactive_actions() {

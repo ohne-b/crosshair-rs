@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Crosshair-RS
+Comment=Design and display custom gaming crosshairs
+Exec=crosshair-rs %u
+Icon=crosshair-rs
+Categories=Game;
+Terminal=false
+MimeType=x-scheme-handler/crosshair-rs;
