@@ -338,7 +338,9 @@ impl Runtime {
         } else {
             self.app.input(event)
         };
-        self.sync_animation();
+        if self.animation.needs_input_sync(&self.app, changed) {
+            self.sync_animation();
+        }
         changed
     }
 
