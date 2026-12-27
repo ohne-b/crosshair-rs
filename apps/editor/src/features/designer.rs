@@ -760,7 +760,7 @@ pub fn apply_field(layer: &mut Layer, key: &str, input: &str, fonts: &[String]) 
         FieldKind::Text => json!(input),
         _ => bail!("This field is not editable"),
     };
-    let mut encoded = serde_json::to_value(&*layer)?;
+    let (mut encoded, drawing) = encode_for_field_edit(layer)?;
     if let Some(prefix) = key.strip_prefix("@opacity:") {
         *encoded
             .pointer_mut(&format!("{prefix}/a"))
@@ -780,6 +780,9 @@ pub fn apply_field(layer: &mut Layer, key: &str, input: &str, fonts: &[String]) 
             .context("The field is unavailable")? = value;
     }
     let mut changed: Layer = serde_json::from_value(encoded)?;
+    if let Some(content) = drawing {
+        changed.content = content;
+    }
     if let Content::Crosshair(crosshair) = &mut changed.content {
         crosshair.enabled_arms.resize(crosshair.arms as usize, true);
     }
@@ -795,6 +798,29 @@ pub fn apply_field(layer: &mut Layer, key: &str, input: &str, fonts: &[String]) 
     validation::validate_layer_geometry(&changed)?;
     *layer = changed;
     Ok(())
+}
+
+fn encode_for_field_edit(layer: &Layer) -> Result<(Value, Option<Content>)> {
+    // Freehand fields never edit strokes. Keep them out of JSON, except when
+    // nonfinite values need to produce the original deserialization error.
+    if let Content::Freehand(drawing) = &layer.content
+        && !drawing.strokes.is_empty()
+        && drawing.strokes.iter().all(|stroke| {
+            stroke.width.is_finite()
+                && stroke
+                    .points
+                    .iter()
+                    .all(|p| p.x.is_finite() && p.y.is_finite())
+        })
+    {
+        let mut metadata = layer.clone();
+        let content = std::mem::replace(
+            &mut metadata.content,
+            Content::Freehand(Freehand::default()),
+        );
+        return Ok((serde_json::to_value(metadata)?, Some(content)));
+    }
+    Ok((serde_json::to_value(layer)?, None))
 }
 
 fn preserve_image_aspect(before: &Content, after: &mut Content, key: &str) {
@@ -1242,6 +1268,101 @@ mod tests {
             assert_eq!(rect.radius, rect.max_radius());
         }
         assert!(apply_field(&mut layer, "/content/properties/radius", "7", &[]).is_err());
+    }
+
+    #[test]
+    fn drawing_edits_match_full_layer_json_with_effects_and_animation() {
+        let stroke = |x, width, erase| Stroke {
+            points: vec![Point { x, y: 1.125 }, Point { x: -0.0, y: 4096.0 }],
+            width,
+            color: Color::WHITE,
+            erase,
+        };
+        let strokes = vec![stroke(-4096.0, 0.1, false), stroke(1.25, 256.0, true)];
+        let mut layer = Layer::new("Drawing", Content::Freehand(Freehand { strokes }));
+        apply_animation_field(
+            &mut layer,
+            "@animated:/opacity",
+            "0.375",
+            &[],
+            AnimationTrigger::Aim,
+        )
+        .unwrap();
+        for (key, input, value) in [
+            ("/name", "Ink", json!("Ink")),
+            ("/opacity", "0.625", json!(0.625)),
+            ("/transform/rotation", "-45.25", json!(-45.25)),
+            ("/transform/scale", "0.01", json!(0.01)),
+            ("/transform/x", "4096", json!(4096)),
+            ("/effects/outline/enabled", "true", json!(true)),
+            (
+                "/effects/outline/color",
+                "#123456AB",
+                json!(Color::from_hex("#123456AB").unwrap()),
+            ),
+            ("/effects/blur", "64", json!(64)),
+        ] {
+            let mut encoded = serde_json::to_value(&layer).unwrap();
+            *encoded.pointer_mut(key).unwrap() = value;
+            let expected: Layer = serde_json::from_value(encoded).unwrap();
+            apply_field(&mut layer, key, input, &[]).unwrap();
+            assert_eq!(layer, expected, "{key}");
+        }
+        let before = layer.clone();
+        for (key, input) in [
+            ("/name", ""),
+            ("/opacity", "NaN"),
+            ("/transform/y", "1.5"),
+            ("/effects/outline/color", "invalid"),
+            ("/content/properties/strokes", "[]"),
+        ] {
+            assert!(apply_field(&mut layer, key, input, &[]).is_err());
+            assert_eq!(layer, before, "{key}");
+        }
+    }
+
+    #[test]
+    fn drawing_edits_validate_every_stroke_before_replacing_the_layer() {
+        let stroke = Stroke {
+            points: vec![Point::default()],
+            width: 1.0,
+            color: Color::WHITE,
+            erase: false,
+        };
+        let mut layer = Layer::new(
+            "Drawing",
+            Content::Freehand(Freehand {
+                strokes: vec![stroke; MAX_DRAWING_POINTS],
+            }),
+        );
+        let (encoded, drawing) = encode_for_field_edit(&layer).unwrap();
+        assert_eq!(encoded["content"]["properties"]["strokes"], json!([]));
+        assert_eq!(drawing.as_ref(), Some(&layer.content));
+        let mut expected = layer.clone();
+        expected.opacity = 0.5;
+        apply_field(&mut layer, "/opacity", "0.5", &[]).unwrap();
+        assert_eq!(layer, expected);
+
+        for (count, width) in [(MAX_DRAWING_POINTS, 0.0), (1, f32::INFINITY)] {
+            let Content::Freehand(drawing) = &mut layer.content else {
+                panic!()
+            };
+            drawing.strokes.truncate(count);
+            drawing.strokes.last_mut().unwrap().width = width;
+            let before = layer.clone();
+            let expected = if width.is_finite() {
+                validation::validate_layer_geometry(&before)
+                    .unwrap_err()
+                    .to_string()
+            } else {
+                serde_json::from_value::<Layer>(json!(before))
+                    .unwrap_err()
+                    .to_string()
+            };
+            let error = apply_field(&mut layer, "/opacity", "0.25", &[]).unwrap_err();
+            assert_eq!(error.to_string(), expected);
+            assert_eq!(layer, before);
+        }
     }
 
     #[test]
