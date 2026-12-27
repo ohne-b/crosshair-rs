@@ -34,6 +34,9 @@ strip = "debuginfo"
 [profile.release.package.aws-lc-sys]
 opt-level = 3
 
-# Build SDL with the same MSVC runtime as Rust's debug binaries.
+# CMake selects the debug MSVC runtime at opt-level zero, including in PR previews.
+[profile.release.package.sdl3-sys]
+opt-level = 3
+
 [profile.dev.package.sdl3-sys]
 opt-level = 1
