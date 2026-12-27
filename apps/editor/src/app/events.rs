@@ -12,6 +12,21 @@ impl App {
         }
     }
 
+    fn apply_pending_document_changes(&mut self) -> Result<()> {
+        if let Some(id) = self.open_after_refresh.take() {
+            self.open_document(id)?;
+        }
+        if self.document.draft.is_none()
+            && let Some(preset) = self.state.selected_preset()
+        {
+            self.document.open(preset.clone())?;
+        }
+        if let Some((id, width, height)) = self.image_ready.take() {
+            self.add_imported_image(id, width, height)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn event(&mut self, event: Event) -> Result<()> {
         if let Event::Engine(epoch, _) = &event {
             if !self.client.accepts(*epoch) {
@@ -198,16 +213,10 @@ impl App {
                     self.output_ack_revision = None;
                     store.set_switching_output(false);
                 }
-                if let Some(id) = self.open_after_refresh.take() {
-                    self.open_document(id)?;
-                }
-                if self.document.draft.is_none()
-                    && let Some(preset) = self.state.selected_preset()
-                {
-                    self.document.open(preset.clone())?;
-                }
-                if let Some((id, width, height)) = self.image_ready.take() {
-                    self.add_imported_image(id, width, height)?;
+                if let Err(error) = self.apply_pending_document_changes() {
+                    // The snapshot already changed the order used by incoming thumbnails.
+                    self.refresh_preset_models();
+                    return Err(error);
                 }
                 self.refresh();
                 self.render();
@@ -860,7 +869,7 @@ impl App {
                 );
                 self.state = state;
                 // Recovery can replace the saved order without a regular state event.
-                self.refresh_library();
+                self.refresh_preset_models();
                 match action {
                     preview::RecoveryAction::Reapply | preview::RecoveryAction::Save => {
                         let current = self.state.preset(changed.id).context(

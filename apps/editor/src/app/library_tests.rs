@@ -1724,9 +1724,13 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
     app.browse = crate::features::browse::presets();
     store.set_selector_search("Wide".into());
     store.set_browsing(true);
-    app.refresh_library();
 
     let saved = app.state.presets[0].clone();
+    app.state.profiles[0].actions.aim_action = AimAction::TogglePreset { preset: saved.id };
+    app.action("preset-keybind", &saved.id.to_string())?;
+    app.refresh_preset_models();
+    assert_eq!(store.get_aim_target_index(), 0);
+    assert_eq!(store.get_target_index(), 0);
     app.document.open(saved.clone())?;
     let mut state = app.state.clone();
     let late = state.presets.remove(1);
@@ -1743,6 +1747,10 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
     app.event(thumbnail_event(&saved))?;
     app.event(thumbnail_event(&app.palette[1]))?;
     let images = store.get_preset_thumbnails();
+    assert_eq!(store.get_aim_target_index(), 1);
+    assert_eq!(store.get_target_index(), 1);
+    assert_eq!(store.get_preset_names().row_data(1).unwrap(), saved.name);
+    assert_eq!(store.get_pending_shortcut(), "new-shortcut");
     assert_eq!(images.row_count(), 2);
     assert_eq!(images.row_data(0).unwrap(), slint::Image::default());
     assert_eq!(images.row_data(1).unwrap(), app.thumbnails[&saved.id].1);
@@ -1768,6 +1776,64 @@ fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<
         store.get_presets().row_data(1).unwrap().thumbnail,
         app.thumbnails[&saved.id].1
     );
+    Ok(())
+}
+
+#[test]
+fn thumbnail_delivery_uses_new_order_after_open_or_image_import_fails() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
+    let target = app.state.presets[0].clone();
+    let other = app.state.presets[1].clone();
+    app.state.profiles[0].bindings.push(Binding::new(
+        InputChord::key(0x24),
+        BindingAction::SelectPreset { preset: target.id },
+    ));
+    app.refresh_preset_models();
+    app.event(thumbnail_event(&other))?;
+    let bindings = store.get_bindings();
+    store.set_document_name("Uncommitted name".into());
+
+    for (index, message) in [
+        (1, "This crosshair no longer exists"),
+        (0, "Image import no longer has a target"),
+    ] {
+        let previous = app.state.clone();
+        let mut reordered = previous.clone();
+        reordered.revision += 1;
+        reordered.presets.swap(0, 1);
+        if index == 1 {
+            app.open_after_refresh = Some(Id::new_v4());
+        } else {
+            app.image_ready = Some((Id::new_v4(), 16, 16));
+        }
+        let error = app
+            .event(Event::Engine(0, client::Event::State(reordered)))
+            .unwrap_err();
+        assert_eq!(error.to_string(), message);
+        app.event(Event::Engine(0, client::Event::State(previous)))?;
+        app.event(thumbnail_event(&target))?;
+
+        assert_eq!(store.get_document_name(), "Uncommitted name");
+        assert_eq!(store.get_bindings(), bindings);
+        let shortcut = bindings.iter().find(|row| row.shortcut).unwrap();
+        assert_eq!(shortcut.target_index as usize, index);
+        let images = store.get_preset_thumbnails();
+        assert_eq!(
+            images.row_data(index).unwrap(),
+            app.thumbnails[&target.id].1
+        );
+        assert_eq!(
+            images.row_data(1 - index).unwrap(),
+            app.thumbnails[&other.id].1
+        );
+        let card = store.get_presets().row_data(index).unwrap();
+        assert_eq!(card.id, target.id.to_string());
+        assert_eq!(card.thumbnail, app.thumbnails[&target.id].1);
+    }
     Ok(())
 }
 

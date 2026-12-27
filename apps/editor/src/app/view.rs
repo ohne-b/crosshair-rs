@@ -91,9 +91,6 @@ impl App {
                 .position(|profile| profile.id == self.state.active_profile)
                 .unwrap_or(0) as i32,
         );
-        store.set_preset_names(strings(
-            self.state.presets.iter().map(|preset| preset.name.clone()),
-        ));
         store.set_output_mode(if self.state.settings.output_mode == OutputMode::GameBar {
             1
         } else {
@@ -144,10 +141,15 @@ impl App {
                     .map(|position| position.name.clone()),
             ));
         }
-        self.refresh_library();
+        self.refresh_preset_models();
         self.refresh_document();
-        self.refresh_bindings();
         self.refresh_status();
+    }
+
+    pub(super) fn refresh_preset_models(&self) {
+        // Aim and shortcuts index the names and thumbnails in saved order.
+        self.refresh_library();
+        self.refresh_bindings();
     }
 
     pub(super) fn refresh_library(&self) {
@@ -715,6 +717,9 @@ impl App {
             return;
         };
         let store = ui.global::<Store>();
+        store.set_preset_names(strings(
+            self.state.presets.iter().map(|preset| preset.name.clone()),
+        ));
         let settings = &self.state.settings;
         let mouse = |chord: &Option<InputChord>| {
             chord.as_ref().is_some_and(|c| {
