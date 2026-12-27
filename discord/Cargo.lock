@@ -259,6 +259,7 @@ dependencies = [
  "crosshair-core",
  "crosshair-renderer",
  "crosshair-sharecodes",
+ "flate2",
  "image",
  "roxmltree 0.21.1",
  "rustybuzz",

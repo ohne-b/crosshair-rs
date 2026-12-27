@@ -70,11 +70,8 @@ impl<'font> WelcomeRenderer<'font> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn renderer_can_be_shared_between_threads() {
-        fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<WelcomeRenderer<'static>>();
-    }
+    fn assert_send_sync<T: Send + Sync>() {}
+    const _: fn() = assert_send_sync::<WelcomeRenderer<'static>>;
 
     #[test]
     fn malformed_font_is_rejected() {
