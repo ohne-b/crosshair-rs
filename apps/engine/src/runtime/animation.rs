@@ -16,6 +16,12 @@ pub(super) struct AnimationOutput {
 }
 
 impl AnimationOutput {
+    pub(super) fn needs_input_sync(&self, app: &App, changed: bool) -> bool {
+        // Definition and preview edits sync in refresh. A reset can still be
+        // pending, for example if Linux input registration failed during refresh.
+        changed || self.input_epoch != app.playback_epoch || !app.animation_events.is_empty()
+    }
+
     fn sync(
         &mut self,
         key: Option<render::Key>,
@@ -329,6 +335,68 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_sync_keeps_selection_changes_without_animation_events() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut app = App::open(&Store::open(directory.path())?, true)?;
+        let output = AnimationOutput::default();
+        let chord = InputChord::key(0x12);
+        let preset = app.state.presets[1].id;
+        app.state.profiles[0].bindings.push(Binding::new(
+            chord.clone(),
+            BindingAction::SelectPreset { preset },
+        ));
+        let down = InputEvent {
+            device: 1,
+            key: chord.trigger,
+            down: true,
+        };
+        let changed = app.input(down);
+        assert_eq!(app.state.selected_preset().unwrap().id, preset);
+        assert!(app.animation_events.is_empty());
+        assert!(output.needs_input_sync(&app, changed));
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_input_still_syncs_queued_events_and_playback_resets() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut app = App::open(&Store::open(directory.path())?, true)?;
+        let mut output = AnimationOutput::default();
+        let down = InputEvent {
+            device: 1,
+            key: InputChord::key(0x11).trigger,
+            down: true,
+        };
+        assert!(app.input(down));
+        let changed = app.input(down);
+        assert!(!changed);
+        assert!(output.needs_input_sync(&app, changed));
+        app.animation_events.clear();
+        assert!(!output.needs_input_sync(&app, changed));
+
+        assert!(app.remove_input_device(InputSource::KeyboardMouse, down.device));
+        let up = InputEvent {
+            down: false,
+            ..down
+        };
+        assert!(!app.input(up));
+        assert!(output.needs_input_sync(&app, false));
+        app.reset_input();
+        assert!(app.animation_events.is_empty());
+        assert!(!app.input(up));
+        assert!(output.needs_input_sync(&app, false));
+        assert!(output.sync(
+            None,
+            app.state.selected_preset(),
+            app.playback_epoch,
+            [false; 3],
+            0
+        ));
+        assert!(!output.needs_input_sync(&app, false));
+        Ok(())
+    }
 
     #[test]
     fn disabled_live_definition_invalidates_an_in_flight_frame_for_a_held_trigger() {
