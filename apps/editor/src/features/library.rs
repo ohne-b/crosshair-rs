@@ -99,24 +99,19 @@ mod tests {
             preset.modified_order = order;
             preset.favorite = name != "alpha";
         }
-        let names = |sort, favorites| {
-            filtered(&state, "", favorites, sort)
+        // Recent order is global, independent of each document's revision.
+        state.presets[0].revision = 100;
+        let names = |search, favorites, sort| {
+            filtered(&state, search, favorites, sort)
                 .into_iter()
                 .map(|p| p.name.as_str())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names(0, false), ["Zulu", "alpha", "Beta"]);
-        assert_eq!(names(1, false), ["alpha", "Beta", "Zulu"]);
-        assert_eq!(names(2, false), ["Beta", "Zulu", "alpha"]);
-        assert_eq!(names(1, true), ["Beta", "Zulu"]);
-    }
-    #[test]
-    fn search_and_favorites_do_not_mutate_manual_order() {
-        let mut state = AppState::default();
-        state.presets[0].favorite = true;
-        let before = state.presets.clone();
-        assert_eq!(filtered(&state, "  CLASS ", true, 1).len(), 1);
-        assert_eq!(state.presets, before);
+        assert_eq!(names("", false, 0), ["Zulu", "alpha", "Beta"]);
+        assert_eq!(names("", false, 1), ["alpha", "Beta", "Zulu"]);
+        assert_eq!(names("", false, 2), ["Beta", "Zulu", "alpha"]);
+        assert_eq!(names("", true, 1), ["Beta", "Zulu"]);
+        assert_eq!(names("  A ", true, 1), ["Beta"]);
     }
     #[test]
     fn dropping_a_card_moves_it_to_the_target_without_losing_neighbors() {
@@ -129,14 +124,5 @@ mod tests {
         assert_eq!(placed_order(&state, a, c), vec![b, c, a]);
         assert_eq!(placed_order(&state, c, a), vec![c, a, b]);
         assert_eq!(placed_order(&state, b, b), vec![a, b, c]);
-    }
-    #[test]
-    fn recent_sort_uses_global_edit_order_instead_of_per_document_revision() {
-        let mut state = AppState::default();
-        state.presets[0].revision = 100;
-        state.presets[0].modified_order = 10;
-        state.presets[1].revision = 2;
-        state.presets[1].modified_order = 11;
-        assert_eq!(filtered(&state, "", false, 2)[0].id, state.presets[1].id);
     }
 }

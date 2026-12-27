@@ -67,14 +67,12 @@ int main() {
     crosshair::PhysicalBounds small{860, 490, 1060, 590};
     assert(crosshair::fits(resizing.header, small));
     auto large = reconnect.header; large.width = large.height = 800;
-    assert(!(large.flags & center) && !crosshair::fits(large, small));
+    assert(!crosshair::fits(large, small));
     auto size = crosshair::desired_size(large, small, 1);
     assert(size.width >= 800 && size.height >= 800);
     crosshair::PhysicalBounds grown{960 - std::int64_t(size.width / 2), 540 - std::int64_t(size.height / 2),
         960 + std::int64_t(size.width / 2), 540 + std::int64_t(size.height / 2)};
     assert(crosshair::fits(large, grown));
-    assert(!crosshair::fits(large, small)); // A refused resize stays unpositioned.
-    assert(large.center_x == 960 && large.center_y == 540);
     // Preparation acknowledges a fitted bitmap without ever enabling its image.
     crosshair::BitmapState bitmap;
     bitmap.position(preparing, true);

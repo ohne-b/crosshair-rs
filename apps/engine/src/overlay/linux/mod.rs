@@ -257,14 +257,19 @@ mod tests {
             Ok(())
         };
         let baseline = sample()?;
+        // Keep the dot distinct even if the compositor already painted a red center.
+        let [r, g, b] = if baseline[3..6] == [255, 0, 0] {
+            [0, 0, 255]
+        } else {
+            [255, 0, 0]
+        };
         let mut visible = baseline;
-        visible[3..6].copy_from_slice(&[255, 0, 0]);
-        assert_ne!(visible, baseline);
+        visible[3..6].copy_from_slice(&[r, g, b]);
         let dot = Arc::new(Raster {
             width: 1,
             height: 1,
             origin: [0; 2],
-            pixels: vec![255, 0, 0, 255],
+            pixels: vec![r, g, b, 255],
         });
         overlay.present(dot.clone(), [x, y]);
         wait_for(visible)?;

@@ -969,6 +969,13 @@ mod tests {
                 .animation_events
                 .is_empty()
         );
+        input.begin_capture(8, InputSource::KeyboardMouse);
+        assert!(input.capturing());
+        input.reset();
+        assert!(!input.capturing());
+        input.handle(event(0x20, false), 9, &mut state);
+        input.handle(event(0x20, true), 10, &mut state);
+        assert!(input.held(AnimationTrigger::Movement));
     }
 
     fn event(scan_code: u16, down: bool) -> InputEvent {
@@ -1427,13 +1434,5 @@ mod tests {
         input.remove_device(InputSource::Controller, 4);
         assert!(!input.held(AnimationTrigger::Movement));
         assert!(!input.held(AnimationTrigger::Aim));
-    }
-
-    #[test]
-    fn session_reset_cancels_capture_and_blocks_held_keys() {
-        let mut input = InputState::default();
-        input.begin_capture(0, InputSource::KeyboardMouse);
-        input.reset();
-        assert!(!input.capturing());
     }
 }

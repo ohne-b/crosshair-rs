@@ -316,10 +316,12 @@ fn canvas_magnifies_whole_design_pixels_and_antialiases_vector_edges() -> anyhow
             );
         }
     }
-    for shape in [
-        Content::Ellipse(Shape::default()),
-        Content::Triangle(Shape::default()),
-    ] {
+    let shape = Shape {
+        width: 8.0,
+        height: 8.0,
+        ..Default::default()
+    };
+    for shape in [Content::Ellipse(shape.clone()), Content::Triangle(shape)] {
         let doc = preset(shape);
         let view = CanvasView {
             scale: 64.0,
@@ -528,8 +530,8 @@ fn canvas_includes_the_scaled_filter_halo_beyond_native_selection_bounds() -> an
 fn clipped_canvas_tiles_agree_across_an_outlined_blurred_edge() -> anyhow::Result<()> {
     let mut renderer = Renderer::new()?;
     let mut doc = preset(Content::Ellipse(Shape {
-        width: 40.0,
-        height: 20.0,
+        width: 36.0,
+        height: 8.0,
         ..Default::default()
     }));
     doc.layers[0].effects.blur = 0.5;
@@ -561,6 +563,12 @@ fn clipped_canvas_tiles_agree_across_an_outlined_blurred_edge() -> anyhow::Resul
         &no_assets,
         || false,
     )?;
+    assert!(cropped.tiles.len() >= 2);
+    assert!(cropped.tiles.iter().all(|tile| {
+        tile.pixels
+            .chunks_exact(4)
+            .any(|p| (1..255).contains(&p[3]))
+    }));
     for tile in &cropped.tiles {
         for y in tile.origin[1]..tile.origin[1] + tile.height as i32 {
             for x in tile.origin[0]..tile.origin[0] + tile.width as i32 {
