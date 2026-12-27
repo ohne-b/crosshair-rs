@@ -240,12 +240,12 @@ impl Runtime {
                 return;
             };
             self.rendering = None;
-            self.render.submit(render::Job {
+            self.render.submit(render::Job::new(
                 key,
-                frame: Some(frame),
-                preset: sample.preset,
-                assets: self.app.state.assets.clone(),
-            });
+                Some(frame),
+                sample.preset,
+                &self.app.state.assets,
+            ));
         } else if let Some(next) = sample.next_frame_ms {
             self.animation_timer(self.animation.ready_at(next.max(now.saturating_add(17))));
         }
