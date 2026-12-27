@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use tiny_skia::{
-    BlendMode, FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect,
-    Transform,
+    BlendMode, FillRule, FilterQuality, IntRect, Mask, Paint, PathBuilder, Pixmap, PixmapPaint,
+    Rect, Transform,
 };
 
 use crate::{
@@ -39,6 +39,38 @@ fn box_radii(sigma: f32) -> [usize; 3] {
     })
 }
 
+pub(super) fn render_native_layer(
+    layer: &PreparedLayer,
+    origin: [i32; 2],
+    size: [u32; 2],
+    cache: &mut AssetCache,
+    source: &impl AssetSource,
+    cancelled: &impl Fn() -> bool,
+) -> Result<(Pixmap, [i32; 2])> {
+    // Bounds include the full filter support. Leave another pixel for snapping
+    // and rounding, and avoid copying a region almost as big as the output.
+    let b = layer.bounds.outset(1.0);
+    let crop = IntRect::from_ltrb(
+        b.left.floor() as i32 - origin[0],
+        b.top.floor() as i32 - origin[1],
+        b.right.ceil() as i32 - origin[0],
+        b.bottom.ceil() as i32 - origin[1],
+    )
+    .and_then(|rect| rect.intersect(&IntRect::from_xywh(0, 0, size[0], size[1])?))
+    .filter(|rect| rect.width() * rect.height() * 2 <= size[0] * size[1]);
+    let offset = crop.map_or([0, 0], |rect| [rect.x(), rect.y()]);
+    let pixels = render(
+        layer,
+        origin,
+        size,
+        cache,
+        source,
+        cancelled,
+        Output::Layer(crop),
+    )?;
+    Ok((pixels, offset))
+}
+
 pub(crate) fn render_layer(
     layer: &PreparedLayer,
     origin: [i32; 2],
@@ -47,7 +79,15 @@ pub(crate) fn render_layer(
     source: &impl AssetSource,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Pixmap> {
-    render(layer, origin, size, cache, source, cancelled, false)
+    render(
+        layer,
+        origin,
+        size,
+        cache,
+        source,
+        cancelled,
+        Output::Layer(None),
+    )
 }
 
 pub(crate) fn render_outline(
@@ -57,25 +97,47 @@ pub(crate) fn render_outline(
     cache: &mut AssetCache,
     source: &impl AssetSource,
 ) -> Result<Pixmap> {
-    render(layer, origin, size, cache, source, &|| false, true)
+    render(
+        layer,
+        origin,
+        size,
+        cache,
+        source,
+        &|| false,
+        Output::Outline,
+    )
+}
+
+enum Output {
+    Layer(Option<IntRect>),
+    Outline,
 }
 
 fn render(
     layer: &PreparedLayer,
     origin: [i32; 2],
-    size: [u32; 2],
+    frame: [u32; 2],
     cache: &mut AssetCache,
     source: &impl AssetSource,
     cancelled: &impl Fn() -> bool,
-    outline_only: bool,
+    output: Output,
 ) -> Result<Pixmap> {
+    let outline_only = matches!(output, Output::Outline);
+    let crop = match output {
+        Output::Layer(crop) => crop,
+        Output::Outline => None,
+    };
+    let size = crop.map_or(frame, |rect| [rect.width(), rect.height()]);
     let mut fill = Pixmap::new(size[0], size[1]).context("Could not allocate layer")?;
-    let mut geometry = Pixmap::new(size[0], size[1]).context("Could not allocate outline mask")?;
+    // Rasterize with the original clip and transform. Moving the origin can
+    // change antialiasing and bilinear image samples by a channel level.
+    let mut geometry =
+        Pixmap::new(frame[0], frame[1]).context("Could not allocate outline mask")?;
     let translation = Transform::from_translate(-origin[0] as f32, -origin[1] as f32);
     for group in &layer.groups {
         ensure!(!cancelled(), "Rendering cancelled");
         let mut group_fill =
-            Pixmap::new(size[0], size[1]).context("Could not allocate layer group")?;
+            Pixmap::new(frame[0], frame[1]).context("Could not allocate layer group")?;
         for element in &group.elements {
             ensure!(!cancelled(), "Rendering cancelled");
             match element {
@@ -116,7 +178,7 @@ fn render(
                     .post_concat(*transform)
                     .post_concat(translation);
                     let mut mask =
-                        Mask::new(size[0], size[1]).context("Could not allocate crop mask")?;
+                        Mask::new(frame[0], frame[1]).context("Could not allocate crop mask")?;
                     let rect = Rect::from_xywh(
                         -image.width / 2.0,
                         -image.height / 2.0,
@@ -153,6 +215,11 @@ fn render(
                 }
             }
         }
+        if let Some(rect) = crop {
+            group_fill = group_fill
+                .clone_rect(rect)
+                .context("Could not allocate layer group")?;
+        }
         blur(group_fill.data_mut(), size, group.blur, cancelled)?;
         fill.draw_pixmap(
             0,
@@ -166,9 +233,15 @@ fn render(
     blur(fill.data_mut(), size, layer.effects.blur, cancelled)?;
     let outline = &layer.effects.outline;
     let mut result = if outline.enabled && outline.thickness > 0.0 && outline.color.a > 0 {
+        if let Some(rect) = crop {
+            geometry = geometry
+                .clone_rect(rect)
+                .context("Could not allocate outline mask")?;
+        }
         let alpha: Vec<u8> = geometry.data().chunks_exact(4).map(|p| p[3]).collect();
         drop(geometry);
-        let coverage = outline_mask(&alpha, size, outline.thickness, cancelled)?;
+        let offset = crop.map_or([0, 0], |rect| [rect.x() as usize, rect.y() as usize]);
+        let coverage = outline_mask(&alpha, size, offset, outline.thickness, cancelled)?;
         let mut result = Pixmap::new(size[0], size[1]).context("Could not allocate outline")?;
         for (pixel, coverage) in result.data_mut().chunks_exact_mut(4).zip(coverage) {
             let alpha = (u16::from(coverage) * u16::from(outline.color.a) + 127) / 255;
@@ -283,6 +356,7 @@ fn blur(
 fn outline_mask(
     alpha: &[u8],
     size: [u32; 2],
+    offset: [usize; 2],
     radius: f32,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Vec<u8>> {
@@ -309,6 +383,7 @@ fn outline_mask(
             &mut output[..height],
             &mut vertices,
             &mut edges,
+            offset[1],
         );
         for y in 0..height {
             distances[y * width + x] = output[y];
@@ -325,6 +400,7 @@ fn outline_mask(
             &mut output[..width],
             &mut vertices,
             &mut edges,
+            offset[0],
         );
         for (x, distance) in output.iter().take(width).enumerate() {
             let index = y * width + x;
@@ -336,7 +412,13 @@ fn outline_mask(
 }
 
 // Squared Euclidean distance transform: two linear passes instead of a radius-sized search per pixel.
-fn distance_line(input: &[f32], output: &mut [f32], vertices: &mut [usize], edges: &mut [f32]) {
+fn distance_line(
+    input: &[f32],
+    output: &mut [f32],
+    vertices: &mut [usize],
+    edges: &mut [f32],
+    offset: usize,
+) {
     let mut count = 0;
     vertices[0] = 0;
     edges[0] = f32::NEG_INFINITY;
@@ -345,7 +427,10 @@ fn distance_line(input: &[f32], output: &mut [f32], vertices: &mut [usize], edge
         let mut separation;
         loop {
             let p = vertices[count];
-            separation = ((input[q] + (q * q) as f32) - (input[p] + (p * p) as f32))
+            // Use full-frame coordinates for the intersections. Rounding the
+            // squared terms at a different origin can change the nearest edge.
+            separation = ((input[q] + (q + offset).pow(2) as f32)
+                - (input[p] + (p + offset).pow(2) as f32))
                 / (2.0 * (q - p) as f32);
             if separation > edges[count] || count == 0 {
                 break;
@@ -359,7 +444,7 @@ fn distance_line(input: &[f32], output: &mut [f32], vertices: &mut [usize], edge
     }
     count = 0;
     for (q, value) in output.iter_mut().enumerate() {
-        while edges[count + 1] < q as f32 {
+        while edges[count + 1] < (q + offset) as f32 {
             count += 1;
         }
         let distance = q as f32 - vertices[count] as f32;
@@ -370,11 +455,87 @@ fn distance_line(input: &[f32], output: &mut [f32], vertices: &mut [usize], edge
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cropped_outline_keeps_full_frame_distance_rounding() {
+        // The two edges tie at this offset in f32, but not near zero.
+        let mut alpha = [0; 704];
+        alpha[700] = 225;
+        alpha[702] = 255;
+        let full = outline_mask(&alpha, [704, 1], [0, 0], 0.75, &|| false).unwrap();
+        let cropped = outline_mask(&alpha[699..], [5, 1], [699, 0], 0.75, &|| false).unwrap();
+        assert_eq!(cropped, full[699..]);
+    }
+
+    #[test]
+    fn sparse_layer_effects_match_full_frame_pixels() -> Result<()> {
+        use crosshair_core::{Content, Crosshair, Dot, Layer, Shape};
+
+        let mut renderer = crate::Renderer::new()?;
+        let source = |_| anyhow::bail!("Unexpected asset request");
+        let origin = [-495, -42];
+        let size = [990, 84];
+        for content in [
+            Content::Ellipse(Shape {
+                width: 8.75,
+                height: 5.325,
+                ..Default::default()
+            }),
+            Content::Crosshair(Crosshair {
+                blur: 1.5,
+                dot: Dot {
+                    enabled: true,
+                    blur: 2.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+        ] {
+            let mut layer = Layer::new("Sparse", content);
+            layer.transform.x = 306.03122;
+            layer.transform.y = 3.0;
+            layer.opacity = 0.85;
+            layer.effects.blur = 1.0;
+            layer.effects.outline.enabled = true;
+            layer.effects.outline.thickness = 1.3;
+            layer.effects.outline.blur = 1.25;
+            let prepared = crate::geometry::prepare_layer(&layer, 1.0, &mut renderer.text, false)?;
+            let full = render_layer(
+                &prepared,
+                origin,
+                size,
+                &mut renderer.assets,
+                &source,
+                &|| false,
+            )?;
+            let (small, [x, y]) = render_native_layer(
+                &prepared,
+                origin,
+                size,
+                &mut renderer.assets,
+                &source,
+                &|| false,
+            )?;
+            assert!(x > 0 && y > 0 && small.width() < size[0]);
+            let mut restored = Pixmap::new(size[0], size[1]).unwrap();
+            restored.draw_pixmap(
+                x,
+                y,
+                small.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+            assert_eq!(restored, full);
+        }
+        Ok(())
+    }
+
     #[test]
     fn outline_is_outside_the_shape_and_has_round_corners() {
         let mut alpha = vec![0u8; 25];
         alpha[12] = 255;
-        let mask = outline_mask(&alpha, [5, 5], 1.0, &|| false).unwrap();
+        let mask = outline_mask(&alpha, [5, 5], [0, 0], 1.0, &|| false).unwrap();
         assert_eq!(mask[12], 0);
         assert_eq!(mask[11], 255);
         assert!(mask[6] > 0 && mask[6] < 255);

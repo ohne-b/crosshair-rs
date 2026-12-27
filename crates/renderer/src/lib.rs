@@ -294,7 +294,7 @@ impl Renderer {
         };
         for (index, layer) in layers.iter().enumerate() {
             ensure!(!cancelled(), "Rendering cancelled");
-            let raster = composite::render_layer(
+            let (raster, [x, y]) = composite::render_native_layer(
                 layer,
                 origin,
                 [width, height],
@@ -307,14 +307,14 @@ impl Renderer {
                     index,
                     &raster,
                     [0, 0],
-                    origin,
-                    width as usize,
-                    height as usize,
+                    [origin[0] + x, origin[1] + y],
+                    raster.width() as usize,
+                    raster.height() as usize,
                 );
             }
             output.draw_pixmap(
-                0,
-                0,
+                x,
+                y,
                 raster.as_ref(),
                 &PixmapPaint::default(),
                 Transform::identity(),
