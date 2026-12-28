@@ -199,6 +199,10 @@ impl Store {
                     }
                     let id = Id::new_v4();
                     let mut candidate = state.clone();
+                    candidate.revision = state
+                        .revision
+                        .checked_add(1)
+                        .context("Revision counter is exhausted")?;
                     candidate.assets.insert(id, asset.clone());
                     validate_state(&candidate)?;
                     self.adopt(id, &data)?;

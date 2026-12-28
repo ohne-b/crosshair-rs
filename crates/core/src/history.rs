@@ -117,8 +117,8 @@ impl History {
         asset: Asset,
     ) -> Result<(), HistoryError> {
         let mut candidate = state.clone();
-        insert_asset(&mut candidate, id, &asset)?;
         candidate.revision = next_revision(state.revision)?;
+        insert_asset(&mut candidate, id, &asset)?;
         let mut transaction = self.transaction.clone();
         let reserved = if let Some(transaction) = &mut transaction {
             insert_asset(&mut transaction.before, id, &asset)?;
@@ -616,11 +616,10 @@ mod tests {
         assert_eq!(state.presets[1].modified_order, state.revision);
     }
 
-    #[test]
-    fn adoption_discards_history_that_cannot_remain_portable() {
-        let mut old = AppState::default();
-        for index in 0..47 {
-            old.assets.insert(
+    fn state_with_full_size_assets() -> AppState {
+        let mut state = AppState::default();
+        for index in 0..48 {
+            state.assets.insert(
                 Id::new_v4(),
                 Asset {
                     sha256: format!("{index:064x}"),
@@ -629,21 +628,51 @@ mod tests {
                 },
             );
         }
+        state
+    }
+
+    #[test]
+    fn adoption_counts_the_next_revision_toward_the_portable_limit() {
+        let mut state = state_with_full_size_assets();
+        state.revision = 8;
+        // Align metadata to a Base64 block and size the last image so revision 9
+        // fits exactly. Revision 10 needs one extra byte.
+        let bytes = serde_json::to_vec(&state).unwrap().len() as u64;
+        let aligned = bytes.next_multiple_of(4);
+        state.presets[0]
+            .name
+            .push_str(&"x".repeat((aligned - bytes) as usize));
+        let encoded = crate::MAX_PORTABLE_BYTES - aligned - 1024 - 48 * 256;
+        let (id, mut last) = state.assets.pop_last().unwrap();
+        last.source_bytes = (encoded / 4 - 47 * crate::MAX_ASSET_BYTES.div_ceil(3)) * 3;
+
+        let mut history = History::default();
+        let mut fits = state.clone();
+        history.adopt_asset(&mut fits, id, last.clone()).unwrap();
+        assert_eq!(fits.revision, 9);
+        validate_state(&fits).unwrap();
+
+        state.revision = 9;
+        let before = state.clone();
+        let target = state.presets[0].id;
+        history.begin(&state, target, 0).unwrap();
+        assert!(matches!(
+            history.adopt_asset(&mut state, id, last),
+            Err(HistoryError::Invalid(error)) if error.message.contains("portable")
+        ));
+        assert_eq!(state, before);
+        assert_eq!(history.editing(), Some(target));
+    }
+
+    #[test]
+    fn adoption_discards_history_that_cannot_remain_portable() {
+        let mut old = state_with_full_size_assets();
+        let (id, last) = old.assets.pop_last().unwrap();
         validate_state(&old).unwrap();
         let mut state = AppState::default();
         let mut history = History::default();
         history.record(&old, &state).unwrap();
-        history
-            .adopt_asset(
-                &mut state,
-                Id::new_v4(),
-                Asset {
-                    sha256: "ff".repeat(32),
-                    source_bytes: crate::MAX_ASSET_BYTES,
-                    ..asset()
-                },
-            )
-            .unwrap();
+        history.adopt_asset(&mut state, id, last).unwrap();
         assert!(!history.can_undo());
         validate_state(&state).unwrap();
     }

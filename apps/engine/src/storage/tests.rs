@@ -341,6 +341,21 @@ fn discord_presence_stays_off_when_a_missing_asset_prevents_loading_preferences(
 }
 
 #[test]
+fn exhausted_revision_rejects_an_image_before_writing_its_source() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut state = AppState {
+        revision: u64::MAX,
+        ..Default::default()
+    };
+    let error = add_image(&mut store, &mut state, &mut Renderer::new()?, "red").unwrap_err();
+    assert!(error.to_string().contains("Revision counter"));
+    assert!(store.pending_assets.borrow().is_empty());
+    assert_eq!(fs::read_dir(directory.path().join("assets"))?.count(), 0);
+    Ok(())
+}
+
+#[test]
 fn image_content_is_deduplicated_verified_and_never_overwritten() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut store = Store::open(directory.path())?;
