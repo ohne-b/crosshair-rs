@@ -635,6 +635,27 @@ fn failed_adoption_rolls_back_sources_and_malformed_import_preserves_live_data()
 }
 
 #[test]
+fn recovery_rechecks_image_bytes_before_replacing_the_live_file() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut state = AppState::default();
+    let image = add_image(&mut store, &mut state, &mut Renderer::new()?, "red")?;
+    state.presets[0].layers[0].content = Content::Image(Image::new(image, 8.0, 6.0));
+    store.save(&state)?;
+    let current = directory.path().join("state.json");
+    fs::write(&current, b"{broken")?;
+    let prepared = store.prepare_recovery(|candidate| {
+        store.read_asset(candidate, image)?;
+        Ok(())
+    })?;
+    let path = store.asset_path(image);
+    fs::write(&path, fs::read_to_string(&path)?.replace("red", "tan"))?;
+    assert!(store.install_recovery(&prepared).is_err());
+    assert_eq!(fs::read(current)?, b"{broken");
+    Ok(())
+}
+
+#[test]
 fn backup_recovery_preserves_corruption_and_gc_respects_backup_and_history() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut store = Store::open(directory.path())?;

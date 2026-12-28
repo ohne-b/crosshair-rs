@@ -275,10 +275,10 @@ fn run(store: &mut Store, renderer: &mut Option<Renderer>, job: Job) -> Result<W
             WorkReply::Exported
         }
         Job::Recover => {
-            let state = store.backup_state()?;
-            validate_library(store, rendering(renderer)?, &state)?;
+            let state = store
+                .prepare_recovery(|state| validate_library(store, rendering(renderer)?, state))?;
             WorkReply::Recovered {
-                state: Box::new(store.prepare_recovery()?),
+                state: Box::new(state),
             }
         }
         Job::Reset { state } => WorkReply::Reset {
@@ -518,6 +518,13 @@ mod tests {
         assert_eq!(store.load()?, state);
         let mut candidate = state.clone();
         candidate.presets[0] = preset;
+        crosshair_core::validate_state(&candidate)?;
+        assert!(matches!(run(&mut store, &mut None, Job::Recover)?,
+            WorkReply::Recovered { state: restored } if *restored == state));
+        let backup = directory.path().join("state.backup.json");
+        std::fs::write(&backup, serde_json::to_vec(&candidate)?)?;
+        assert!(run(&mut store, &mut None, Job::Recover).is_err());
+        assert_eq!(store.load()?, state);
         assert!(
             run(
                 &mut store,
