@@ -141,7 +141,7 @@ impl Store {
         Ok(state)
     }
 
-    pub fn backup_state(&self) -> Result<AppState> {
+    fn backup_state(&self) -> Result<AppState> {
         let state = read_state(open_read(&self.root.join("state.backup.json"))?)?;
         self.verify_assets(&state, true)?;
         Ok(state)
@@ -187,15 +187,19 @@ impl Store {
 
     #[cfg(test)]
     pub fn recover_backup(&self) -> Result<AppState> {
-        let state = self.prepare_recovery()?;
+        let state = self.prepare_recovery(|_| Ok(()))?;
         self.install_recovery(&state)?;
         Ok(state)
     }
 
-    pub fn prepare_recovery(&self) -> Result<AppState> {
+    pub fn prepare_recovery(
+        &self,
+        validate: impl FnOnce(&AppState) -> Result<()>,
+    ) -> Result<AppState> {
         let state = self.backup_state()?;
+        validate(&state)?;
         let current = self.root.join("state.json");
-        if current.exists() {
+        if current.try_exists()? {
             let preserved = self
                 .root
                 .join(format!("state-recovery-{}.json", Id::new_v4()));
@@ -279,18 +283,9 @@ impl Store {
     }
 }
 
-pub(super) fn read_state(file: File) -> Result<AppState> {
-    ensure!(
-        file.metadata()?.len() <= MAX_CONFIG_BYTES as u64,
-        "Settings exceed the storage limit"
-    );
-    let mut bytes = Vec::new();
-    file.take(MAX_CONFIG_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= MAX_CONFIG_BYTES,
-        "Settings grew beyond the storage limit"
-    );
+fn read_state(file: File) -> Result<AppState> {
+    let bytes = read_bounded(file, MAX_CONFIG_BYTES as u64)
+        .context("Could not read settings within the storage limit")?;
     decode_state(&bytes)
 }
 
@@ -471,6 +466,40 @@ mod tests {
     }
 
     #[test]
+    fn recovery_installs_the_validated_snapshot_even_if_the_backup_is_replaced() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::open(directory.path())?;
+        let original = AppState::default();
+        store.save(&original)?;
+        let current = directory.path().join("state.json");
+        fs::write(&current, b"{broken")?;
+        let backup = directory.path().join("state.backup.json");
+        let mut replacement = original.clone();
+        replacement.base_visible = !original.base_visible;
+        let prepared = store.prepare_recovery(|candidate| {
+            assert_eq!(candidate, &original);
+            fs::write(&backup, serde_json::to_vec(&replacement)?)?;
+            Ok(())
+        })?;
+        assert_eq!(prepared, original);
+        assert_eq!(fs::read(&current)?, b"{broken");
+        store.install_recovery(&prepared)?;
+        assert_eq!(store.load()?, original);
+        assert_eq!(store.backup_state()?, replacement);
+        let preserved = fs::read_dir(directory.path())?
+            .filter_map(|entry| entry.ok())
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("state-recovery-")
+            })
+            .unwrap();
+        assert_eq!(fs::read(preserved.path())?, b"{broken");
+        Ok(())
+    }
+
+    #[test]
     fn repeated_atomic_save_retains_previous_valid_state() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let store = Store::open(directory.path())?;
@@ -553,15 +582,39 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_or_future_settings_never_turn_into_defaults() -> Result<()> {
+    fn unreadable_settings_are_preserved_and_future_versions_are_rejected() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let store = Store::open(directory.path())?;
-        fs::write(directory.path().join("state.json"), b"{broken")?;
-        assert!(store.load().is_err());
-        assert_eq!(fs::read(directory.path().join("state.json"))?, b"{broken");
+        let path = directory.path().join("state.json");
         let mut state = AppState::default();
         state.schema_version += 1;
+        for bytes in [b"{broken".to_vec(), serde_json::to_vec(&state)?] {
+            fs::write(&path, &bytes)?;
+            assert!(store.load().is_err());
+            assert_eq!(fs::read(&path)?, bytes);
+        }
+        fs::remove_file(&path)?;
         assert!(store.save(&state).is_err());
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn settings_limit_accepts_exact_size_and_rejects_a_single_extra_byte() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::open(directory.path())?;
+        let path = directory.path().join("state.backup.json");
+        let state = AppState::default();
+        let mut bytes = serde_json::to_vec(&state)?;
+        bytes.resize(MAX_CONFIG_BYTES, b' ');
+        fs::write(&path, &bytes)?;
+        assert_eq!(store.backup_state()?, state);
+        OpenOptions::new()
+            .append(true)
+            .open(&path)?
+            .write_all(b" ")?;
+        let error = store.backup_state().unwrap_err();
+        assert!(error.to_string().contains("storage limit"));
         Ok(())
     }
 
