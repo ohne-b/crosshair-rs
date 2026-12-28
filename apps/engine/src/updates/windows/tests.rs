@@ -31,7 +31,10 @@ fn streamed_signature_authenticates_bytes_and_version_comment() {
     let release = release();
     let (size, hash) = manifest::verify_setup(&mut &DATA[..], &release, &key, || Ok(())).unwrap();
     assert_eq!(size, DATA.len() as u64);
-    assert_eq!(hash.len(), 64);
+    assert_eq!(
+        hash,
+        "31d13b5731a0fb5dfa8d38cd7d74a69178ff2d4916eed4a713a8c8c2b0430b56"
+    );
     assert!(manifest::verify_setup(&mut b"changed".as_slice(), &release, &key, || Ok(())).is_err());
     assert!(
         manifest::verify_setup(

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$DesktopDirectory, [Parameter(Mandatory)][string]$GameBarSetup,
       [Parameter(Mandatory)][string]$Output,
-      [Parameter(Mandatory)][string]$Version, [switch]$Preview, [switch]$Offline)
+      [Parameter(Mandatory)][string]$Version, [switch]$Preview, [switch]$Offline, [switch]$UpgradeFixture)
 . (Join-Path $PSScriptRoot 'windows-tools.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $repoRoot 'packaging/windows'
@@ -92,6 +92,7 @@ $defines.DESKTOP_MSI = Join-Path $stage 'desktop.msi'
 $defines.MSI_HASH = (Get-FileHash -LiteralPath $defines.DESKTOP_MSI).Hash.ToLowerInvariant()
 $defines.GAMEBAR_SETUP = $gameBar.FullName
 $defines.GAMEBAR_HASH = (Get-FileHash -LiteralPath $gameBar.FullName).Hash.ToLowerInvariant()
+if ($UpgradeFixture) { $defines.UPGRADE_FIXTURE = 1 }
 Write-NsisConfig $configPath $defines
 & $nsis /V2 "/DCONFIG=$configPath" (Join-Path $source 'setup.nsi')
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath $Output -PathType Leaf)) { throw 'Windows setup build failed.' }

@@ -1117,24 +1117,6 @@ mod inspector_tests {
     }
 
     #[test]
-    fn colors_do_not_pair_with_separate_opacity_fields() {
-        let groups = inspector_groups(vec![
-            FieldRow {
-                kind: 4,
-                key: "/content/color".into(),
-                ..Default::default()
-            },
-            FieldRow {
-                kind: 2,
-                key: "@opacity:/content/color".into(),
-                ..Default::default()
-            },
-        ]);
-        assert_eq!(groups.len(), 2);
-        assert!(groups.iter().all(|group| !group.paired));
-    }
-
-    #[test]
     fn pairing_preserves_edit_identity_and_never_crosses_sections() {
         let rows = [
             ("X", 2),

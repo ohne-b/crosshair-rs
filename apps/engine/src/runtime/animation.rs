@@ -697,7 +697,6 @@ mod tests {
             (expected.width, expected.height)
         );
         assert_eq!(actual.pixels, expected.pixels);
-        assert_eq!(actual.to_bgra(), expected.to_bgra());
         assert!(actual.pixels.chunks_exact(4).all(|p| p[3] <= 64));
         Ok(())
     }

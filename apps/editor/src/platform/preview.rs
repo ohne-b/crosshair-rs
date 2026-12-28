@@ -907,8 +907,18 @@ mod preview_tests {
             shape.width = 900.0;
             shape.height = 900.0;
         }
+        // Clip on all four sides while crossing both tile axes and the sloped edge.
+        let view = CanvasView {
+            scale: 32.0,
+            visible: LayerBounds {
+                left: 415.0,
+                top: 415.0,
+                right: 449.0,
+                bottom: 449.0,
+            },
+        };
         let frame = renderer
-            .render_canvas(&preset, viewport(32.0), &source, || false)
+            .render_canvas(&preset, view, &source, || false)
             .unwrap();
         assert_eq!(frame.bounds.width(), 900.0);
         assert_eq!(frame.scale, 32.0);
@@ -921,7 +931,11 @@ mod preview_tests {
         );
         assert_eq!(
             frame.tiles.iter().map(|r| r.width * r.height).sum::<u32>(),
-            2048 * 2048
+            1088 * 1088
         );
+        assert!(frame.tiles.iter().any(|tile| {
+            tile.pixels.chunks_exact(4).any(|p| p[3] == 128)
+                && tile.pixels.chunks_exact(4).any(|p| p[3] == 0)
+        }));
     }
 }

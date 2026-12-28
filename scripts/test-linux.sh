@@ -10,7 +10,9 @@ unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 dpkg-deb --extract "$output"/*.deb "$root/package"
 bin="$root/package/usr/lib/crosshair-rs"
-probe=$(cargo test --locked -p crosshair-engine --no-run --message-format json | jq -r 'select(.target.name=="crosshair-engine" and .executable != null) | .executable')
+# Match the workspace test build. Only the packaged binaries get the update key.
+probe=$(env -u CROSSHAIR_UPDATE_PUBLIC_KEY cargo test --locked --workspace --no-run --message-format json |
+    jq -r 'select(.target.name=="crosshair-engine" and .executable != null) | .executable')
 test -x "$probe"
 image=$(realpath "$output"/*.AppImage)
 test -x "$image"

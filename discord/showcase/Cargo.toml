@@ -21,6 +21,7 @@ crosshair-renderer = { git = "https://github.com/ohne-b/crosshair-rs", rev = "7b
 crosshair-sharecodes = { git = "https://github.com/ohne-b/crosshair-rs", rev = "7b7cc95ee73ee08334792cb4a1185ec501dd28b8" }
 anyhow = "=1.0.104"
 base64 = "=0.22.1"
+flate2 = "=1.1.11"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
 roxmltree = "=0.21.1"
 rustybuzz = "=0.20.1"

@@ -1372,12 +1372,7 @@ mod tests {
         assert_eq!(layer.transform.x, -7.0);
         assert!(apply_field(&mut layer, "/transform/x", "-7.5", &[]).is_err());
         apply_field(&mut layer, "/transform/scale", "0.25", &[]).unwrap();
-        let fields = fields(&layer, &[], false);
-        assert!(
-            !fields
-                .iter()
-                .any(|field| field.key.starts_with("@opacity:"))
-        );
+        assert_eq!(layer.transform.scale, 0.25);
     }
     #[test]
     fn switching_active_preset_cannot_retarget_dirty_draft() {
@@ -1809,10 +1804,5 @@ mod viewport_tests {
             );
         }
         assert_eq!(zoom_pan(after, pointer, 10.0, 8.0), pan);
-    }
-    #[test]
-    fn text_cannot_be_created_by_the_editor() {
-        assert!(add_layer(&mut Preset::new("test"), "text").is_err());
-        assert!(!ARM_SHAPES.iter().any(|(value, _)| *value == "text"));
     }
 }

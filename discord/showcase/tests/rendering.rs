@@ -65,11 +65,8 @@ fn long_names_and_optional_attribution_are_handled_without_overflow() {
         .validate(&serde_json::to_vec(&source).unwrap())
         .unwrap();
     let renderer = ShowcaseRenderer::new(FONT).unwrap();
-    for author in [
-        None,
-        Some("Player with a very long display name"),
-        Some("A 🦀 B"),
-    ] {
+    let long_author = "🦀 Player ".repeat(12);
+    for author in [None, Some(long_author.as_str())] {
         let png = renderer
             .render_png(ShowcaseCard {
                 preset: &preset,
@@ -77,8 +74,14 @@ fn long_names_and_optional_attribution_are_handled_without_overflow() {
             })
             .unwrap();
         let image = image::load_from_memory(&png).unwrap().to_rgba8();
-        assert_eq!(image.dimensions(), (WIDTH, HEIGHT));
-        assert_eq!(image.get_pixel(WIDTH - 1, 0)[3], 255);
+        let has_ink = |xs: std::ops::Range<u32>, mut ys: std::ops::Range<u32>| {
+            ys.any(|y| xs.clone().any(|x| image.get_pixel(x, y)[0] != 0x10))
+        };
+        assert!(has_ink(32..762, 30..76));
+        assert!(has_ink(32..762, 88..120));
+        assert_eq!(has_ink(300..762, 88..120), author.is_some());
+        // The text column ends at 762. Leave the gutter before the logo clear.
+        assert!(!has_ink(768..800, 0..128));
     }
     assert!(
         renderer

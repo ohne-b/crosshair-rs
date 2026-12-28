@@ -107,9 +107,11 @@ try {
     $desktopBuild = @(Get-ChildItem -LiteralPath $ArtifactDirectory -Directory -Filter 'desktop-build-*')
     if ($desktopBuild.Count -ne 1) { throw 'Expected one desktop installer staging directory.' }
     & (Join-Path $PSScriptRoot 'test-desktop-data.ps1') -BuildDirectory $desktopBuild[0].FullName
-    if (Test-Path (Join-Path $desktopBuild[0].FullName 'files/desktop-user.exe')) { throw 'Unexpected desktop setup helper.' }
-    foreach ($name in @('Uninstall.exe', 'crosshair-editor.exe', 'crosshair-engine.exe')) {
-        $path = Join-Path $desktopBuild[0].FullName "files/$name"
+    $files = Join-Path $desktopBuild[0].FullName 'files'
+    $executables = 'Uninstall.exe', 'crosshair-editor.exe', 'crosshair-engine.exe' | ForEach-Object { Join-Path $files $_ }
+    $payload = Get-ChildItem -LiteralPath $files -File -Filter '*.exe' -Recurse -Force
+    if (Compare-Object $executables $payload.FullName) { throw 'Unexpected desktop executable set.' }
+    foreach ($path in $executables) {
         Assert-UserExecutionLevel $path
         Assert-ShellIcon $path
     }

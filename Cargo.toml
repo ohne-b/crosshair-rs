@@ -34,6 +34,17 @@ strip = "debuginfo"
 [profile.release.package.aws-lc-sys]
 opt-level = 3
 
-# Build SDL with the same MSVC runtime as Rust's debug binaries.
+# CMake selects the debug MSVC runtime at opt-level zero, including in PR previews.
+[profile.release.package.sdl3-sys]
+opt-level = 3
+
 [profile.dev.package.sdl3-sys]
 opt-level = 1
+
+# Snapshot and pixel tests spend most of their time in software rasterization.
+# Keep workspace code and assertions in the normal test profile.
+[profile.test.package.i-slint-renderer-software]
+opt-level = 2
+
+[profile.test.package."tiny-skia:0.12.0"]
+opt-level = 2

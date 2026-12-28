@@ -14,7 +14,12 @@ RequestExecutionLevel user
 ManifestSupportedOS all
 ManifestDPIAware true
 CRCCheck force
+!ifdef UPGRADE_FIXTURE
+; Only the synthetic previous version trades size for faster test setup.
+SetCompressor /SOLID zlib
+!else
 SetCompressor /SOLID lzma
+!endif
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
 VIProductVersion "${PACKAGE_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT_NAME}"
