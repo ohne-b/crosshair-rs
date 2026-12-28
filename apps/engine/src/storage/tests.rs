@@ -356,6 +356,43 @@ fn exhausted_revision_rejects_an_image_before_writing_its_source() -> Result<()>
 }
 
 #[test]
+fn first_save_after_disconnect_preserves_the_image_and_backup() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut renderer = Renderer::new()?;
+    let mut state = AppState::default();
+    // Allow creating files but deny opening the directory for sync. Root bypasses this.
+    #[cfg(target_os = "linux")]
+    if !rustix::process::geteuid().is_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let assets = directory.path().join("assets");
+        fs::set_permissions(&assets, fs::Permissions::from_mode(0o300))?;
+        let result = add_image(&mut store, &mut state, &mut renderer, "red");
+        fs::set_permissions(&assets, fs::Permissions::from_mode(0o700))?;
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("sync the image directory")
+        );
+        assert!(store.pending_assets.borrow().is_empty());
+        assert_eq!(fs::read_dir(&assets)?.count(), 0);
+        assert_eq!(fs::read_dir(directory.path().join("staging"))?.count(), 0);
+    }
+
+    let id = add_image(&mut store, &mut state, &mut renderer, "red")?;
+    state.presets[0].layers[0].content = Content::Image(Image::new(id, 8.0, 6.0));
+    let owner = store.pending_assets.borrow()[&id].unwrap();
+    store.disconnect(owner)?;
+    store.save(&state)?;
+    drop(store);
+    let reopened = Store::open(directory.path())?;
+    assert_eq!(reopened.load()?, state);
+    assert_eq!(reopened.recover_backup()?, state);
+    Ok(())
+}
+
+#[test]
 fn image_content_is_deduplicated_verified_and_never_overwritten() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut store = Store::open(directory.path())?;
