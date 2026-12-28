@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Result, bail, ensure};
-use crosshair_core::{DISCORD_INVITE_URL, DiscordStyle, Settings};
+use crosshair_core::{DISCORD_INVITE_URL, DiscordStyle};
 use crosshair_platform::{
     identity::Identity,
     pipe::{Pipe, StopSignal},
@@ -71,13 +71,11 @@ pub struct Presence {
 }
 
 impl Presence {
-    pub fn update(&mut self, settings: &Settings, visible: bool) {
-        let activity = settings
-            .discord_presence
-            .then_some(match settings.discord_style {
-                DiscordStyle::Simple => Activity::Simple(visible),
-                DiscordStyle::Quote => Activity::Quote,
-            });
+    pub fn update(&mut self, style: Option<DiscordStyle>, visible: bool) {
+        let activity = style.map(|style| match style {
+            DiscordStyle::Simple => Activity::Simple(visible),
+            DiscordStyle::Quote => Activity::Quote,
+        });
         if self
             .worker
             .as_ref()

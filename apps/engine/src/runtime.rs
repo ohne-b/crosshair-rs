@@ -509,12 +509,10 @@ impl Runtime {
         #[cfg(target_os = "linux")]
         self.overlay.watch_focus(self.foreground.is_some());
         self.sync_animation();
-        self.discord.update(
-            &self.app.state.settings,
-            self.app.status().visible && !self.suspended,
-        );
-        self.tray
-            .update(&self.app.state, &self.app.status(), !self.frozen);
+        let status = self.app.status();
+        self.discord
+            .update(self.app.discord_style(), status.visible && !self.suspended);
+        self.tray.update(&self.app.state, &status, !self.frozen);
         let mut presets: Vec<_> = self.app.browse_preset.iter().collect();
         presets.extend(self.preview.as_ref().map(|p| &p.preset));
         let mouse = input::needs_mouse(

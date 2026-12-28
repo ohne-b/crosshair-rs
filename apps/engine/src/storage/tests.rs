@@ -314,6 +314,33 @@ fn staging_is_owned_bounded_and_removed_on_disconnect_or_failure() -> Result<()>
 }
 
 #[test]
+fn discord_presence_stays_off_when_a_missing_asset_prevents_loading_preferences() -> Result<()> {
+    use crate::app::App;
+    use crosshair_core::DiscordStyle;
+
+    let directory = tempfile::tempdir()?;
+    let mut store = Store::open(directory.path())?;
+    let mut app = App::open(&store, true)?;
+    assert_eq!(app.discord_style(), Some(DiscordStyle::Simple));
+    app.state.settings.discord_presence = false;
+    store.save(&app.state)?;
+
+    let image = add_image(&mut store, &mut app.state, &mut Renderer::new()?, "red")?;
+    app.state.presets[0].layers[0].content = Content::Image(Image::new(image, 8.0, 6.0));
+    store.save(&app.state)?;
+    fs::remove_file(store.asset_path(image))?;
+
+    let fallback = App::open(&store, true)?;
+    assert!(fallback.status.recovery_required);
+    assert_eq!(fallback.discord_style(), None);
+    store.recover_backup()?;
+    let restored = App::open(&store, true)?;
+    assert!(!restored.status.recovery_required);
+    assert_eq!(restored.discord_style(), None);
+    Ok(())
+}
+
+#[test]
 fn image_content_is_deduplicated_verified_and_never_overwritten() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut store = Store::open(directory.path())?;
