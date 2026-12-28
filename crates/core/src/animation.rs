@@ -144,7 +144,12 @@ impl AnimationTarget {
         let t = fraction.clamp(0.0, 1.0);
         let mix = |base: &mut f32, target: Option<f32>| {
             if let Some(target) = target {
-                *base += (target - *base) * t;
+                // Validation must see the exact target at the end of the animation.
+                *base = if t == 1.0 {
+                    target
+                } else {
+                    *base + (target - *base) * t
+                };
             }
         };
         mix(&mut layer.transform.x, self.x);
@@ -977,6 +982,33 @@ mod tests {
         p.layers[0].visible = false;
         playback.event(&p, fire(true), 0);
         assert_eq!(playback.sample(&p, 20).next_frame_ms, None);
+    }
+
+    #[test]
+    fn minimum_scale_endpoint_is_valid_and_applies_exactly() {
+        let mut preset = design();
+        let layer = &mut preset.layers[0];
+        layer.animations[0].target.scale = Some(0.01);
+        crate::validation::validate_layer_geometry(layer).unwrap();
+        for (fraction, scale) in [(0.5, 0.505), (1.0, 0.01)] {
+            let mut pose = layer.clone();
+            layer.animations[0].target.apply(&mut pose, fraction);
+            assert_eq!(pose.transform.scale, scale);
+        }
+    }
+
+    #[test]
+    fn disabled_animation_rejects_negative_thickness_that_rounds_to_zero() {
+        let mut preset = design();
+        let layer = &mut preset.layers[0];
+        layer.animations[0].enabled = false;
+        layer.animations[0].target.thickness = Some(-1e-8);
+        assert_eq!(
+            crate::validation::validate_layer_geometry(layer)
+                .unwrap_err()
+                .field,
+            "crosshair.thickness"
+        );
     }
 
     #[test]
