@@ -1,4 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Result, ensure};
 use crosshair_core::{
@@ -10,13 +13,25 @@ use super::{
     state::{atomic_write, open_read, regular_path},
 };
 
+// Live, backup and in-memory states can have disjoint asset indexes. Each
+// entry uses at least a 36-byte UUID and a 64-byte SHA-256 string in JSON.
+const MAX_RECOVERY_FILES: usize = 2 + 3 * (MAX_CONFIG_BYTES / (36 + 64));
+
+fn check_source(path: &Path, collected: usize) -> Result<()> {
+    ensure!(
+        collected < MAX_RECOVERY_FILES,
+        "Recovery contains too many source files; originals were preserved"
+    );
+    regular_path(path, false)
+}
+
 impl Store {
     pub(super) fn recovery_files(&self) -> Result<Vec<(String, PathBuf, u64)>> {
         let mut files = Vec::new();
         for name in ["state.json", "state.backup.json"] {
             let path = self.root.join(name);
             if path.try_exists()? {
-                regular_path(&path, false)?;
+                check_source(&path, files.len())?;
                 files.push((name.into(), path, MAX_CONFIG_BYTES as u64));
             }
         }
@@ -24,14 +39,11 @@ impl Store {
         for entry in fs::read_dir(self.root.join("assets"))? {
             let entry = entry?;
             if let Ok(id) = Id::parse_str(&entry.file_name().to_string_lossy()) {
-                regular_path(&entry.path(), false)?;
-                files.push((format!("assets/{id}"), entry.path(), MAX_ASSET_BYTES));
+                let path = entry.path();
+                check_source(&path, files.len())?;
+                files.push((format!("assets/{id}"), path, MAX_ASSET_BYTES));
             }
         }
-        ensure!(
-            files.len() <= 40_000,
-            "Recovery contains too many source files; originals were preserved"
-        );
         Ok(files)
     }
 
@@ -109,5 +121,41 @@ impl Store {
             serde_json::to_writer(writer, state)?;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crosshair_core::{Asset, AssetKind};
+
+    #[test]
+    fn recovery_accepts_disjoint_large_indexes_and_bounds_collection() -> Result<()> {
+        let mut state = AppState::default();
+        for index in 1..=44_000 {
+            state.assets.insert(
+                Id::from_u128(index),
+                Asset {
+                    sha256: format!("{index:064x}"),
+                    kind: AssetKind::Png,
+                    source_bytes: 128,
+                    width: 1,
+                    height: 1,
+                },
+            );
+        }
+        validate_state(&state)?;
+
+        // Check a retained asset after both JSON files and three full indexes.
+        let file = tempfile::NamedTempFile::new()?;
+        check_source(file.path(), 2 + 3 * state.assets.len())?;
+        check_source(file.path(), MAX_RECOVERY_FILES - 1)?;
+        assert_eq!(
+            check_source(file.path(), MAX_RECOVERY_FILES)
+                .unwrap_err()
+                .to_string(),
+            "Recovery contains too many source files; originals were preserved"
+        );
+        Ok(())
     }
 }
