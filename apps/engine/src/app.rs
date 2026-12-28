@@ -89,6 +89,12 @@ impl App {
         }
     }
 
+    pub fn discord_style(&self) -> Option<DiscordStyle> {
+        let settings = &self.state.settings;
+        (!self.status.recovery_required && settings.discord_presence)
+            .then_some(settings.discord_style)
+    }
+
     pub fn dirty(&mut self) {
         let now = Instant::now();
         let first = *self.dirty_since.get_or_insert(now);

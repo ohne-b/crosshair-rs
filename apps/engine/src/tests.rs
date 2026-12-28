@@ -746,15 +746,19 @@ fn recovery_refuses_mutations_until_an_explicit_atomic_reset() -> Result<()> {
     let mut app = App::open(&store, true)?;
     assert!(app.status.recovery_required);
     assert!(!app.status().visible);
+    assert_eq!(app.discord_style(), None);
     assert!(app.command(Id::nil(), Command::ToggleVisibility).is_err());
     assert_eq!(
         fs::read(directory.path().join("state.json"))?,
         b"{broken settings"
     );
-    app.state = store.reset(&app.state)?;
-    app.status.recovery_required = false;
+    let reset = store.reset(&app.state)?;
+    let mut app = App::open(&store, true)?;
     assert!(!app.status.recovery_required);
-    assert_eq!(store.load()?, app.state);
+    assert_eq!(app.state, reset);
+    assert_eq!(app.discord_style(), Some(DiscordStyle::Simple));
+    app.command(Id::nil(), Command::ToggleVisibility)?;
+    assert_ne!(app.state.base_visible, reset.base_visible);
     assert!(fs::read_dir(directory.path())?.any(|entry| {
         entry.is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with("recovery-"))
     }));
