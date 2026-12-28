@@ -69,10 +69,11 @@ mod job {
 
     fn exports(design: &crosshair_core::Preset, source: Option<&str>) -> [Option<String>; 2] {
         use super::game_codes::{cs2_code, valorant_code, verify_export};
-        let mut codes = [None, None];
-        if let Some(code) = source {
-            codes[usize::from(!code.starts_with("CS"))] = Some(code.to_owned());
-        }
+        let mut codes = ["CS", "0"].map(|prefix| {
+            source
+                .filter(|code| code.starts_with(prefix))
+                .map(str::to_owned)
+        });
         let Ok(mut renderer) = crosshair_renderer::Renderer::new() else {
             return codes;
         };
@@ -164,12 +165,10 @@ mod job {
     #[test]
     fn game_codes_produce_downloadable_presets() {
         for (index, code) in [
-            "CSGO-Cn37R-YE7vo-pLCAL-aURmZ-z6zkG",
-            "0;P;c;5;h;0;0l;4;0o;2;0a;1;1b;0",
-        ]
-        .into_iter()
-        .enumerate()
-        {
+            (0, "CSGO-Cn37R-YE7vo-pLCAL-aURmZ-z6zkG"),
+            (1, "0;P;c;5;h;0;0l;4;0o;2;0a;1;1b;0"),
+            (1, "0"),
+        ] {
             let json = from_code(code).unwrap();
             let preset = PresetValidator::default().validate(&json).unwrap();
             assert_eq!(
@@ -178,6 +177,34 @@ mod job {
             );
         }
         assert!(from_code("invalid").is_err());
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn native_submissions_offer_only_verified_game_exports() {
+        use crosshair_core::{Content, Preset};
+
+        let renderer = ShowcaseRenderer::new(include_bytes!("../../assets/Manrope.ttf")).unwrap();
+        let mut triangle = Preset::new("Triangle");
+        triangle.layers[0].content = Content::Triangle(Default::default());
+        for (design, compatible) in [(Preset::new("Cross"), true), (triangle, false)] {
+            let code = super::game_codes::native::encode(&design).unwrap();
+            let mut request = Vec::new();
+            write_field(&mut request, b"Player").unwrap();
+            write_field(&mut request, b"Nova").unwrap();
+            request.push(1);
+            write_field(&mut request, code.as_bytes()).unwrap();
+            let preview = render(&mut request.as_slice(), &renderer).unwrap();
+            let preset = PresetValidator::default()
+                .validate(preview.generated.as_deref().unwrap())
+                .unwrap();
+            assert_eq!(preset.design().name, design.name);
+            assert_eq!(preview.codes, exports(preset.design(), None));
+            assert_eq!(
+                preview.codes.each_ref().map(Option::is_some),
+                [compatible; 2]
+            );
+        }
     }
 
     #[cfg(test)]
