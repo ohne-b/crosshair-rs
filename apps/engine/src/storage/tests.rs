@@ -1010,6 +1010,17 @@ fn near_limit_portable_backup_round_trip() -> Result<()> {
     assert_eq!(restored.assets.len(), 48);
     target.save(&restored)?;
     assert_eq!(target.load()?, restored);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all(b" ")?;
+    assert_eq!(
+        import_file(&mut target, &restored, &mut renderer, &path, true)
+            .unwrap_err()
+            .to_string(),
+        "Transfer exceeds its size limit"
+    );
+    assert_eq!(fs::read_dir(target_dir.path().join("staging"))?.count(), 0);
     Ok(())
 }
 
