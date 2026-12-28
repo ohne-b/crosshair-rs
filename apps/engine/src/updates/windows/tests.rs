@@ -241,21 +241,19 @@ fn missing_release_key_fails_closed_before_network_work() {
                 .contains("not configured")
         );
         let directory = tempfile::tempdir().unwrap();
-        let updates = super::Updates::new(directory.path().to_owned(), |_| {}).unwrap();
+        let (sender, events) = std::sync::mpsc::channel();
+        let updates = super::Updates::new(directory.path().to_owned(), move |status| {
+            sender.send(status).unwrap();
+        })
+        .unwrap();
         updates.check(false).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while updates.status().phase == crosshair_core::protocol::UpdatePhase::Checking
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert_eq!(
-            updates.status().phase,
-            crosshair_core::protocol::UpdatePhase::Failed
-        );
+        let status = events
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(status.revision, updates.status().revision);
+        assert_eq!(status.phase, crosshair_core::protocol::UpdatePhase::Failed);
         assert!(
-            updates
-                .status()
+            status
                 .error
                 .unwrap()
                 .contains("verification key is missing")
@@ -314,7 +312,11 @@ fn release_discovery_pins_api_paths_and_matches_metadata_to_the_selected_tag() {
 fn switching_update_channels_discards_previous_offers_and_waits_for_active_work() {
     use crosshair_core::protocol::UpdatePhase;
     let directory = tempfile::tempdir().unwrap();
-    let updates = super::Updates::new(directory.path().to_owned(), |_| {}).unwrap();
+    let (sender, events) = std::sync::mpsc::channel();
+    let updates = super::Updates::new(directory.path().to_owned(), move |status| {
+        sender.send(status).unwrap();
+    })
+    .unwrap();
     updates.change(|state| {
         state.available = Some(release());
         state.ready = Some(super::Ready {
@@ -336,8 +338,22 @@ fn switching_update_channels_discards_previous_offers_and_waits_for_active_work(
     assert!(updates.ensure_idle().is_err());
     updates.change(|state| state.status.phase = UpdatePhase::Ready);
     updates.ensure_idle().unwrap();
-    updates.installation_failed("Installation was cancelled".into());
-    assert_eq!(updates.status().phase, UpdatePhase::Ready);
+    let before = updates.status().revision;
+    let error = updates
+        .prepare_install(super::RestartIntent {
+            visible: true,
+            reopen_editor: false,
+        })
+        .err()
+        .expect("a synthetic empty package cannot be installed");
+    let installing = events.try_recv().unwrap();
+    assert_eq!(installing.phase, UpdatePhase::Installing);
+    assert_eq!(installing.revision, before + 1);
+    let failure = updates.installation_failed(error.to_string());
+    assert_eq!(failure.phase, UpdatePhase::Ready);
+    assert_eq!(failure.revision, before + 2);
+    assert_eq!(failure.error.unwrap(), error.to_string());
+    assert!(events.try_recv().is_err());
     updates.reset_offer();
     assert_eq!(updates.status().phase, UpdatePhase::Idle);
     assert!(updates.status().version.is_none());
