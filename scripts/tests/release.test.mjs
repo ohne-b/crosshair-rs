@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { parse } from 'yaml';
 import { releaseVersion, packageVersion, releaseNotes, releaseBody, notesFor, validateBuild, validateRun, manifest, metadata, verifyAssets, validateLinuxBuild, digest } from '../release.mjs';
 
 test('release versions preserve SemVer order in unsigned MSIX package versions', () => {
@@ -59,22 +60,45 @@ test('artifact promotion binds clean source, compiled trust and package hash', (
     { configuration: { ...build.configuration, updatePublicKey: 'wrong' } }, { package: '../elsewhere.msix' },
     { setup: '../elsewhere.exe' }, { setupSha256: 'wrong' }, { gamebarSha256: 'wrong' }]) assert.throws(() => validate({ ...build, ...patch }));
 });
+const run = { id: 42, run_number: 5, run_attempt: 1, repository: { full_name: 'ohne-b/crosshair-rs' },
+  head_repository: { full_name: 'ohne-b/crosshair-rs' }, head_branch: 'main', head_sha: 'a'.repeat(40),
+  event: 'push', status: 'completed', conclusion: 'success', path: '.github/workflows/validation.yml' };
+const workflow = parse(readFileSync(new URL('../../.github/workflows/validation.yml', import.meta.url), 'utf8'));
+function attempt(selected) {
+  const jobs = Object.values(workflow.jobs).map(({ name }) => ({ name, run_id: selected.id, run_attempt: selected.run_attempt,
+    head_sha: selected.head_sha, status: 'completed', conclusion: 'success' }));
+  return { jobs, total_count: jobs.length };
+}
+test('publication requires all validation jobs to succeed in the same attempt', () => {
+  const retry = { ...run, run_attempt: 2 };
+  const results = attempt(retry).jobs;
+  const check = (jobs, total_count = jobs.length) => validateRun(retry, [retry], run.head_sha, { jobs, total_count });
+  for (const result of results) {
+    assert.throws(() => check(results.filter(job => job !== result)), /attempt/);
+    assert.throws(() => check([...results, result]), /attempt/);
+  }
+  for (const patch of [{ run_attempt: 1 }, { run_id: 43 }, { head_sha: 'b'.repeat(40) }, { status: 'in_progress' },
+    { conclusion: 'skipped' }, { conclusion: 'failure' }]) {
+    assert.throws(() => check(results.map(job => job.name === workflow.jobs.checks.name ? { ...job, ...patch } : job)), /attempt/);
+  }
+  assert.throws(() => check(results, results.length + 1), /attempt/);
+  assert.equal(check(results), `windows-${run.head_sha}-42-2`);
+});
 test('only latest successful canonical-main validation can be promoted', () => {
-  const run = { id: 42, run_number: 5, run_attempt: 2, repository: { full_name: 'ohne-b/crosshair-rs' },
-    head_repository: { full_name: 'ohne-b/crosshair-rs' }, head_branch: 'main', head_sha: 'a'.repeat(40),
-    event: 'push', status: 'completed', conclusion: 'success', path: '.github/workflows/validation.yml' };
-  assert.equal(validateRun(run, [run], run.head_sha), `windows-${run.head_sha}-42-2`);
+  const validate = (selected, candidates, artifact) => validateRun(selected, candidates, run.head_sha, attempt(selected), artifact);
+  const artifact = `windows-${run.head_sha}-42-1`;
+  assert.equal(validate(run, [run]), artifact);
   const newer = { ...run, id: 43, run_number: 6 };
   for (const patch of [{ head_sha: 'b'.repeat(40) }, { head_branch: 'feature' }, { event: 'pull_request' }]) {
-    assert.equal(validateRun(run, [{ ...newer, ...patch }, run], run.head_sha), `windows-${run.head_sha}-42-2`);
+    assert.equal(validate(run, [{ ...newer, ...patch }, run]), artifact);
   }
   for (const patch of [{ head_branch: 'feature' }, { event: 'pull_request' }, { conclusion: 'cancelled' },
-    { path: '.github/workflows/other.yml' }, { head_repository: { full_name: 'attacker/crosshair-rs' } }]) assert.throws(() => validateRun({ ...run, ...patch }, [run], run.head_sha));
-  assert.throws(() => validateRun(run, [{ ...run, id: 43, run_number: 6, conclusion: 'failure' }, run], run.head_sha));
-  assert.throws(() => validateRun(run, [{ ...run, run_attempt: 3, conclusion: 'cancelled' }], run.head_sha));
+    { path: '.github/workflows/other.yml' }, { head_repository: { full_name: 'attacker/crosshair-rs' } }]) assert.throws(() => validate({ ...run, ...patch }, [run]));
+  assert.throws(() => validate(run, [{ ...run, id: 43, run_number: 6, conclusion: 'failure' }, run]));
+  assert.throws(() => validate(run, [{ ...run, run_attempt: 3, conclusion: 'cancelled' }]));
   const retry = { ...run, run_attempt: 3 };
-  assert.throws(() => validateRun(retry, [retry], run.head_sha, `windows-${run.head_sha}-42-2`));
-  assert.equal(validateRun(retry, [retry], run.head_sha, `windows-${run.head_sha}-42-3`), `windows-${run.head_sha}-42-3`);
+  assert.throws(() => validate(retry, [retry], artifact));
+  assert.equal(validate(retry, [retry], `windows-${run.head_sha}-42-3`), `windows-${run.head_sha}-42-3`);
 });
 test('latest manifest rejects wrong signed version and legacy signatures', () => {
   const data = Buffer.alloc(74); data.write('ED');
