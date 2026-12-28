@@ -72,7 +72,7 @@ function latestValidation(candidates, main) {
     ['push', 'workflow_dispatch'].includes(run.event)).sort((a, b) => b.run_number - a.run_number)[0];
 }
 
-export function validateRun(selected, candidates, main, expectedArtifact) {
+export function validateRun(selected, candidates, main, attempt, expectedArtifact) {
   if (selected.repository?.full_name !== repository || selected.head_repository?.full_name !== repository ||
       selected.head_branch !== 'main' || selected.head_sha !== main || !['push', 'workflow_dispatch'].includes(selected.event) ||
       selected.status !== 'completed' || selected.conclusion !== 'success' || selected.path !== '.github/workflows/validation.yml') {
@@ -81,6 +81,16 @@ export function validateRun(selected, candidates, main, expectedArtifact) {
   const latest = latestValidation(candidates, main);
   if (!latest || latest.id !== selected.id || latest.run_attempt !== selected.run_attempt || latest.conclusion !== 'success') {
     throw new Error('A newer validation run or attempt supersedes this artifact. Revalidate main.');
+  }
+  const { jobs, total_count } = attempt;
+  if (jobs.length !== total_count) throw new Error('Incomplete job list for the selected Validation attempt.');
+  for (const name of ['Rust and source checks', 'Linux checks, AppImage and Debian package', 'Windows setup and deployment']) {
+    const matches = jobs.filter(job => job.name === name);
+    const job = matches[0];
+    if (matches.length !== 1 || job.run_id !== selected.id || job.run_attempt !== selected.run_attempt ||
+        job.head_sha !== main || job.status !== 'completed' || job.conclusion !== 'success') {
+      throw new Error(`Validation needs a successful "${name}" in the same attempt. Rerun all jobs.`);
+    }
   }
   const artifact = `windows-${main}-${selected.id}-${selected.run_attempt}`;
   if (expectedArtifact && artifact !== expectedArtifact) throw new Error('The validated artifact was superseded during publication.');
@@ -203,7 +213,8 @@ function gate(requested, expectedArtifact, phase) {
   if (!latest) throw new Error('Exact-main validation is missing.');
   const id = latest.id;
   const selected = api(`repos/${repository}/actions/runs/${id}`);
-  const artifact = validateRun(selected, candidates, main, expectedArtifact);
+  const attempt = api(`repos/${repository}/actions/runs/${id}/attempts/${selected.run_attempt}/jobs?per_page=100`);
+  const artifact = validateRun(selected, candidates, main, attempt, expectedArtifact);
   const linuxArtifact = `linux-${main}-${selected.id}-${selected.run_attempt}`;
   const artifacts = api(`repos/${repository}/actions/runs/${id}/artifacts?per_page=100`).artifacts;
   for (const name of [artifact, linuxArtifact]) {
