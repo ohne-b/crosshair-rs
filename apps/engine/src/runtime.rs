@@ -230,9 +230,10 @@ pub fn run(options: Options) -> Result<()> {
     let updates = Updates::new(root.clone(), move |status| {
         update_wake.complete(Event::Update(status));
     })?;
-    if let Some(recovery) = &recovery {
-        app.status.update = updates.report_recovery(recovery);
-    }
+    app.status.update = match &recovery {
+        Some(recovery) => updates.report_recovery(recovery),
+        None => updates.status(),
+    };
     let work_wake = wake.clone();
     let work = Work::start(store, move |result| work_wake.complete(Event::Work(result)))?;
     let render_wake = wake.clone();

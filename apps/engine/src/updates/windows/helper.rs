@@ -140,8 +140,7 @@ pub(super) fn prepare(
 ) -> Result<VerifiedHandoff> {
     let current = package::current()?;
     let update_lock = lock(root)?;
-    if root.join("current.json").exists() {
-        let previous = read_journal(root)?;
+    if let Some(previous) = existing_journal(root)? {
         ensure!(
             matches!(previous.phase, Phase::Failed)
                 && previous.job == ready.job
@@ -579,15 +578,19 @@ const RESUME_ARGUMENT: &str = "--resume-update";
 
 pub fn recover(data_root: &Path) -> Result<Option<Recovery>> {
     let root = data_root.join("updates");
-    if !root.exists() {
+    if !root.try_exists()? {
         return Ok(None);
     }
     let _lock = lock(&root)?;
-    if !root.join("current.json").exists() {
-        return Ok(None);
-    }
+    let journal = match existing_journal(&root) {
+        Ok(Some(journal)) => journal,
+        Ok(None) => return Ok(None),
+        // Never apply restart intent or acknowledge a damaged record.
+        Err(error) if error.is::<InvalidJournal>() => return Ok(None),
+        Err(error) => return Err(error),
+    };
     let recovery = reconcile(
-        read_journal(&root)?,
+        journal,
         Channel::Stable.installation_for(&std::env::current_exe()?.canonicalize()?)?,
         crosshair_core::protocol::PRODUCT_VERSION,
     )?;
@@ -661,11 +664,7 @@ pub(super) fn clean_job(root: &Path, job: Id) {
 
 pub(super) fn clean_orphans(root: &Path) -> Result<()> {
     let _lock = lock(root)?;
-    let keep = if root.join("current.json").exists() {
-        Some(read_journal(root)?.job)
-    } else {
-        None
-    };
+    let keep = existing_journal(root)?.map(|journal| journal.job);
     // Only our UUID directories and known file names are eligible. Never recurse
     // through links or delete unrelated contents, even in private staging.
     for entry in fs::read_dir(root)?.take(256) {
@@ -732,20 +731,41 @@ pub(super) fn lock(root: &Path) -> Result<File> {
         .context("Another update coordinator is active; wait for installation to finish")
 }
 
+fn existing_journal(root: &Path) -> Result<Option<Journal>> {
+    match fs::symlink_metadata(root.join("current.json")) {
+        Ok(_) => read_journal(root).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct InvalidJournal(&'static str);
+
+impl std::fmt::Display for InvalidJournal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
 fn read_journal(root: &Path) -> Result<Journal> {
     let file = package::locked_file(&root.join("current.json"))?;
     ensure!(
         file.metadata()?.len() <= manifest::MAX_MANIFEST + 4096,
-        "Update recovery journal exceeds its limit"
+        InvalidJournal("Update recovery journal exceeds its limit")
     );
     let mut bytes = Vec::new();
     file.take(manifest::MAX_MANIFEST + 4097)
         .read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() as u64 <= manifest::MAX_MANIFEST + 4096,
-        "Update recovery journal grew beyond its limit"
+        InvalidJournal("Update recovery journal grew beyond its limit")
     );
-    let journal: Journal = serde_json::from_slice(&bytes)?;
+    parse_journal(&bytes).context(InvalidJournal("Invalid update recovery journal"))
+}
+
+fn parse_journal(bytes: &[u8]) -> Result<Journal> {
+    let journal: Journal = serde_json::from_slice(bytes)?;
     ensure!(
         journal.schema == 2 && journal.bytes > 0 && journal.bytes <= manifest::MAX_PACKAGE,
         "Invalid update recovery journal"
@@ -992,14 +1012,55 @@ mod tests {
         value.error = Some("fixture deployment denial".into());
         write_journal(directory.path(), &value).unwrap();
         assert_eq!(read_journal(directory.path()).unwrap().error, value.error);
-        fs::write(directory.path().join("current.json"), b"{\"schema\":1").unwrap();
-        assert!(read_journal(directory.path()).is_err());
-        fs::write(
-            directory.path().join("current.json"),
-            vec![b' '; manifest::MAX_MANIFEST as usize + 4097],
-        )
-        .unwrap();
-        assert!(read_journal(directory.path()).is_err());
+        let path = directory.path().join("current.json");
+        let mut bytes = serde_json::to_vec(&value).unwrap();
+        bytes.resize(manifest::MAX_MANIFEST as usize + 4096, b' ');
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(read_journal(directory.path()).unwrap().job, value.job);
+        bytes.push(b' ');
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(
+            read_journal(directory.path()).err().unwrap().to_string(),
+            "Update recovery journal exceeds its limit"
+        );
+    }
+
+    #[test]
+    fn damaged_journal_preserves_all_jobs_without_applying_restart_intent() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let root = data.path().join("updates");
+        let path = root.join("current.json");
+        let mut value = journal();
+        let jobs = [value.job, Id::new_v4()].map(|id| root.join(id.to_string()));
+        for job in &jobs {
+            fs::create_dir_all(job)?;
+            fs::write(job.join("setup.exe"), b"fixture")?;
+        }
+        let mut oversized = serde_json::to_vec(&value)?;
+        oversized.resize(manifest::MAX_MANIFEST as usize + 4097, b' ');
+        value.schema = 999;
+        for bytes in [
+            br#"{"schema":1"#.to_vec(),
+            serde_json::to_vec(&value)?,
+            oversized,
+        ] {
+            fs::write(&path, &bytes)?;
+            assert!(existing_journal(&root).is_err());
+            assert!(recover(data.path())?.is_none());
+            let updates = crate::updates::Updates::new(data.path().into(), |_| {})?;
+            let status = updates.status();
+            assert_eq!(status.phase, crosshair_core::protocol::UpdatePhase::Failed);
+            assert!(status.version.is_none() && status.error.is_some());
+            assert_eq!(fs::read(&path)?, bytes);
+            for job in &jobs {
+                assert_eq!(fs::read(job.join("setup.exe"))?, b"fixture");
+            }
+        }
+
+        let _busy = OpenOptions::new().read(true).share_mode(0).open(path)?;
+        assert!(recover(data.path()).is_err());
+        assert!(crate::updates::Updates::new(data.path().into(), |_| {}).is_err());
+        Ok(())
     }
 
     #[test]
