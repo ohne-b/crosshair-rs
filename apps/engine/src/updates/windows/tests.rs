@@ -119,7 +119,14 @@ fn metadata_accepts_new_platforms_and_optional_fields() {
 
 #[test]
 fn metadata_rejects_oversize_unknown_schema_and_relabeled_versions() {
-    assert!(Manifest::parse(&vec![b' '; manifest::MAX_MANIFEST as usize + 1]).is_err());
+    let mut bytes = serde_json::to_vec(&release()).unwrap();
+    bytes.resize(manifest::MAX_MANIFEST as usize, b' ');
+    assert_eq!(Manifest::parse(&bytes).unwrap().version, release().version);
+    bytes.push(b' ');
+    assert_eq!(
+        Manifest::parse(&bytes).unwrap_err().to_string(),
+        "Update metadata exceeds 64 KiB"
+    );
     let mut value = release();
     value.schema_version = 1;
     assert!(value.validate().is_err());

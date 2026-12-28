@@ -80,11 +80,20 @@ impl Updates {
         let root = root.join("updates");
         helper::private_directory(&root)?;
         let root = root.canonicalize()?;
-        helper::clean_orphans(&root)?;
+        let status = match helper::clean_orphans(&root) {
+            Ok(()) => UpdateStatus::default(),
+            #[cfg(windows)]
+            Err(error) if error.is::<helper::InvalidJournal>() => UpdateStatus {
+                phase: UpdatePhase::Failed,
+                error: Some(format!("{error}. The update files were preserved.")),
+                ..UpdateStatus::default()
+            },
+            Err(error) => return Err(error),
+        };
         Ok(Self(Arc::new(Inner {
             root,
             state: Mutex::new(State {
-                status: UpdateStatus::default(),
+                status,
                 available: None,
                 ready: None,
                 worker: None,
