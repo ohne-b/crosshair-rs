@@ -29,7 +29,6 @@ pub struct App {
     pub started: Instant,
     pub dirty_since: Option<Instant>,
     pub save_at: Option<Instant>,
-    pub saved_revision: u64,
 }
 
 impl App {
@@ -47,13 +46,11 @@ impl App {
             state.base_visible = state.settings.show_on_launch;
         }
         let status = EngineStatus {
-            enabled: state.base_visible,
             app_filter_hidden: !state.settings.app_filter.allows(None),
             recovery_required: error.is_some(),
             save_error: error,
             ..Default::default()
         };
-        let saved_revision = state.revision;
         Ok(Self {
             state,
             history: History::default(),
@@ -68,7 +65,6 @@ impl App {
             started: Instant::now(),
             dirty_since: None,
             save_at: None,
-            saved_revision,
         })
     }
 
@@ -103,7 +99,6 @@ impl App {
     }
 
     pub fn saved(&mut self, revision: u64) {
-        self.saved_revision = revision;
         self.status.unsaved = revision != self.state.revision;
         self.status.save_error = None;
         if !self.status.unsaved {

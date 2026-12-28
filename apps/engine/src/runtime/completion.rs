@@ -1,6 +1,16 @@
 use super::*;
 use crate::storage::Staged;
 
+impl SaveNext {
+    fn failed(self, app: &mut App, frozen: &mut bool, error: &anyhow::Error) {
+        app.save_failed(format!("{error:#}"));
+        if !matches!(self, Self::None) {
+            *frozen = false;
+            app.broadcast(ServerMessage::CloseCancelled);
+        }
+    }
+}
+
 impl Runtime {
     pub(super) fn completed(&mut self, completed: work::Completed) {
         let Some(pending) = self.pending.remove(&completed.ticket) else {
@@ -63,13 +73,9 @@ impl Runtime {
             Err(error) => {
                 match pending.after {
                     After::Save(next) => {
-                        self.app.save_failed(format!("{error:#}"));
-                        self.frozen = false;
-                        if !matches!(next, SaveNext::None) {
-                            self.app.broadcast(ServerMessage::CloseCancelled);
-                        }
+                        next.failed(&mut self.app, &mut self.frozen, &error);
                         if matches!(next, SaveNext::Quit { tray: true }) {
-                            self.quit_failure(&error.to_string());
+                            self.tray.save_error(&error.to_string());
                         }
                     }
                     After::Restore => self.frozen = false,
@@ -137,6 +143,7 @@ impl Runtime {
                                 })
                             {
                                 self.frozen = false;
+                                self.app.broadcast(ServerMessage::CloseCancelled);
                                 return Err(error.into());
                             }
                         }
@@ -320,6 +327,57 @@ fn preserve_runtime(live: &AppState, candidate: &mut AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earlier_save_failure_cannot_thaw_a_later_close() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::open(directory.path())?;
+        let mut app = App::open(&store, true)?;
+        let (send, receive) = mpsc::channel();
+        let mut work = Work::start(store, move |done| {
+            let _ = send.send(done);
+        })?;
+        let mut invalid = app.state.clone();
+        invalid.schema_version += 1;
+        for (ticket, state) in [(1, invalid), (2, app.state.clone())] {
+            work.try_submit(
+                ticket,
+                Job::Save {
+                    state: Box::new(state),
+                    history_assets: BTreeSet::new(),
+                },
+            )?;
+        }
+        let mut frozen = true;
+        let error = receive
+            .recv_timeout(Duration::from_secs(5))?
+            .result
+            .unwrap_err();
+        SaveNext::None.failed(&mut app, &mut frozen, &error);
+        assert!(frozen);
+        assert!(app.status.unsaved && app.status.save_error.is_some());
+        let WorkReply::Saved { revision, .. } =
+            receive.recv_timeout(Duration::from_secs(5))?.result?
+        else {
+            panic!("expected successful close save");
+        };
+        app.saved(revision);
+        assert!(!app.status.unsaved && app.status.save_error.is_none());
+        work.join()?;
+        assert_eq!(Store::open(directory.path())?.load()?, app.state);
+
+        for next in [
+            SaveNext::Quit { tray: true },
+            SaveNext::Install,
+            SaveNext::Uninstall,
+        ] {
+            frozen = true;
+            next.failed(&mut app, &mut frozen, &error);
+            assert!(!frozen);
+            assert!(app.status.unsaved && app.status.save_error.is_some());
+        }
+        Ok(())
+    }
 
     #[test]
     fn update_restart_preserves_master_enabled_while_aim_hides_the_crosshair() -> Result<()> {

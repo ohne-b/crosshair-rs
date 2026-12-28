@@ -9,6 +9,29 @@ pub(super) enum SaveNext {
     Install,
 }
 
+// A queued Windows timer can outlive its request or arrive during a later close.
+pub(super) fn close_timeout(
+    request: &mut Option<(SaveNext, Instant)>,
+    now: Instant,
+) -> Option<Duration> {
+    let (_, deadline) = (*request)?;
+    let remaining = deadline.saturating_duration_since(now);
+    if remaining.is_zero() {
+        *request = None;
+    }
+    Some(remaining)
+}
+
+#[test]
+fn stale_close_timer_does_not_cancel_a_new_request() {
+    let now = Instant::now();
+    let deadline = now + CLOSE_TIMEOUT;
+    let mut request = Some((SaveNext::Install, deadline));
+    assert_eq!(close_timeout(&mut request, now), Some(CLOSE_TIMEOUT));
+    assert_eq!(close_timeout(&mut request, deadline), Some(Duration::ZERO));
+    assert_eq!(close_timeout(&mut request, deadline), None);
+}
+
 #[derive(Clone)]
 pub(super) enum After {
     ReadStartup,
@@ -441,10 +464,8 @@ impl Runtime {
                     "Only the active editor can finish closing"
                 );
                 let next = self
-                    .close_request
-                    .take()
+                    .take_close_request()
                     .ok_or_else(|| anyhow::anyhow!("The close request has expired"))?;
-                self.dispatcher.cancel(CLOSE_TIMER);
                 if let Err(error) = self.save(Some(pending), next) {
                     self.app.broadcast(ServerMessage::CloseCancelled);
                     return Err(error);
@@ -457,10 +478,9 @@ impl Runtime {
                     "Only the active editor can cancel closing"
                 );
                 ensure!(
-                    self.close_request.take().is_some(),
+                    self.take_close_request().is_some(),
                     "There is no pending close request"
                 );
-                self.dispatcher.cancel(CLOSE_TIMER);
                 self.app.broadcast(ServerMessage::CloseCancelled);
             }
             Command::CheckUpdate => {
@@ -545,8 +565,7 @@ impl Runtime {
         }
         ensure!(
             matches!(next, SaveNext::None)
-                || (self.change.is_none()
-                    && !self.pending.values().any(Pending::changes_configuration)),
+                || (!self.frozen && !self.pending.values().any(Pending::changes_configuration)),
             "Wait for the current document operation to finish"
         );
         let mut pending = context
@@ -573,15 +592,22 @@ impl Runtime {
             "A close operation is already running"
         );
         if self.app.clients.values().any(|c| c.subscribed) {
-            self.close_request = Some(next);
+            self.close_request = Some((next, Instant::now() + CLOSE_TIMEOUT));
             self.app.broadcast(ServerMessage::PrepareClose {
                 updating: matches!(next, SaveNext::Install),
             });
-            self.dispatcher.set(CLOSE_TIMER, 120_000);
+            self.dispatcher
+                .set(CLOSE_TIMER, CLOSE_TIMEOUT.as_millis() as u32);
             Ok(())
         } else {
             self.save(None, next)
         }
+    }
+
+    pub(super) fn take_close_request(&mut self) -> Option<SaveNext> {
+        let (next, _) = self.close_request.take()?;
+        self.dispatcher.cancel(CLOSE_TIMER);
+        Some(next)
     }
 
     pub(super) fn begin_shutdown(&mut self) {

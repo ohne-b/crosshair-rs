@@ -107,6 +107,31 @@ struct Snapshot {
     selected: Option<Id>,
     visible: bool,
     enabled: bool,
+    save_failed: bool,
+}
+
+impl Snapshot {
+    fn new(state: &AppState, status: &EngineStatus, enabled: bool) -> Self {
+        Self {
+            revision: state.revision,
+            selected: status.selected_preset,
+            visible: status.enabled,
+            enabled,
+            save_failed: status.save_error.is_some(),
+        }
+    }
+}
+
+#[test]
+fn successful_retry_refreshes_the_tray_without_an_edit() {
+    let state = AppState::default();
+    let mut status = EngineStatus {
+        save_error: Some("Disk full".into()),
+        ..Default::default()
+    };
+    let failed = Snapshot::new(&state, &status, true);
+    status.save_error = None;
+    assert!(failed != Snapshot::new(&state, &status, true));
 }
 
 pub struct Worker {
@@ -134,12 +159,7 @@ impl Worker {
         let Some(handle) = &self.handle else {
             return;
         };
-        let snapshot = Snapshot {
-            revision: state.revision,
-            selected: status.selected_preset,
-            visible: status.enabled,
-            enabled,
-        };
+        let snapshot = Snapshot::new(state, status, enabled);
         let previous = self.last.replace(Some(snapshot));
         if previous == Some(snapshot) {
             return;
@@ -155,7 +175,7 @@ impl Worker {
             tray.visible = snapshot.visible;
             tray.selected = snapshot.selected;
             tray.enabled = enabled;
-            if status.save_error.is_none() {
+            if !snapshot.save_failed {
                 tray.error = None;
             }
         });
