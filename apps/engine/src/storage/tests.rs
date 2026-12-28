@@ -304,10 +304,12 @@ fn staging_is_owned_bounded_and_removed_on_disconnect_or_failure() -> Result<()>
         .write(true)
         .open(&stage.path)?
         .set_len(MAX_PORTABLE_BYTES + 1)?;
-    assert!(
+    assert_eq!(
         store
             .stage_commit(owner, stage.token, None, &state, &mut renderer)
-            .is_err()
+            .unwrap_err()
+            .to_string(),
+        "Transfer exceeds its size limit"
     );
     assert!(!stage.path.exists());
     Ok(())
@@ -835,21 +837,30 @@ fn portable_component_limits_apply_before_unbounded_string_allocation() -> Resul
     let mut renderer = Renderer::new()?;
     let state = AppState::default();
     let owner = Id::new_v4();
-    let stage = store.stage_begin(owner, StagingPurpose::Import { replace: false })?;
-    let mut file = fs::File::create(&stage.path)?;
-    file.write_all(b"{\"format\":\"")?;
-    let chunk = [b'x'; 64 * 1024];
-    for _ in 0..130 {
-        file.write_all(&chunk)?;
+    let backup = fs::read(store.create_backup(&state)?)?;
+    for extra in [0, 1] {
+        let stage = store.stage_begin(owner, StagingPurpose::Import { replace: false })?;
+        // A root metadata key is read as a String. Both documents are valid JSON.
+        let key_len = crosshair_core::MAX_CONFIG_BYTES + 1024 + extra - b"\"\":null".len();
+        let mut file = fs::File::create(&stage.path)?;
+        file.write_all(b"{\"")?;
+        file.write_all(&vec![b'x'; key_len])?;
+        file.write_all(b"\":null,")?;
+        file.write_all(&backup[1..])?;
+        drop(file);
+        let result = store.stage_commit(owner, stage.token, None, &state, &mut renderer);
+        if extra == 0 {
+            assert!(matches!(result?, Staged::Import { .. }));
+        } else {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with("JSON component or document exceeds its size limit")
+            );
+        }
+        assert!(!stage.path.exists());
     }
-    file.write_all(b"\"}")?;
-    drop(file);
-    assert!(
-        store
-            .stage_commit(owner, stage.token, None, &state, &mut renderer)
-            .is_err()
-    );
-    assert!(!stage.path.exists());
     Ok(())
 }
 
@@ -985,6 +996,10 @@ fn near_limit_portable_backup_round_trip() -> Result<()> {
     source.export(&state, ExportKind::All, &path, &mut renderer)?;
     let bytes = fs::metadata(&path)?.len();
     assert!(bytes > 511 * 1024 * 1024 && bytes <= MAX_PORTABLE_BYTES);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all(&vec![b' '; (MAX_PORTABLE_BYTES - bytes) as usize])?;
     let restored = import_file(
         &mut target,
         &AppState::default(),
