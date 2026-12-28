@@ -46,7 +46,7 @@ pub(super) struct Lease {
     owner: Id,
     purpose: StagingPurpose,
     created: Instant,
-    preview_lock: Option<std::fs::File>,
+    preview: Option<portable::Preview>,
 }
 
 impl Store {
@@ -76,7 +76,7 @@ impl Store {
                 owner,
                 purpose,
                 created: Instant::now(),
-                preview_lock: None,
+                preview: None,
             },
         );
         Ok(Stage {
@@ -133,7 +133,7 @@ impl Store {
         token: Id,
         preset_only: bool,
         renderer: &mut Renderer,
-    ) -> Result<Option<(String, crosshair_renderer::Raster)>> {
+    ) -> Result<portable::Thumbnail> {
         self.expire_staging();
         let lease = self.staging.get(&token).context("Import expired")?;
         ensure!(
@@ -141,13 +141,12 @@ impl Store {
                 && matches!(lease.purpose, StagingPurpose::Import { replace: false }),
             "Invalid import transfer"
         );
-        // Keep Windows write/delete sharing disabled until confirmation or discard.
         let file = open_read(&self.staging_path(token))?;
-        let preview = portable::preview(self, file.try_clone()?, preset_only, renderer)?;
+        let (preview, thumbnail) = portable::preview(self, file, preset_only, renderer)?;
         let lease = self.staging.get_mut(&token).expect("lease was checked");
         lease.created = Instant::now();
-        lease.preview_lock = Some(file);
-        Ok(preview)
+        lease.preview = Some(preview);
+        Ok(thumbnail)
     }
 
     pub fn stage_commit(
@@ -179,7 +178,7 @@ impl Store {
                 "Transfer exceeds its size limit"
             );
             ensure!(
-                import_name.is_none() || lease.preview_lock.is_some(),
+                import_name.is_none() || lease.preview.is_some(),
                 "Only a previewed preset can be renamed"
             );
             match lease.purpose {
@@ -268,7 +267,15 @@ impl Store {
                     Ok(Staged::Exported)
                 }
                 StagingPurpose::Import { replace } => Ok(Staged::Import {
-                    candidate: portable::import(self, file, state, replace, import_name, renderer)?,
+                    candidate: portable::import(
+                        self,
+                        file,
+                        state,
+                        replace,
+                        import_name,
+                        lease.preview.as_ref(),
+                        renderer,
+                    )?,
                     replace,
                 }),
             }
@@ -288,7 +295,7 @@ impl Store {
                 let _ = fs::remove_file(self.asset_path(id));
             }
         }
-        drop(lease.preview_lock);
+        drop(lease.preview);
         let _ = fs::remove_file(path);
         result
     }

@@ -20,10 +20,11 @@ use serde::{
     Deserialize, Serialize,
     de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor},
 };
+use sha2::{Digest, Sha256};
 
 use super::{
     Store, assets,
-    state::{atomic_write, atomic_write_bytes, open_read, read_bounded},
+    state::{atomic_write, atomic_write_bytes, open_read},
 };
 
 const FORMAT: &str = "crosshair-rs";
@@ -60,9 +61,8 @@ impl StagedAssets {
             .files
             .get(&id)
             .context("Imported asset bytes are missing")?;
-        Ok(AssetData {
-            kind: metadata.kind.clone(),
-            bytes: Arc::from(read_bounded(open_read(path)?, MAX_ASSET_BYTES)?),
+        assets::read_verified_asset(path, metadata).map_err(|_| {
+            anyhow::anyhow!("An imported image is missing or has changed. Retry the import.")
         })
     }
 }
@@ -248,15 +248,26 @@ impl Write for LimitWriter<'_> {
     }
 }
 
+pub(super) struct Preview {
+    // Keep write and delete sharing disabled on Windows until the lease ends.
+    _file: File,
+    digest: [u8; 32],
+}
+
 pub(super) fn import(
     store: &Store,
     file: File,
     current: &AppState,
     replace: bool,
     import_name: Option<String>,
+    preview: Option<&Preview>,
     renderer: &mut Renderer,
 ) -> Result<AppState> {
-    let (mut imported, staged) = decode(store, file, replace, renderer)?;
+    let (mut imported, staged, digest) = decode(store, &file, replace, renderer)?;
+    ensure!(
+        preview.is_none_or(|preview| preview.digest == digest),
+        "The file changed after preview. Retry the import."
+    );
     if let Some(name) = import_name {
         ensure!(
             matches!(imported.kind, Kind::Preset),
@@ -267,37 +278,61 @@ pub(super) fn import(
     merge_import(store, current, imported, staged, replace, renderer)
 }
 
+pub(super) type Thumbnail = Option<(String, crosshair_renderer::Raster)>;
+
 pub(super) fn preview(
     store: &Store,
     file: File,
     preset_only: bool,
     renderer: &mut Renderer,
-) -> Result<Option<(String, crosshair_renderer::Raster)>> {
-    let (imported, staged) = decode(store, file, false, renderer)?;
+) -> Result<(Preview, Thumbnail)> {
+    let (imported, staged, digest) = decode(store, &file, false, renderer)?;
+    let preview = Preview {
+        _file: file,
+        digest,
+    };
     if !matches!(imported.kind, Kind::Preset) {
         ensure!(!preset_only, "The attachment is not a crosshair preset");
-        return Ok(None);
+        return Ok((preview, None));
     }
     let preset = &imported.state.presets[0];
     let raster = Renderer::new()?
         .render(preset, 1.0, &|id| staged.read(id))?
         .thumbnail(96, 1.0)?;
-    Ok(Some((preset.name.clone(), raster)))
+    Ok((preview, Some((preset.name.clone(), raster))))
+}
+
+// Hash the same chunks the decoder consumes, even when the file can be edited in place.
+struct ImportReader<'a> {
+    file: &'a File,
+    digest: Sha256,
+}
+
+impl Read for ImportReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.digest.update(&buffer[..count]);
+        Ok(count)
+    }
 }
 
 fn decode(
     store: &Store,
-    file: File,
+    file: &File,
     replace: bool,
     renderer: &mut Renderer,
-) -> Result<(Imported, StagedAssets)> {
+) -> Result<(Imported, StagedAssets, [u8; 32])> {
     ensure!(
         file.metadata()?.len() <= MAX_PORTABLE_BYTES,
         "Portable JSON exceeds 512 MiB"
     );
     let quota = Rc::new(Cell::new(MAX_CONFIG_BYTES as u64 + 1024));
+    let mut source = ImportReader {
+        file,
+        digest: Sha256::new(),
+    };
     let reader = LimitReader {
-        reader: BufReader::new(file),
+        reader: BufReader::new(&mut source),
         component: quota.clone(),
         total: 0,
     };
@@ -341,7 +376,7 @@ fn decode(
             "Embedded image metadata or checksum does not match its content"
         );
     }
-    Ok((imported, staged))
+    Ok((imported, staged, source.digest.finalize().into()))
 }
 
 fn merge_import(
@@ -382,26 +417,14 @@ fn merge_import(
     if replace {
         store.create_backup(current)?;
     }
-    let mut adopted = Vec::new();
-    let result = (|| {
-        for (old, new) in mappings {
-            if current.assets.contains_key(&new) {
-                store.read_asset(current, new)?;
-                continue;
-            }
-            let data = staged.read(old)?;
-            store.adopt(new, &data)?;
-            adopted.push(new);
-        }
-        Ok(candidate)
-    })();
-    if result.is_err() {
-        for id in adopted {
-            store.pending_assets.borrow_mut().remove(&id);
-            let _ = fs::remove_file(store.asset_path(id));
+    for (old, new) in mappings {
+        if current.assets.contains_key(&new) {
+            store.read_asset(current, new)?;
+        } else {
+            store.adopt(new, &staged.read(old)?)?;
         }
     }
-    result
+    Ok(candidate)
 }
 
 fn merge(
@@ -660,8 +683,26 @@ impl<'de> Visitor<'de> for AssetSeed<'_> {
 }
 
 #[cfg(test)]
-mod export_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn extracted_image_rejects_same_size_substitution() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let id = Id::new_v4();
+        let path = directory.path().join(id.to_string());
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='6'><rect width='8' height='6' fill='red'/></svg>";
+        let (_, asset) = assets::inspect(Arc::from(svg.as_bytes()), &mut Renderer::new()?)?;
+        let mut staged = StagedAssets::default();
+        staged.files.insert(id, (path.clone(), asset));
+        fs::write(&path, svg)?;
+        assert_eq!(&*staged.read(id)?.bytes, svg.as_bytes());
+        fs::write(&path, svg.replace("red", "tan"))?;
+        assert!(staged.read(id).is_err());
+        drop(staged);
+        assert!(!path.exists());
+        Ok(())
+    }
 
     #[test]
     fn svg_export_is_self_contained_and_failed_export_preserves_destination() -> Result<()> {

@@ -421,6 +421,38 @@ fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
     )?;
     let owner = Id::new_v4();
     let original = fs::read(&path)?;
+    let all = exports.path().join("all.json");
+    source.export(&state, ExportKind::All, &all, &mut renderer)?;
+    #[cfg(target_os = "linux")]
+    for (document, replace_file) in [(&path, false), (&path, true), (&all, false)] {
+        let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
+        let mut bytes = fs::read(document)?;
+        bytes.push(b'\n');
+        fs::write(&stage.path, &bytes)?;
+        let preview = target.preview_import(owner, stage.token, false, &mut renderer)?;
+        assert_eq!(preview.is_some(), document == &path);
+        *bytes.last_mut().unwrap() = b' ';
+        if replace_file {
+            let other = stage.path.with_extension("tmp");
+            fs::write(&other, bytes)?;
+            fs::rename(other, &stage.path)?;
+        } else {
+            fs::write(&stage.path, bytes)?;
+        }
+        let error = target
+            .stage_commit(
+                owner,
+                stage.token,
+                replace_file.then(|| "Mint".into()),
+                &AppState::default(),
+                &mut renderer,
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("changed after preview"));
+        assert!(target.pending_assets.borrow().is_empty());
+        assert_eq!(fs::read_dir(target_dir.path().join("assets"))?.count(), 0);
+        assert_eq!(fs::read_dir(target_dir.path().join("staging"))?.count(), 0);
+    }
     for confirm in [false, true] {
         let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
         fs::copy(&path, &stage.path)?;
@@ -465,8 +497,6 @@ fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
         assert!(!stage.path.exists());
     }
     let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
-    let all = exports.path().join("all.json");
-    source.export(&state, ExportKind::All, &all, &mut renderer)?;
     fs::copy(all, &stage.path)?;
     assert!(
         target
@@ -478,7 +508,8 @@ fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
             .preview_import(owner, stage.token, false, &mut renderer)?
             .is_none()
     );
-    target.discard_staging(owner, stage.token)?;
+    drop(target);
+    assert!(!stage.path.exists());
     Ok(())
 }
 
@@ -619,9 +650,15 @@ fn failed_adoption_rolls_back_sources_and_malformed_import_preserves_live_data()
     source.export(&state, ExportKind::All, &path, &mut renderer)?;
     let current = AppState::default();
     target.save(&current)?;
+    let mut pending = current.clone();
+    let existing = add_image(&mut target, &mut pending, &mut renderer, "blue")?;
+    let leases = target.pending_assets.borrow().clone();
     target.fail_adoption_after.set(Some(1));
-    assert!(import_file(&mut target, &current, &mut renderer, &path, false).is_err());
-    assert_eq!(fs::read_dir(target_dir.path().join("assets"))?.count(), 0);
+    let error = import_file(&mut target, &current, &mut renderer, &path, false).unwrap_err();
+    assert!(error.to_string().contains("Injected adoption failure"));
+    assert_eq!(*target.pending_assets.borrow(), leases);
+    target.read_asset(&pending, existing)?;
+    assert_eq!(fs::read_dir(target_dir.path().join("assets"))?.count(), 1);
     assert_eq!(fs::read_dir(target_dir.path().join("staging"))?.count(), 0);
     assert_eq!(target.load()?, current);
     target.fail_adoption_after.set(None);
@@ -630,7 +667,7 @@ fn failed_adoption_rolls_back_sources_and_malformed_import_preserves_live_data()
     fs::write(&path, serde_json::to_vec(&json)?)?;
     assert!(import_file(&mut target, &current, &mut renderer, &path, false).is_err());
     assert_eq!(target.load()?, current);
-    assert_eq!(fs::read_dir(target_dir.path().join("assets"))?.count(), 0);
+    assert_eq!(fs::read_dir(target_dir.path().join("assets"))?.count(), 1);
     Ok(())
 }
 

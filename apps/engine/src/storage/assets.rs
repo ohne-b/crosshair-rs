@@ -33,7 +33,7 @@ pub fn read_asset_at(root: &Path, assets: &BTreeMap<Id, Asset>, id: Id) -> Resul
     read_verified_asset(&directory.join(id.to_string()), asset)
 }
 
-fn read_verified_asset(path: &Path, asset: &Asset) -> Result<AssetData> {
+pub(super) fn read_verified_asset(path: &Path, asset: &Asset) -> Result<AssetData> {
     let bytes = read_bounded(open_read(path)?, MAX_ASSET_BYTES)?;
     ensure!(
         bytes.len() as u64 == asset.source_bytes
