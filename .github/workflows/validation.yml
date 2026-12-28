@@ -62,10 +62,13 @@ jobs:
           npm --prefix scripts ci --ignore-scripts
           npm --prefix scripts run validate-workflows
           for file in target/workflow-scripts/*.sh scripts/*.sh packaging/linux/AppRun; do bash -n "$file"; done
-          bash scripts/build-linux-sdl.sh
-      - name: Check Linux lints and behavior
+      - name: Build SDL and check Linux lints and behavior
         run: |
+          # Clippy only checks the Rust bindings. Tests need the linked SDL library.
+          bash scripts/build-linux-sdl.sh &
+          sdl_build=$!
           cargo clippy --locked --workspace --all-targets -- -D warnings
+          wait "$sdl_build"
           cargo test --locked --workspace
       - name: Build and verify both Linux packages
         env:
