@@ -154,7 +154,7 @@ function Assert-DesktopUpgrade([string]$ExpectedStateHash) {
     if ($LASTEXITCODE) { throw 'Could not pack the previous widget.' }
     $oldWidget = Join-Path $fixture 'previous-gamebar.exe'
     & (Join-Path $PSScriptRoot 'build-gamebar-setup.ps1') -Package $oldPackage -Framework (Join-Path $artifactRoot 'Microsoft.VCLibs.x64.14.00.appx') -Output $oldWidget -Version $previousVersion -Offline | Out-Null
-    & (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $source -GameBarSetup $oldWidget -Output $oldSetup -Version $previousVersion -Preview:$preview -Offline | Out-Null
+    & (Join-Path $PSScriptRoot 'build-setup.ps1') -DesktopDirectory $source -GameBarSetup $oldWidget -Output $oldSetup -Version $previousVersion -Preview:$preview -Offline -UpgradeFixture | Out-Null
     Install-MachineFixture $fixture
     Invoke-Program $oldSetup '/S /GAMEBAR=1'
     if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $previousVersion) { throw 'Previous desktop fixture was not installed.' }
