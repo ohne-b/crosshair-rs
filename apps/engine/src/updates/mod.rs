@@ -38,7 +38,7 @@ pub struct Updates(Arc<Inner>);
 struct Inner {
     root: PathBuf,
     state: Mutex<State>,
-    notify: Box<dyn Fn(UpdateStatus) + Send + Sync>,
+    notify_worker_status: Box<dyn Fn(UpdateStatus) + Send + Sync>,
 }
 struct State {
     status: UpdateStatus,
@@ -75,7 +75,7 @@ pub fn build_configuration() -> serde_json::Value {
 impl Updates {
     pub fn new(
         root: PathBuf,
-        notify: impl Fn(UpdateStatus) + Send + Sync + 'static,
+        notify_worker_status: impl Fn(UpdateStatus) + Send + Sync + 'static,
     ) -> Result<Self> {
         let root = root.join("updates");
         helper::private_directory(&root)?;
@@ -89,14 +89,14 @@ impl Updates {
                 ready: None,
                 worker: None,
             }),
-            notify: Box::new(notify),
+            notify_worker_status: Box::new(notify_worker_status),
         })))
     }
 
     pub fn status(&self) -> UpdateStatus {
         self.0.state.lock().unwrap().status.clone()
     }
-    pub fn report_recovery(&self, recovery: &helper::Recovery) {
+    pub fn report_recovery(&self, recovery: &helper::Recovery) -> UpdateStatus {
         self.change(|state| {
             state.status.phase = if recovery.succeeded {
                 UpdatePhase::Current
@@ -110,7 +110,7 @@ impl Updates {
             // Recovery has no authenticated download manifest; check again before offering Download.
             state.status.version = None;
             state.status.error = recovery.error.clone();
-        });
+        })
     }
     pub fn check(&self, allow_prereleases: bool) -> Result<()> {
         self.start(false, allow_prereleases)
@@ -126,7 +126,7 @@ impl Updates {
         );
         Ok(())
     }
-    pub fn reset_offer(&self) {
+    pub fn reset_offer(&self) -> UpdateStatus {
         self.change(|state| {
             state.available = None;
             state.status.phase = UpdatePhase::Idle;
@@ -135,7 +135,7 @@ impl Updates {
             state.status.downloaded = 0;
             state.status.total = None;
             // The next check or startup cleans the staged files; Idle prevents installation.
-        });
+        })
     }
     pub fn cancel(&self) {
         if let Some(worker) = &self.0.state.lock().unwrap().worker {
@@ -143,7 +143,7 @@ impl Updates {
         }
     }
 
-    pub fn installation_failed(&self, message: String) {
+    pub fn installation_failed(&self, message: String) -> UpdateStatus {
         self.change(|state| {
             state.status.phase = if state.ready.as_ref().is_some_and(|ready| {
                 state
@@ -157,7 +157,7 @@ impl Updates {
                 UpdatePhase::Failed
             };
             state.status.error = Some(message);
-        });
+        })
     }
 
     pub fn prepare_install(&self, restart: RestartIntent) -> Result<VerifiedHandoff> {
@@ -183,16 +183,10 @@ impl Updates {
             state.status.revision = state.status.revision.saturating_add(1);
             (ready, state.status.clone())
         };
-        (self.0.notify)(status);
+        (self.0.notify_worker_status)(status);
         // Verification can be slow. Keep the status mutex
         // available to the engine's message thread throughout preparation.
-        match helper::prepare(&self.0.root, &ready, restart) {
-            Ok(handoff) => Ok(handoff),
-            Err(error) => {
-                self.installation_failed(format!("{error:#}"));
-                Err(error)
-            }
-        }
+        helper::prepare(&self.0.root, ready, restart)
     }
 
     fn start(&self, download: bool, allow_prereleases: bool) -> Result<()> {
@@ -208,8 +202,6 @@ impl Updates {
                 "Check for updates before downloading"
             );
             state.worker = Some(cancellation.clone());
-        }
-        self.change(|state| {
             state.status.phase = if download {
                 UpdatePhase::Downloading
             } else {
@@ -218,7 +210,8 @@ impl Updates {
             state.status.error = None;
             state.status.downloaded = 0;
             state.status.total = None;
-        });
+            state.status.revision = state.status.revision.saturating_add(1);
+        }
         let updates = self.clone();
         let thread = std::thread::Builder::new()
             .name("update".into())
@@ -228,7 +221,7 @@ impl Updates {
                 } else {
                     updates.check_inner(allow_prereleases, &cancellation)
                 };
-                updates.change(|state| {
+                updates.worker_change(|state| {
                     state.worker = None;
                     if let Err(error) = result {
                         if cancellation.is_cancelled() {
@@ -277,7 +270,7 @@ impl Updates {
             drop(ready);
             helper::clean_job(&self.0.root, job);
         }
-        self.change(|state| {
+        self.worker_change(|state| {
             state.status.phase = if manifest.is_some() {
                 UpdatePhase::Available
             } else {
@@ -325,7 +318,7 @@ impl Updates {
                         || total == Some(received)
                         || last.elapsed() >= Duration::from_millis(100)
                     {
-                        self.change(|state| {
+                        self.worker_change(|state| {
                             state.status.downloaded = received;
                             state.status.total = total;
                         });
@@ -356,7 +349,7 @@ impl Updates {
                     drop(previous);
                     helper::clean_job(&self.0.root, job);
                 }
-                self.change(|state| {
+                self.worker_change(|state| {
                     state.status.phase = UpdatePhase::Ready;
                     state.ready = Some(ready);
                 });
@@ -369,13 +362,16 @@ impl Updates {
         }
     }
 
-    fn change(&self, apply: impl FnOnce(&mut State)) {
-        let status = {
-            let mut state = self.0.state.lock().unwrap();
-            apply(&mut state);
-            state.status.revision = state.status.revision.saturating_add(1);
-            state.status.clone()
-        };
-        (self.0.notify)(status);
+    fn change(&self, apply: impl FnOnce(&mut State)) -> UpdateStatus {
+        let mut state = self.0.state.lock().unwrap();
+        apply(&mut state);
+        state.status.revision = state.status.revision.saturating_add(1);
+        state.status.clone()
+    }
+
+    // Only workers may wait for space in the message thread's queue.
+    fn worker_change(&self, apply: impl FnOnce(&mut State)) {
+        let status = self.change(apply);
+        (self.0.notify_worker_status)(status);
     }
 }

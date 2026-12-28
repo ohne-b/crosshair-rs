@@ -153,10 +153,17 @@ impl Runtime {
             structure,
             preview_generation: self.preview_generation,
         };
+        let starts_update = matches!(
+            request.command,
+            Command::Subscribe | Command::CheckUpdate | Command::DownloadUpdate
+        );
         match self.dispatch(owner, request.command, pending) {
             Ok(Some(reply)) => self.respond(owner, request.id, Ok(reply)),
             Ok(None) => {}
             Err(error) => self.respond(owner, request.id, Err(service_error(error))),
+        }
+        if starts_update {
+            self.app.publish_update(self.updates.status());
         }
         if revision != self.app.state.revision {
             self.app.dirty();

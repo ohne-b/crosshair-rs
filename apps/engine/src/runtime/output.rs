@@ -291,7 +291,7 @@ impl Runtime {
         }
         foreground::restore(&mut self.app, &mut self.foreground);
         if change.before.settings.allow_prereleases != self.app.state.settings.allow_prereleases {
-            self.updates.reset_offer();
+            self.app.publish_update(self.updates.reset_offer());
         }
         if let Some(history) = change.history {
             self.app.history = history;

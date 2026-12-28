@@ -125,6 +125,13 @@ impl App {
         });
     }
 
+    pub fn publish_update(&mut self, status: UpdateStatus) {
+        if status.revision > self.status.update.revision {
+            self.status.update = status.clone();
+            self.broadcast(ServerMessage::Update { status });
+        }
+    }
+
     pub fn broadcast(&self, message: ServerMessage) {
         for connection in self.clients.values().filter(|c| c.subscribed) {
             connection.client.send(message.clone());

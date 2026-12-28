@@ -135,7 +135,7 @@ pub struct HelperTakeover {
 
 pub(super) fn prepare(
     root: &Path,
-    ready: &Ready,
+    ready: Ready,
     restart: RestartIntent,
 ) -> Result<VerifiedHandoff> {
     let current = package::current()?;
@@ -149,7 +149,7 @@ pub(super) fn prepare(
             "A previous update needs recovery before another installation"
         );
     }
-    let mut file = ready.file.try_clone()?;
+    let mut file = ready.file;
     file.seek(SeekFrom::Start(0))?;
     let (bytes, digest) =
         manifest::verify_setup(&mut file, &ready.manifest, &manifest::public_key()?, || {
@@ -191,7 +191,7 @@ pub(super) fn prepare(
     let journal = Journal {
         schema: 2,
         job: ready.job,
-        manifest: ready.manifest.clone(),
+        manifest: ready.manifest,
         sha256: digest,
         bytes,
         directory: current.directory,

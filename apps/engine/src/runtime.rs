@@ -231,7 +231,7 @@ pub fn run(options: Options) -> Result<()> {
         update_wake.complete(Event::Update(status));
     })?;
     if let Some(recovery) = &recovery {
-        updates.report_recovery(recovery);
+        app.status.update = updates.report_recovery(recovery);
     }
     let work_wake = wake.clone();
     let work = Work::start(store, move |result| work_wake.complete(Event::Work(result)))?;
@@ -429,8 +429,10 @@ impl Runtime {
                 Ok(()) => self.begin_shutdown(),
                 Err(error) => {
                     self.frozen = false;
-                    self.updates.installation_failed(format!("{error:#}"));
+                    self.app
+                        .publish_update(self.updates.installation_failed(format!("{error:#}")));
                     self.app.broadcast(ServerMessage::CloseCancelled);
+                    self.refresh();
                 }
             },
             #[cfg(target_os = "linux")]
@@ -450,10 +452,7 @@ impl Runtime {
                     self.app.changed(None, false);
                 }
             }
-            Event::Update(status) => {
-                self.app.status.update = status.clone();
-                self.app.broadcast(ServerMessage::Update { status });
-            }
+            Event::Update(status) => self.app.publish_update(status),
             Event::Ipc(ipc::Event::Connected(client)) => {
                 self.app.clients.insert(
                     client.id,

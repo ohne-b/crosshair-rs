@@ -58,7 +58,7 @@ fn lock(root: &Path) -> Result<File> {
 
 pub(super) fn prepare(
     root: &Path,
-    ready: &Ready,
+    mut ready: Ready,
     restart: RestartIntent,
 ) -> Result<VerifiedHandoff> {
     let lock = lock(root)?;
@@ -71,12 +71,13 @@ pub(super) fn prepare(
         ready.manifest.validate()? > manifest::release_version(&current.version)?,
         "Refusing a downgrade"
     );
-    let mut file = ready.file.try_clone()?;
-    file.rewind()?;
-    let (bytes, sha256) =
-        manifest::verify_setup(&mut file, &ready.manifest, &manifest::public_key()?, || {
-            Ok(())
-        })?;
+    ready.file.rewind()?;
+    let (bytes, sha256) = manifest::verify_setup(
+        &mut ready.file,
+        &ready.manifest,
+        &manifest::public_key()?,
+        || Ok(()),
+    )?;
     ensure!(
         bytes == ready.bytes && sha256 == ready.sha256,
         "The downloaded package changed"
@@ -88,13 +89,7 @@ pub(super) fn prepare(
             version: ready.manifest.version.clone(),
             restart,
         },
-        ready: Ready {
-            job: ready.job,
-            manifest: ready.manifest.clone(),
-            file,
-            bytes,
-            sha256,
-        },
+        ready,
         _lock: lock,
     })
 }

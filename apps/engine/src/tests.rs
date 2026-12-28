@@ -13,6 +13,28 @@ fn application() -> Result<(tempfile::TempDir, Store, App)> {
 }
 
 #[test]
+fn owner_update_status_does_not_depend_on_space_in_the_event_queue() -> Result<()> {
+    use crosshair_core::protocol::{UpdatePhase, UpdateStatus};
+
+    let (directory, _store, mut app) = application()?;
+    let (sender, _events) = std::sync::mpsc::sync_channel(1);
+    sender.send(UpdateStatus::default())?;
+    let updates = crate::updates::Updates::new(directory.path().to_owned(), move |status| {
+        sender
+            .try_send(status)
+            .expect("owner queued a status to itself");
+    })?;
+    let older = updates.reset_offer();
+    app.publish_update(updates.installation_failed("Handoff failed".into()));
+    app.publish_update(older);
+    let status = app.status().update;
+    assert_eq!(status.phase, UpdatePhase::Failed);
+    assert_eq!(status.error.as_deref(), Some("Handoff failed"));
+    assert_eq!(status.revision, updates.status().revision);
+    Ok(())
+}
+
+#[test]
 fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let hold = InputChord::key(0x24);
