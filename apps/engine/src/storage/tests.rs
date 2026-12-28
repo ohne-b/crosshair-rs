@@ -421,17 +421,16 @@ fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
     )?;
     let owner = Id::new_v4();
     let original = fs::read(&path)?;
+    let all = exports.path().join("all.json");
+    source.export(&state, ExportKind::All, &all, &mut renderer)?;
     #[cfg(target_os = "linux")]
-    for replace_file in [false, true] {
+    for (document, replace_file) in [(&path, false), (&path, true), (&all, false)] {
         let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
-        let mut bytes = original.clone();
+        let mut bytes = fs::read(document)?;
         bytes.push(b'\n');
         fs::write(&stage.path, &bytes)?;
-        assert!(
-            target
-                .preview_import(owner, stage.token, true, &mut renderer)?
-                .is_some()
-        );
+        let preview = target.preview_import(owner, stage.token, false, &mut renderer)?;
+        assert_eq!(preview.is_some(), document == &path);
         *bytes.last_mut().unwrap() = b' ';
         if replace_file {
             let other = stage.path.with_extension("tmp");
@@ -498,8 +497,6 @@ fn import_preview_locks_exact_bytes_without_adopting_assets() -> Result<()> {
         assert!(!stage.path.exists());
     }
     let stage = target.stage_begin(owner, StagingPurpose::Import { replace: false })?;
-    let all = exports.path().join("all.json");
-    source.export(&state, ExportKind::All, &all, &mut renderer)?;
     fs::copy(all, &stage.path)?;
     assert!(
         target
