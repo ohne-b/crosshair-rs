@@ -158,7 +158,7 @@ pub(super) fn dispatch(runtime: &mut Runtime) -> Result<()> {
                 END_SESSION => {
                     let _ = runtime.save(None, SaveNext::Quit { tray: false });
                 }
-                WM_CLOSE => runtime.quit_from_tray(),
+                WM_CLOSE => runtime.tray_action(tray::Action::Quit),
                 _ => unsafe {
                     let _ = TranslateMessage(&message);
                     DispatchMessageW(&message);

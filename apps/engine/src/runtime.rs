@@ -47,6 +47,7 @@ use crosshair_platform::identity::{Identity, control_pipe_name};
 const SAVE_TIMER: usize = 1;
 const CAPTURE_TIMER: usize = 2;
 const CLOSE_TIMER: usize = 3;
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(windows)]
 const OUTPUT_TIMER: usize = 4;
 const ANIMATION_TIMER: usize = 5;
@@ -127,7 +128,7 @@ struct Runtime {
     cache: render::Cache,
     warm: Vec<render::Key>,
     warmed_profile: Option<(Id, Vec<render::Key>)>,
-    close_request: Option<SaveNext>,
+    close_request: Option<(SaveNext, Instant)>,
     change: Option<output::Change>,
     preview: Option<LivePreview>,
     preview_generation: u64,
@@ -479,16 +480,15 @@ impl Runtime {
                     Pending::internal(After::Ignore, self.app.state.revision),
                 );
                 if !self.app.clients.values().any(|c| c.subscribed) {
+                    if let Some(next) = self.take_close_request()
+                        && let Err(error) = self.save(None, next)
+                    {
+                        self.close_rejected(next, error);
+                    }
                     let _ = self.queue(
                         Job::ClearCaches,
                         Pending::internal(After::Ignore, self.app.state.revision),
                     );
-                }
-                if !self.app.clients.values().any(|c| c.subscribed)
-                    && let Some(next) = self.close_request.take()
-                    && let Err(error) = self.save(None, next)
-                {
-                    self.app.save_failed(error.to_string());
                 }
                 self.refresh();
             }
@@ -716,9 +716,16 @@ impl Runtime {
             }
             self.refresh();
         }
-        if timer == CLOSE_TIMER {
-            self.close_request = None;
-            self.app.broadcast(ServerMessage::CloseCancelled);
+        if timer == CLOSE_TIMER
+            && let Some(remaining) =
+                commands::close_timeout(&mut self.close_request, Instant::now())
+        {
+            if remaining.is_zero() {
+                self.app.broadcast(ServerMessage::CloseCancelled);
+            } else {
+                self.dispatcher
+                    .set(CLOSE_TIMER, remaining.as_millis().max(1) as u32);
+            }
         }
         #[cfg(windows)]
         if timer == OUTPUT_TIMER {
@@ -736,6 +743,15 @@ impl Runtime {
         } else {
             self.options.open_editor()
         }
+    }
+
+    fn close_rejected(&mut self, next: SaveNext, error: anyhow::Error) {
+        let message = error.to_string();
+        if matches!(next, SaveNext::Quit { tray: true }) {
+            self.tray.save_error(&message);
+        }
+        // Keep the recovery diagnosis and any scheduled autosave intact.
+        self.app.status.save_error.get_or_insert(message);
     }
 
     fn tray_action(&mut self, action: tray::Action) {
@@ -761,21 +777,15 @@ impl Runtime {
                     self.app.changed(None, false);
                 }
             }
-            tray::Action::Quit | tray::Action::RetryQuit => self.quit_from_tray(),
+            tray::Action::Quit | tray::Action::RetryQuit if self.close_request.is_none() => {
+                let next = SaveNext::Quit { tray: true };
+                if let Err(error) = self.request_close(next) {
+                    self.close_rejected(next, error);
+                }
+            }
             tray::Action::DiscardQuit => self.begin_shutdown(),
             _ => {}
         }
         self.refresh();
-    }
-
-    fn quit_from_tray(&mut self) {
-        if let Err(error) = self.request_close(SaveNext::Quit { tray: true }) {
-            self.quit_failure(&error.to_string());
-        }
-    }
-
-    fn quit_failure(&mut self, error: &str) {
-        self.frozen = false;
-        self.tray.save_error(error);
     }
 }
