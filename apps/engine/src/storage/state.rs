@@ -47,7 +47,8 @@ pub struct Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
-        for &token in self.staging.keys() {
+        for (token, lease) in std::mem::take(&mut self.staging) {
+            drop(lease);
             let _ = fs::remove_file(self.staging_path(token));
         }
     }
