@@ -66,6 +66,7 @@ pub enum Event {
         changed: Preset,
     },
     Recovered {
+        epoch: u64,
         original: Preset,
         changed: Preset,
         state: AppState,
@@ -84,7 +85,7 @@ pub enum RecoveryAction {
 }
 
 enum DraftJob {
-    Recover(RecoveryAction),
+    Recover(u64, RecoveryAction),
     CheckSharecode(String, u32),
     NativeCode(u32),
 }
@@ -92,6 +93,7 @@ enum DraftJob {
 #[derive(Default)]
 struct Pending {
     request: Mutex<Option<(u64, Request)>>,
+    discarded_thumbnails: Mutex<Vec<(Id, u64)>>,
     #[cfg(not(target_arch = "wasm32"))]
     ready: std::sync::Condvar,
     generation: AtomicU64,
@@ -139,6 +141,10 @@ impl Preview {
         Self {
             pending: Arc::new(Pending::default()),
         }
+    }
+    #[cfg(test)]
+    pub fn take_request_for_test(&self) -> Request {
+        self.pending.request.lock().unwrap().take().unwrap().1
     }
     fn wake(&self) {
         #[cfg(not(target_arch = "wasm32"))]
@@ -194,6 +200,26 @@ impl Preview {
         }
         generation
     }
+    // A snapshot can change the library even when opening a document fails. Leave
+    // both queued and running document work (and its generation) intact.
+    pub fn request_thumbnails(&self, request: Request) {
+        if let Ok(mut pending) = self.pending.request.lock() {
+            if let Some((_, queued)) = pending.as_mut() {
+                queued.presets = request.presets;
+                queued.assets.extend(request.assets);
+            } else {
+                *pending = Some((self.pending.generation.load(Ordering::Acquire), request));
+                self.wake();
+            }
+        }
+    }
+
+    pub fn discard_thumbnail(&self, id: Id, revision: u64) {
+        if let Ok(mut discarded) = self.pending.discarded_thumbnails.lock() {
+            discarded.push((id, revision));
+        }
+    }
+
     pub fn stop(&self) {
         self.pending.stopped.store(true, Ordering::Release);
         self.wake();
@@ -205,8 +231,8 @@ impl Preview {
         }
         self.wake();
     }
-    pub fn recover(&self, document: Preset, action: RecoveryAction) -> Result<()> {
-        self.queue_draft(document, DraftJob::Recover(action))
+    pub fn recover(&self, epoch: u64, document: Preset, action: RecoveryAction) -> Result<()> {
+        self.queue_draft(document, DraftJob::Recover(epoch, action))
     }
 
     pub fn check_sharecode(&self, document: Preset, code: String, sequence: u32) -> Result<()> {
@@ -318,8 +344,9 @@ fn worker(
                         result,
                     }
                 }
-                DraftJob::Recover(action) => match recover(&client, &original) {
+                DraftJob::Recover(epoch, action) => match recover(&client, &original) {
                     Ok((changed, state)) => Event::Recovered {
+                        epoch,
                         original,
                         changed,
                         state,
@@ -527,6 +554,15 @@ fn worker(
                 _ => {}
             }
         }
+        // A posted thumbnail can be rejected after a snapshot change. If it is
+        // requested again, only skip it when the editor actually received it.
+        if let Ok(mut discarded) = pending.discarded_thumbnails.lock() {
+            for (id, revision) in discarded.drain(..) {
+                if thumbnail_revisions.get(&id) == Some(&revision) {
+                    thumbnail_revisions.remove(&id);
+                }
+            }
+        }
         for preset in &request.presets {
             if cancelled() {
                 break;
@@ -700,7 +736,7 @@ mod tests {
         };
         let original = Preset::new("Original draft");
         preview
-            .recover(original.clone(), RecoveryAction::Reapply)
+            .recover(0, original.clone(), RecoveryAction::Reapply)
             .unwrap();
         assert!(
             preview
@@ -722,11 +758,15 @@ mod tests {
         preview.pending.draft_job.lock().unwrap().take();
         assert!(
             preview
-                .recover(Preset::new("While running"), RecoveryAction::Reapply)
+                .recover(0, Preset::new("While running"), RecoveryAction::Reapply)
                 .is_err()
         );
         preview.pending.draft_busy.store(false, Ordering::Release);
-        assert!(preview.recover(original, RecoveryAction::Reapply).is_ok());
+        assert!(
+            preview
+                .recover(0, original, RecoveryAction::Reapply)
+                .is_ok()
+        );
     }
 }
 

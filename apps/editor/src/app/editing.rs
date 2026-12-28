@@ -118,9 +118,11 @@ impl App {
                 .filter_map(|layer| layer.content.asset_id())
                 .any(|id| !self.state.assets.contains_key(&id))
         }) {
-            return self
-                .preview
-                .recover(draft.clone(), preview::RecoveryAction::Save);
+            return self.preview.recover(
+                self.connection_epoch,
+                draft.clone(),
+                preview::RecoveryAction::Save,
+            );
         }
         self.document.save_paused = false;
         self.save_requested = true;

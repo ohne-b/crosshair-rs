@@ -1657,6 +1657,315 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
     Ok(())
 }
 
+fn thumbnail_event(preset: &Preset) -> Event {
+    colored_thumbnail(preset, 255)
+}
+
+fn colored_thumbnail(preset: &Preset, red: u8) -> Event {
+    let pixel = |red| crosshair_renderer::Raster {
+        width: 1,
+        height: 1,
+        origin: [0, 0],
+        pixels: vec![red, 0, 0, 255],
+    };
+    Event::Preview(preview::Event::Thumbnail {
+        id: preset.id,
+        revision: preset.revision,
+        raster: Arc::new(pixel(red)),
+        thumbnail: pixel(red / 2),
+    })
+}
+
+#[test]
+fn thumbnail_delivery_preserves_models_and_updates_each_order_in_place() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    app.state.presets[0].name = "Zulu".into();
+    app.state.presets[0].revision = 7;
+    let target = app.state.presets[0].clone();
+    store.set_sort(1);
+    store.set_library_columns(2);
+    store.set_selector_favorites(true);
+    app.refresh_library();
+    let saved = store.get_preset_thumbnails();
+    let selector = store.get_selector_presets();
+    let cards = store.get_presets();
+    let groups = store.get_preset_groups();
+    let last = groups.row_data(1).unwrap().items;
+    let mut expected = cards.iter().collect::<Vec<_>>();
+    assert_eq!(expected[2].id, target.id.to_string());
+    assert!(expected[2].favorite && expected[2].selected);
+
+    app.event(thumbnail_event(&target))?;
+    let (revision, image, small) = &app.thumbnails[&target.id];
+    assert_eq!(*revision, 7);
+    assert_eq!(
+        image.to_rgba8_premultiplied().unwrap().as_bytes(),
+        [255, 0, 0, 255]
+    );
+    assert_eq!(store.get_active_thumbnail(), *small);
+    expected[2].thumbnail = image.clone();
+    assert_eq!(store.get_preset_thumbnails(), saved);
+    assert_eq!(store.get_selector_presets(), selector);
+    assert_eq!(store.get_presets(), cards);
+    assert_eq!(store.get_preset_groups(), groups);
+    assert_eq!(groups.row_data(1).unwrap().items, last);
+    assert_eq!(cards.iter().collect::<Vec<_>>(), expected);
+    assert_eq!(last.row_data(0).unwrap(), expected[2]);
+    assert_eq!(selector.row_data(0).unwrap(), expected[2]);
+    assert_eq!(saved.row_data(0).unwrap(), *image);
+    assert_eq!(saved.row_data(2).unwrap(), slint::Image::default());
+    Ok(())
+}
+
+#[test]
+fn thumbnail_delivery_tracks_recovered_order_hidden_rows_and_browse() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
+    app.palette = crate::features::presets::presets();
+    app.browse = crate::features::browse::presets();
+    store.set_selector_search("Wide".into());
+    store.set_browsing(true);
+
+    let saved = app.state.presets[0].clone();
+    app.state.profiles[0].actions.aim_action = AimAction::TogglePreset { preset: saved.id };
+    app.action("preset-keybind", &saved.id.to_string())?;
+    app.refresh_preset_models();
+    assert_eq!(store.get_aim_target_index(), 0);
+    assert_eq!(store.get_target_index(), 0);
+    app.document.open(saved.clone())?;
+    let mut state = app.state.clone();
+    state.revision += 1;
+    let late = state.presets.remove(1);
+    state.presets.swap(0, 1);
+    app.event(Event::Preview(preview::Event::Recovered {
+        epoch: app.connection_epoch,
+        original: saved.clone(),
+        changed: saved.clone(),
+        state,
+        action: preview::RecoveryAction::Reapply,
+    }))?;
+    let cards = store.get_presets();
+    let before = cards.iter().collect::<Vec<_>>();
+    app.event(thumbnail_event(&late))?;
+    assert!(!app.thumbnails.contains_key(&late.id));
+    app.event(thumbnail_event(&saved))?;
+    app.event(thumbnail_event(&app.palette[1]))?;
+    let images = store.get_preset_thumbnails();
+    assert_eq!(store.get_aim_target_index(), 1);
+    assert_eq!(store.get_target_index(), 1);
+    assert_eq!(store.get_preset_names().row_data(1).unwrap(), saved.name);
+    assert_eq!(store.get_pending_shortcut(), "new-shortcut");
+    assert_eq!(images.row_count(), 2);
+    assert_eq!(images.row_data(0).unwrap(), slint::Image::default());
+    assert_eq!(images.row_data(1).unwrap(), app.thumbnails[&saved.id].1);
+    assert_eq!(
+        store.get_selector_presets().row_data(0).unwrap().thumbnail,
+        slint::Image::default()
+    );
+    assert_eq!(
+        store.get_layer_presets().row_data(1).unwrap().thumbnail,
+        app.thumbnails[&app.palette[1].id].1
+    );
+    assert_eq!(cards.iter().collect::<Vec<_>>(), before);
+
+    app.event(thumbnail_event(&app.browse[1]))?;
+    let group = store.get_preset_groups().row_data(0).unwrap();
+    assert_eq!(
+        cards.row_data(1).unwrap().thumbnail,
+        app.thumbnails[&app.browse[1].id].1
+    );
+    assert_eq!(group.items.row_data(1), cards.row_data(1));
+    let hidden = app.browse.last().unwrap().clone();
+    assert!(!app.browse_previews().any(|preset| preset.id == hidden.id));
+    for mut preset in [hidden, app.palette[1].clone()] {
+        app.event(thumbnail_event(&preset))?;
+        let cached = app.thumbnails[&preset.id].clone();
+        preset.revision += 1;
+        app.event(colored_thumbnail(&preset, 32))?;
+        assert_eq!(app.thumbnails[&preset.id], cached);
+    }
+    app.action("library-tab", "saved")?;
+    assert_eq!(
+        store.get_presets().row_data(1).unwrap().thumbnail,
+        app.thumbnails[&saved.id].1
+    );
+    Ok(())
+}
+
+#[test]
+fn thumbnail_delivery_uses_new_order_after_open_or_image_import_fails() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
+    let target = app.state.presets[0].clone();
+    let other = app.state.presets[1].clone();
+    app.state.profiles[0].bindings.push(Binding::new(
+        InputChord::key(0x24),
+        BindingAction::SelectPreset { preset: target.id },
+    ));
+    app.refresh_preset_models();
+    app.event(thumbnail_event(&other))?;
+    let bindings = store.get_bindings();
+    store.set_document_name("Uncommitted name".into());
+
+    for (index, message) in [
+        (1, "This crosshair no longer exists"),
+        (0, "Image import no longer has a target"),
+    ] {
+        let previous = app.state.clone();
+        let old = previous.preset(target.id).unwrap();
+        let cached = app.thumbnails.get(&target.id).cloned();
+        let mut reordered = previous.clone();
+        reordered.revision += 1;
+        reordered.presets.swap(0, 1);
+        reordered.presets[index].revision += 1;
+        let current = reordered.presets[index].clone();
+        if index == 1 {
+            app.open_after_refresh = Some(Id::new_v4());
+        } else {
+            app.image_ready = Some((Id::new_v4(), 16, 16));
+        }
+        let error = app
+            .event(Event::Engine(0, client::Event::State(reordered)))
+            .unwrap_err();
+        assert_eq!(error.to_string(), message);
+        let request = app.preview.take_request_for_test();
+        assert!(request.document.is_none());
+        assert!(request.presets.contains(&current));
+        assert!(!request.presets.contains(&other));
+        app.event(colored_thumbnail(old, 64))?;
+        assert_eq!(app.thumbnails.get(&target.id), cached.as_ref());
+        let placeholder = cached.map(|(_, image, _)| image).unwrap_or_default();
+        assert_eq!(
+            store.get_preset_thumbnails().row_data(index).unwrap(),
+            placeholder
+        );
+        app.event(colored_thumbnail(&current, 128 + index as u8))?;
+        let delivered = app.thumbnails[&target.id].clone();
+        assert_eq!(delivered.0, current.revision);
+        assert_ne!(delivered.1, placeholder);
+        app.event(colored_thumbnail(old, 32))?;
+        app.event(Event::Engine(0, client::Event::State(previous)))?;
+        assert_eq!(app.thumbnails[&target.id], delivered);
+        assert_eq!(store.get_active_thumbnail(), delivered.2);
+
+        assert_eq!(store.get_document_name(), "Uncommitted name");
+        assert_eq!(store.get_bindings(), bindings);
+        let shortcut = bindings.iter().find(|row| row.shortcut).unwrap();
+        assert_eq!(shortcut.target_index as usize, index);
+        let images = store.get_preset_thumbnails();
+        assert_eq!(
+            images.row_data(index).unwrap(),
+            app.thumbnails[&target.id].1
+        );
+        assert_eq!(
+            images.row_data(1 - index).unwrap(),
+            app.thumbnails[&other.id].1
+        );
+        let card = store.get_presets().row_data(index).unwrap();
+        assert_eq!(card.id, target.id.to_string());
+        assert_eq!(card.thumbnail, app.thumbnails[&target.id].1);
+    }
+    Ok(())
+}
+
+#[test]
+fn delayed_recovery_keeps_newer_order_conflicts_and_deletions() -> Result<()> {
+    let ui = test_support::test_window();
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, _commands) = Client::recording_for_test();
+    app.client = client;
+    let original = app.state.presets[0].clone();
+    app.document.open(original.clone())?;
+    app.document.dirty = true;
+    let old = app.state.clone();
+    let recovered = |epoch, action| {
+        Event::Preview(preview::Event::Recovered {
+            epoch,
+            original: original.clone(),
+            changed: original.clone(),
+            state: old.clone(),
+            action,
+        })
+    };
+    let mut current = old.clone();
+    current.revision += 1;
+    current.presets.swap(0, 1);
+    current.presets[1].name = "Newer".into();
+    current.presets[1].revision += 1;
+    current.profiles[0].actions.aim_action = AimAction::TogglePreset {
+        preset: original.id,
+    };
+    app.event(Event::Engine(0, client::Event::State(current.clone())))?;
+    for action in [
+        preview::RecoveryAction::Save,
+        preview::RecoveryAction::Reapply,
+    ] {
+        let error = app.event(recovered(0, action)).unwrap_err();
+        assert!(error.to_string().contains("saved crosshair changed"));
+        assert!(app.document.conflict);
+        assert!(!app.save_requested);
+        assert_eq!(app.document.draft.as_ref(), Some(&original));
+        assert_eq!(app.state, current);
+    }
+
+    // On retry the worker sees the new design. A later reorder alone is safe.
+    let retry = current.clone();
+    current.revision += 1;
+    current.presets.swap(0, 2);
+    app.event(Event::Engine(0, client::Event::State(current.clone())))?;
+    let names = store.get_preset_names();
+    app.event(Event::Preview(preview::Event::Recovered {
+        epoch: 0,
+        original: original.clone(),
+        changed: original.clone(),
+        state: retry,
+        action: preview::RecoveryAction::Reapply,
+    }))?;
+    assert!(!app.document.conflict);
+    assert!(app.save_requested);
+    assert_eq!(app.state, current);
+    assert_eq!(
+        app.document.draft.as_ref().unwrap().revision,
+        current.presets[1].revision
+    );
+    assert_eq!(store.get_preset_names(), names);
+    assert_eq!(names.row_data(1).unwrap(), "Newer");
+    assert_eq!(store.get_aim_target_index(), 1);
+
+    current.revision += 1;
+    current.presets.remove(1);
+    current.profiles[0].selected_preset = current.presets[0].id;
+    current.profiles[0].actions.aim_action = AimAction::default();
+    app.event(Event::Engine(0, client::Event::State(current)))?;
+    let error = app
+        .event(recovered(0, preview::RecoveryAction::Reapply))
+        .unwrap_err();
+    assert!(error.to_string().contains("was deleted"));
+    app.event(recovered(
+        0,
+        preview::RecoveryAction::Export {
+            destination: "draft.png".into(),
+            format: DraftFormat::Png,
+        },
+    ))?;
+    assert!(app.state.preset(original.id).is_none());
+    assert_eq!(store.get_preset_names().row_count(), 2);
+    let error = app
+        .event(recovered(1, preview::RecoveryAction::Reapply))
+        .unwrap_err();
+    assert!(error.to_string().contains("connection changed"));
+    Ok(())
+}
+
 #[test]
 fn saved_card_actions_hide_after_favorite_clicks_and_show_for_keyboard_focus() -> Result<()> {
     use slint::Model;

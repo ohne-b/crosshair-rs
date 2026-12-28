@@ -190,6 +190,7 @@ impl App {
     }
     pub(super) fn reapply_draft(&self) -> Result<()> {
         self.preview.recover(
+            self.connection_epoch,
             self.document
                 .draft
                 .clone()
@@ -218,6 +219,7 @@ impl App {
             },
         )? {
             self.preview.recover(
+                self.connection_epoch,
                 document,
                 preview::RecoveryAction::Export {
                     destination: path,
