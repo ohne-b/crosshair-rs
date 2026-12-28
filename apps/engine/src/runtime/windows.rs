@@ -24,6 +24,32 @@ const DISPLAYS: u32 = WM_APP + 2;
 const SESSION: u32 = WM_APP + 3;
 const POWER: u32 = WM_APP + 4;
 const END_SESSION: u32 = WM_APP + 5;
+
+#[derive(Default)]
+struct Session {
+    locked: bool,
+    disconnected: bool,
+    sleeping: bool,
+}
+
+impl Session {
+    fn display_event(&mut self, message: u32, event: u32) -> Option<bool> {
+        match (message, event) {
+            (DISPLAYS, _) => {}
+            (SESSION, WTS_SESSION_LOCK) => self.locked = true,
+            (SESSION, WTS_SESSION_UNLOCK) => self.locked = false,
+            (SESSION, WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) => self.disconnected = true,
+            (SESSION, WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT) => self.disconnected = false,
+            (POWER, PBT_APMSUSPEND) => self.sleeping = true,
+            (POWER, PBT_APMRESUMEAUTOMATIC) => self.sleeping = false,
+            // User activity can announce the same wake again after an automatic resume.
+            (POWER, PBT_APMRESUMESUSPEND) if self.sleeping => self.sleeping = false,
+            _ => return None,
+        }
+        Some(self.locked || self.disconnected || self.sleeping)
+    }
+}
+
 pub(super) struct Dispatcher(pub(super) HWND);
 impl Drop for Dispatcher {
     fn drop(&mut self) {
@@ -59,6 +85,7 @@ pub(super) fn open_directory(dispatcher: &Dispatcher, root: &std::path::Path) ->
 }
 pub(super) fn dispatch(runtime: &mut Runtime) -> Result<()> {
     let mut message = MSG::default();
+    let mut session = Session::default();
     while !runtime.stopped {
         if let Some(deadline) = runtime.next_gamepad_poll {
             let now = Instant::now();
@@ -138,22 +165,19 @@ pub(super) fn dispatch(runtime: &mut Runtime) -> Result<()> {
                         }
                     }
                 }
-                DISPLAYS => {
-                    runtime.displays();
-                    runtime.refresh();
-                }
-                SESSION | POWER => {
-                    runtime.app.reset_input();
-                    runtime.suspended = if message.message == SESSION {
-                        matches!(message.wParam.0, 4 | 7)
-                    } else {
-                        message.wParam.0 == PBT_APMSUSPEND as usize
+                DISPLAYS | SESSION | POWER => {
+                    let Some(suspended) =
+                        session.display_event(message.message, message.wParam.0 as u32)
+                    else {
+                        continue;
                     };
-                    if !runtime.suspended {
+                    runtime.suspended = suspended;
+                    runtime.displays();
+                    if message.message != DISPLAYS && !suspended {
                         runtime.sample_foreground();
                     }
-                    runtime.displays();
                     runtime.refresh();
+                    runtime.app.changed(None, false);
                 }
                 END_SESSION => {
                     let _ = runtime.save(None, SaveNext::Quit { tray: false });
@@ -345,6 +369,56 @@ impl GameBar {
             center: true,
             status: widget::Status::default(),
             clear_required: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_survives_power_changes_and_wake() {
+        let mut session = Session::default();
+        for (message, event, expected) in [
+            (POWER, PBT_POWERSETTINGCHANGE, None),
+            (SESSION, WTS_SESSION_LOCK, Some(true)),
+            (POWER, PBT_APMPOWERSTATUSCHANGE, None),
+            (SESSION, WTS_SESSION_REMOTE_CONTROL, None),
+            (POWER, PBT_APMSUSPEND, Some(true)),
+            (POWER, PBT_APMRESUMEAUTOMATIC, Some(true)),
+            (POWER, PBT_APMRESUMESUSPEND, None),
+            (SESSION, WTS_SESSION_UNLOCK, Some(false)),
+        ] {
+            assert_eq!(
+                session.display_event(message, event),
+                expected,
+                "{message}:{event}"
+            );
+        }
+    }
+
+    #[test]
+    fn display_changes_refresh_without_clearing_session_or_power_state() {
+        let mut session = Session::default();
+        for (message, event, suspended) in [
+            (DISPLAYS, 0, false),
+            (SESSION, WTS_CONSOLE_DISCONNECT, true),
+            (SESSION, WTS_SESSION_LOCK, true),
+            (SESSION, WTS_SESSION_UNLOCK, true),
+            (DISPLAYS, 0, true),
+            (POWER, PBT_APMSUSPEND, true),
+            (SESSION, WTS_REMOTE_CONNECT, true),
+            (DISPLAYS, 0, true),
+            (POWER, PBT_APMRESUMESUSPEND, false),
+            (SESSION, WTS_REMOTE_DISCONNECT, true),
+            (SESSION, WTS_CONSOLE_CONNECT, false),
+        ] {
+            assert_eq!(
+                session.display_event(message, event),
+                Some(suspended),
+                "{message}:{event}"
+            );
         }
     }
 }
