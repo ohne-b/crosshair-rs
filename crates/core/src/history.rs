@@ -305,13 +305,13 @@ impl History {
         if self.transaction.is_some() {
             return Err(HistoryError::Editing);
         }
-        let Some(entry) = self.undo.back() else {
+        let Some(entry) = self.undo.back_mut() else {
             return Ok(false);
         };
         if !same_content(state, &entry.after) {
             return Err(HistoryError::Conflict);
         }
-        let restored = restore(state, &entry.before, &entry.after)?;
+        let restored = restore(state, &entry.before, &mut entry.after)?;
         let entry = self.undo.pop_back().expect("entry was inspected");
         self.redo.push(entry);
         *state = restored;
@@ -322,13 +322,13 @@ impl History {
         if self.transaction.is_some() {
             return Err(HistoryError::Editing);
         }
-        let Some(entry) = self.redo.last() else {
+        let Some(entry) = self.redo.last_mut() else {
             return Ok(false);
         };
         if !same_content(state, &entry.before) {
             return Err(HistoryError::Conflict);
         }
-        let restored = restore(state, &entry.after, &entry.before)?;
+        let restored = restore(state, &entry.after, &mut entry.before)?;
         let entry = self.redo.pop().expect("entry was inspected");
         self.undo.push_back(entry);
         *state = restored;
@@ -373,8 +373,21 @@ fn insert_asset(state: &mut AppState, id: Id, asset: &Asset) -> Result<(), Histo
 }
 
 fn entry_bytes(before: &AppState, after: &AppState) -> Result<usize, HistoryError> {
+    fn snapshot_bytes(state: &AppState, other: &AppState) -> Result<usize, serde_json::Error> {
+        let mut bytes = serde_json::to_vec(state)?.len();
+        // A removed preset's revision can grow while this entry is retained.
+        for (index, preset) in state.presets.iter().enumerate() {
+            if other.presets.get(index).is_none_or(|p| p.id != preset.id)
+                && other.preset(preset.id).is_none()
+            {
+                bytes += (u64::MAX.ilog10() - preset.revision.max(1).ilog10()) as usize;
+            }
+        }
+        Ok(bytes)
+    }
+
     // Serialized metadata with a conservative allowance for owned Rust containers.
-    Ok((serde_json::to_vec(before)?.len() + serde_json::to_vec(after)?.len()).saturating_mul(2))
+    Ok((snapshot_bytes(before, after)? + snapshot_bytes(after, before)?).saturating_mul(2))
 }
 
 fn same_preset(a: &Preset, b: &Preset) -> bool {
@@ -405,7 +418,7 @@ fn same_content(a: &AppState, b: &AppState) -> bool {
 fn restore(
     current: &AppState,
     source: &AppState,
-    expected: &AppState,
+    expected: &mut AppState,
 ) -> Result<AppState, HistoryError> {
     let mut restored = source.clone();
     restored.settings = current.settings.clone();
@@ -449,6 +462,13 @@ fn restore(
         }
     }
     validate_state(&restored)?;
+    // same_content matched IDs in order. Remember the last live revision on
+    // the side that will recreate each removed preset on the reverse step.
+    for (saved, live) in expected.presets.iter_mut().zip(&current.presets) {
+        if restored.preset(live.id).is_none() {
+            saved.revision = saved.revision.max(live.revision);
+        }
+    }
     Ok(restored)
 }
 
@@ -769,18 +789,80 @@ mod tests {
     }
 
     #[test]
+    fn recreating_a_preset_rejects_edits_based_on_its_previous_contents() {
+        let mut state = AppState::default();
+        let mut history = History::default();
+        let before = state.clone();
+        let preset = Preset::new("Original");
+        let id = preset.id;
+        state.presets.push(preset);
+        state.revision += 1;
+        history.record(&before, &state).unwrap();
+        history.begin(&state, id, 0).unwrap();
+        let mut edit = state.preset(id).unwrap().clone();
+        edit.name = "Edited".into();
+        let stale = history.update(&mut state, edit, 0).unwrap();
+        history.end(&state).unwrap();
+
+        assert!(history.undo(&mut state).unwrap());
+        let last = state.preset(id).unwrap().revision;
+        assert!(history.undo(&mut state).unwrap());
+        assert!(state.preset(id).is_none());
+        assert!(history.redo(&mut state).unwrap());
+        assert_eq!(state.preset(id).unwrap().name, "Original");
+        assert!(matches!(
+            history.begin(&state, id, stale),
+            Err(HistoryError::Conflict)
+        ));
+        assert!(state.preset(id).unwrap().revision > last);
+        assert!(history.redo(&mut state).unwrap());
+        assert_eq!(state.preset(id).unwrap().name, "Edited");
+    }
+
+    #[test]
     fn deletion_undo_restores_references_and_order() {
         let mut state = AppState::default();
+        state.presets[0].revision = 99;
         let before = state.clone();
         let deleted = state.presets.remove(0);
+        state.profiles[0].selected_preset = state.presets[0].id;
+        let budget = entry_bytes(&before, &state).unwrap();
+        let mut history = History::with_budget(budget);
+        history.record(&before, &state).unwrap();
+        let mut last = deleted.revision;
+        for _ in 0..3 {
+            assert!(history.undo(&mut state).unwrap());
+            assert_eq!(state.presets[0].id, deleted.id);
+            assert_eq!(state.profiles[0].selected_preset, deleted.id);
+            assert!(state.presets[0].revision > last);
+            assert_eq!(state.presets[1].revision, before.presets[1].revision);
+            last = state.presets[0].revision;
+            assert!(history.redo(&mut state).unwrap());
+            assert!(state.preset(deleted.id).is_none());
+            let entry = history.undo.back().unwrap();
+            assert!(entry_bytes(&entry.before, &entry.after).unwrap() <= budget);
+        }
+    }
+
+    #[test]
+    fn exhausted_revision_does_not_consume_the_restore() {
+        let mut state = AppState::default();
+        state.presets[0].revision = u64::MAX - 1;
+        let before = state.clone();
+        state.presets.remove(0);
         state.profiles[0].selected_preset = state.presets[0].id;
         let mut history = History::default();
         history.record(&before, &state).unwrap();
         history.undo(&mut state).unwrap();
-        assert_eq!(state.presets[0].id, deleted.id);
-        assert_eq!(state.profiles[0].selected_preset, deleted.id);
         history.redo(&mut state).unwrap();
-        assert!(state.preset(deleted.id).is_none());
+        let removed = state.clone();
+        assert!(matches!(
+            history.undo(&mut state),
+            Err(HistoryError::RevisionExhausted)
+        ));
+        assert_eq!(state, removed);
+        assert!(history.can_undo());
+        assert!(!history.can_redo());
     }
 
     #[test]
