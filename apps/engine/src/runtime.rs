@@ -483,11 +483,7 @@ impl Runtime {
                     if let Some(next) = self.take_close_request()
                         && let Err(error) = self.save(None, next)
                     {
-                        let message = error.to_string();
-                        if matches!(next, SaveNext::Quit { tray: true }) {
-                            self.tray.save_error(&message);
-                        }
-                        self.app.save_failed(message);
+                        self.close_rejected(next, error);
                     }
                     let _ = self.queue(
                         Job::ClearCaches,
@@ -749,6 +745,15 @@ impl Runtime {
         }
     }
 
+    fn close_rejected(&mut self, next: SaveNext, error: anyhow::Error) {
+        let message = error.to_string();
+        if matches!(next, SaveNext::Quit { tray: true }) {
+            self.tray.save_error(&message);
+        }
+        // Keep the recovery diagnosis and any scheduled autosave intact.
+        self.app.status.save_error.get_or_insert(message);
+    }
+
     fn tray_action(&mut self, action: tray::Action) {
         if self.frozen {
             return;
@@ -772,9 +777,10 @@ impl Runtime {
                     self.app.changed(None, false);
                 }
             }
-            tray::Action::Quit | tray::Action::RetryQuit => {
-                if let Err(error) = self.request_close(SaveNext::Quit { tray: true }) {
-                    self.tray.save_error(&error.to_string());
+            tray::Action::Quit | tray::Action::RetryQuit if self.close_request.is_none() => {
+                let next = SaveNext::Quit { tray: true };
+                if let Err(error) = self.request_close(next) {
+                    self.close_rejected(next, error);
                 }
             }
             tray::Action::DiscardQuit => self.begin_shutdown(),

@@ -580,6 +580,8 @@ impl Runtime {
         )?;
         self.app.save_at = None;
         if !matches!(next, SaveNext::None) {
+            // A session shutdown can supersede an unanswered editor prompt.
+            self.take_close_request();
             self.frozen = true;
             self.app.reset_input();
         }
@@ -611,6 +613,7 @@ impl Runtime {
     }
 
     pub(super) fn begin_shutdown(&mut self) {
+        self.take_close_request();
         self.frozen = true;
         self.shutdown_pending = true;
         self.app.reset_input();
