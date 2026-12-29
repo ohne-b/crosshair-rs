@@ -623,6 +623,19 @@ impl<'de> Visitor<'de> for PortableSeed<'_> {
     }
 }
 
+fn asset_index_bytes(previous: usize, metadata: &Asset) -> Result<usize> {
+    // Compact AppState.assets uses a quoted hyphenated UUID and a colon.
+    // Count both braces on the first entry and one comma thereafter.
+    let key = 36 + 3;
+    let delimiters = if previous == 0 { 2 } else { 1 };
+    let bytes = previous + delimiters + key + serde_json::to_vec(metadata)?.len();
+    ensure!(
+        bytes <= MAX_CONFIG_BYTES,
+        "Embedded asset index exceeds 8 MiB"
+    );
+    Ok(bytes)
+}
+
 struct AssetSeed<'a> {
     store: &'a Store,
     renderer: &'a mut Renderer,
@@ -661,11 +674,7 @@ impl<'de> Visitor<'de> for AssetSeed<'_> {
                 );
                 let bytes = STANDARD.decode(record.data)?;
                 let (data, metadata) = assets::inspect(Arc::from(bytes), self.renderer)?;
-                metadata_bytes += serde_json::to_vec(&metadata)?.len() + 64;
-                ensure!(
-                    metadata_bytes <= MAX_CONFIG_BYTES,
-                    "Embedded asset index exceeds 8 MiB"
-                );
+                metadata_bytes = asset_index_bytes(metadata_bytes, &metadata)?;
                 let path = self.store.staging_path(Id::new_v4());
                 let mut file = OpenOptions::new()
                     .write(true)
@@ -685,6 +694,31 @@ impl<'de> Visitor<'de> for AssetSeed<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_index_charges_the_compact_asset_map_size() -> Result<()> {
+        let asset = Asset {
+            sha256: "a".repeat(64),
+            kind: crosshair_core::AssetKind::Svg,
+            source_bytes: 100,
+            width: 8,
+            height: 6,
+        };
+        let mut map = BTreeMap::from([(Id::new_v4(), &asset)]);
+        let first = serde_json::to_vec(&map)?.len();
+        assert_eq!(asset_index_bytes(0, &asset)?, first);
+        map.insert(Id::new_v4(), &asset);
+        let next = serde_json::to_vec(&map)?.len() - first;
+        let previous = MAX_CONFIG_BYTES - next;
+        assert_eq!(asset_index_bytes(previous, &asset)?, MAX_CONFIG_BYTES);
+        assert_eq!(
+            asset_index_bytes(previous + 1, &asset)
+                .unwrap_err()
+                .to_string(),
+            "Embedded asset index exceeds 8 MiB"
+        );
+        Ok(())
+    }
 
     #[test]
     fn extracted_image_rejects_same_size_substitution() -> Result<()> {
