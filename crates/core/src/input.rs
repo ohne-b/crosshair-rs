@@ -583,6 +583,13 @@ mod tests {
     use super::*;
     use crate::Binding;
 
+    fn release(press: InputEvent) -> InputEvent {
+        InputEvent {
+            down: false,
+            ..press
+        }
+    }
+
     fn mouse(button: u8, device: u64, down: bool) -> InputEvent {
         InputEvent {
             device,
@@ -630,63 +637,29 @@ mod tests {
                 .animation_events,
             [movement(true)]
         );
-        assert!(
-            input
-                .handle(event(0x11, true), 1, &mut state)
-                .animation_events
-                .is_empty()
-        );
-        assert!(
-            input
-                .handle(event(0x1e, true), 2, &mut state)
-                .animation_events
-                .is_empty()
-        );
-        assert!(
-            input
-                .handle(event(0x1f, true), 3, &mut state)
-                .animation_events
-                .is_empty()
-        );
-        assert!(
-            input
-                .handle(event(0x11, false), 4, &mut state)
-                .animation_events
-                .is_empty()
-        );
         let second = InputEvent {
             device: 2,
             ..event(0x1e, true)
         };
-        assert!(
-            input
-                .handle(second, 5, &mut state)
-                .animation_events
-                .is_empty()
-        );
-        assert!(
-            input
-                .handle(event(0x1e, false), 6, &mut state)
-                .animation_events
-                .is_empty()
-        );
-        assert!(
-            input
-                .handle(event(0x1f, false), 7, &mut state)
-                .animation_events
-                .is_empty()
-        );
+        for (time, input_event) in [
+            (1, event(0x11, true)),
+            (2, event(0x1e, true)),
+            (3, event(0x1f, true)),
+            (4, event(0x11, false)),
+            (5, second),
+            (6, event(0x1e, false)),
+            (7, event(0x1f, false)),
+        ] {
+            let outcome = input.handle(input_event, time, &mut state);
+            assert!(
+                outcome.animation_events.is_empty(),
+                "time {time}, {input_event:?}"
+            );
+        }
         assert!(input.held(AnimationTrigger::Movement));
         assert_eq!(
             input
-                .handle(
-                    InputEvent {
-                        down: false,
-                        ..second
-                    },
-                    8,
-                    &mut state
-                )
+                .handle(release(second), 8, &mut state)
                 .animation_events,
             [movement(false)]
         );
@@ -853,43 +826,22 @@ mod tests {
         input.handle(second, 4, &mut state);
         assert!(
             !input
-                .handle(
-                    InputEvent {
-                        down: false,
-                        ..hide
-                    },
-                    5,
-                    &mut state
-                )
+                .handle(release(hide), 5, &mut state)
                 .presentation_changed
         );
         assert!(
             input
-                .handle(
-                    InputEvent {
-                        down: false,
-                        ..shift
-                    },
-                    6,
-                    &mut state
-                )
+                .handle(release(shift), 6, &mut state)
                 .presentation_changed
         );
         assert!(input.presentation(&state).unwrap().visible);
         input.handle(shift, 7, &mut state);
         assert!(input.presentation(&state).unwrap().visible);
-        input.handle(
-            InputEvent {
-                down: false,
-                ..second
-            },
-            8,
-            &mut state,
-        );
+        input.handle(release(second), 8, &mut state);
         input.handle(hide, 9, &mut state);
         assert!(!input.presentation(&state).unwrap().visible);
         input.reset();
-        input.handle(InputEvent { down: false, ..aim }, 10, &mut state);
+        input.handle(release(aim), 10, &mut state);
         input.handle(aim, 11, &mut state);
         assert!(!input.handle(hide, 12, &mut state).presentation_changed);
         assert!(input.presentation(&state).unwrap().visible);
@@ -994,25 +946,14 @@ mod tests {
         let mut input = InputState::default();
         let mut state = AppState::default();
         input.begin_capture(0, InputSource::KeyboardMouse);
-        let mouse = InputEvent {
-            device: 2,
-            key: InputKey::Mouse { button: 1 },
-            down: true,
-        };
+        let press = mouse(1, 2, true);
         assert!(matches!(
-            input.handle(mouse, 1, &mut state).capture,
+            input.handle(press, 1, &mut state).capture,
             Some(CaptureOutcome::Captured(_))
         ));
         assert!(!input.capturing());
         assert!(input.mouse_buttons_held());
-        input.handle(
-            InputEvent {
-                down: false,
-                ..mouse
-            },
-            2,
-            &mut state,
-        );
+        input.handle(release(press), 2, &mut state);
         assert!(!input.mouse_buttons_held());
         input.begin_capture(3, InputSource::KeyboardMouse);
         assert!(matches!(
@@ -1025,25 +966,14 @@ mod tests {
     fn profile_reset_tracks_held_mouse_until_release_or_removal() {
         let mut input = InputState::default();
         let mut state = AppState::default();
-        let mouse = InputEvent {
-            device: 2,
-            key: InputKey::Mouse { button: 1 },
-            down: true,
-        };
-        input.handle(mouse, 0, &mut state);
+        let press = mouse(1, 2, true);
+        input.handle(press, 0, &mut state);
         input.reset();
         assert!(input.mouse_buttons_held());
-        input.handle(
-            InputEvent {
-                down: false,
-                ..mouse
-            },
-            1,
-            &mut state,
-        );
+        input.handle(release(press), 1, &mut state);
         assert!(!input.mouse_buttons_held());
-        input.handle(mouse, 2, &mut state);
-        input.remove_device(InputSource::KeyboardMouse, mouse.device);
+        input.handle(press, 2, &mut state);
+        input.remove_device(InputSource::KeyboardMouse, press.device);
         assert!(!input.mouse_buttons_held());
     }
 
@@ -1051,17 +981,10 @@ mod tests {
     fn a_failed_shutdown_does_not_leave_mouse_releases_or_keys_stuck() {
         let mut input = InputState::default();
         let mut state = AppState::default();
-        let mouse = InputEvent {
-            device: 2,
-            key: InputKey::Mouse { button: 1 },
-            down: true,
-        };
-        input.handle(mouse, 0, &mut state);
+        let press = mouse(1, 2, true);
+        input.handle(press, 0, &mut state);
         input.reset();
-        input.observe_suspended(InputEvent {
-            down: false,
-            ..mouse
-        });
+        input.observe_suspended(release(press));
         assert!(!input.mouse_buttons_held());
         input.begin_capture(1, InputSource::KeyboardMouse);
         assert!(matches!(
@@ -1134,23 +1057,12 @@ mod tests {
             BindingAction::ToggleVisibility,
         ));
         let mut input = InputState::default();
-        let mouse = InputEvent {
-            device: 2,
-            key: InputKey::Mouse { button: 1 },
-            down: true,
-        };
-        input.handle(mouse, 0, &mut state);
+        let press = mouse(1, 2, true);
+        input.handle(press, 0, &mut state);
         input.begin_capture(1, InputSource::KeyboardMouse);
         assert!(
             input
-                .handle(
-                    InputEvent {
-                        down: false,
-                        ..mouse
-                    },
-                    2,
-                    &mut state
-                )
+                .handle(release(press), 2, &mut state)
                 .capture
                 .is_none()
         );
@@ -1199,25 +1111,14 @@ mod tests {
             BindingAction::ToggleVisibility,
         ));
         let mut input = InputState::default();
-        input.handle(
-            InputEvent {
-                device: 1,
-                key,
-                down: true,
-            },
-            0,
-            &mut state,
-        );
+        let pulse = InputEvent {
+            device: 1,
+            key,
+            down: true,
+        };
+        input.handle(pulse, 0, &mut state);
         assert!(!state.base_visible);
-        input.handle(
-            InputEvent {
-                device: 1,
-                key,
-                down: true,
-            },
-            1,
-            &mut state,
-        );
+        input.handle(pulse, 1, &mut state);
         assert!(state.base_visible);
     }
 
@@ -1263,22 +1164,8 @@ mod tests {
         input.observe_suspended(trigger); // Already down when the controller opened.
         input.handle(event(0x2a, true), 1, &mut state);
         assert!(input.handle(button, 2, &mut state).capture.is_none());
-        input.handle(
-            InputEvent {
-                down: false,
-                ..trigger
-            },
-            3,
-            &mut state,
-        );
-        input.handle(
-            InputEvent {
-                down: false,
-                ..button
-            },
-            4,
-            &mut state,
-        );
+        input.handle(release(trigger), 3, &mut state);
+        input.handle(release(button), 4, &mut state);
         assert_eq!(
             input.handle(button, 5, &mut state).capture,
             Some(CaptureOutcome::Captured(InputChord::gamepad(
@@ -1287,14 +1174,7 @@ mod tests {
         );
         input.handle(button, 6, &mut state);
         assert!(state.base_visible);
-        input.handle(
-            InputEvent {
-                down: false,
-                ..button
-            },
-            7,
-            &mut state,
-        );
+        input.handle(release(button), 7, &mut state);
         input.handle(button, 8, &mut state);
         assert!(!state.base_visible);
 
@@ -1347,14 +1227,7 @@ mod tests {
                 Some(expected)
             );
             input.handle(event(scan, false), 2, &mut state);
-            input.handle(
-                InputEvent {
-                    down: false,
-                    ..trigger
-                },
-                3,
-                &mut state,
-            );
+            input.handle(release(trigger), 3, &mut state);
         }
         input.begin_capture(0, InputSource::Controller);
         assert_eq!(
