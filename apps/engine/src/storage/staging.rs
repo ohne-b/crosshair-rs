@@ -291,6 +291,20 @@ impl Store {
             .filter(|id| !previous_adoptions.contains(id))
             .copied()
             .collect();
+        #[cfg(target_os = "linux")]
+        let result = result.and_then(|staged| {
+            use std::os::unix::fs::OpenOptionsExt;
+            if !new_adoptions.is_empty() {
+                // Sync new filenames before a snapshot can reference the images.
+                OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(self.root.join("assets"))
+                    .and_then(|directory| directory.sync_all())
+                    .context("Could not sync the image directory")?;
+            }
+            Ok(staged)
+        });
         for id in new_adoptions {
             if result.is_ok() {
                 self.pending_assets.borrow_mut().insert(id, Some(owner));
