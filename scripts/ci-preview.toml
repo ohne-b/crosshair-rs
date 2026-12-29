@@ -1,0 +1,9 @@
+# Keep dependencies on main's release profile so PR packages can reuse them.
+# Skip optimization only for the workspace crates rebuilt on every runner.
+[profile.release.package]
+crosshair-core.opt-level = 0
+crosshair-editor.opt-level = 0
+crosshair-engine.opt-level = 0
+crosshair-platform.opt-level = 0
+crosshair-renderer.opt-level = 0
+crosshair-sharecodes.opt-level = 0
