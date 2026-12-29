@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.11.0-rc.1](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.11.0-rc.1) 2026-12-29
+
+- feat: Run CrosshairRS on Linux with native support for KDE Plasma on Wayland and composited X11. ([#119](https://github.com/ohne-b/crosshair-rs/pull/119))
+- perf: Update library thumbnails in place when you edit a preset. ([#132](https://github.com/ohne-b/crosshair-rs/pull/132))
+- perf: Avoid copying unchanged freehand strokes when editing layer properties. ([#131](https://github.com/ohne-b/crosshair-rs/pull/131))
+- perf: Limit rendering work for layer effects to the area around each shape. ([#128](https://github.com/ohne-b/crosshair-rs/pull/128))
+- fix: Keep CrosshairRS sharing codes out of game-specific exports. ([#134](https://github.com/ohne-b/crosshair-rs/pull/134))
+- fix: End animations at the exact target value. ([#143](https://github.com/ohne-b/crosshair-rs/pull/143))
+- fix: Keep Windows input suspended until every reason for suspension clears. ([#146](https://github.com/ohne-b/crosshair-rs/pull/146))
+- fix: Prevent edits during shutdown when an earlier save fails. ([#140](https://github.com/ohne-b/crosshair-rs/pull/140))
+- fix: Reject an import if its contents changed after preview. ([#137](https://github.com/ohne-b/crosshair-rs/pull/137))
+- fix: Restore the same backup that passed validation, even if the source file changes. ([#138](https://github.com/ohne-b/crosshair-rs/pull/138))
+- fix: Allow large portable backups whose embedded image metadata fits the library size limit. ([#147](https://github.com/ohne-b/crosshair-rs/pull/147))
+- fix: Recover libraries that have reached the image limit. ([#148](https://github.com/ohne-b/crosshair-rs/pull/148))
+- fix: Keep damaged Windows update records for recovery without blocking startup. ([#144](https://github.com/ohne-b/crosshair-rs/pull/144))
+
 ## [v0.10.0](https://github.com/ohne-b/crosshair-rs/releases/tag/v0.10.0) 2026-12-21
 
 - feat: Preview your crosshair at actual size on four CS2 maps, a solid color, a checkerboard or your own screenshot. ([#118](https://github.com/ohne-b/crosshair-rs/pull/118))
