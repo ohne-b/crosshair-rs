@@ -940,7 +940,7 @@ fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{click, key, test_window};
+    use super::test_support::{click, key, pointer, test_window};
     use super::*;
     use slint::platform::{Key, WindowEvent};
 
@@ -1068,19 +1068,13 @@ mod tests {
             store.set_pending_shortcut("new-shortcut".into());
             store.set_capture_id("new-shortcut".into());
             events.borrow_mut().clear();
-            let position = slint::LogicalPosition::new(delete_x, y + height / 2.0);
+            let delete_y = y + height / 2.0;
             if before_press {
                 store.set_capture_id("".into());
             }
-            ui.window().dispatch_event(WindowEvent::PointerPressed {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
+            pointer(&ui, 0, delete_x, delete_y);
             store.set_capture_id("".into());
-            ui.window().dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: slint::platform::PointerEventButton::Left,
-            });
+            pointer(&ui, 2, delete_x, delete_y);
             assert_eq!(
                 *events.borrow(),
                 [("discard-shortcut".into(), "new-shortcut".into())]
