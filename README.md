@@ -12,7 +12,18 @@
   <a href="https://github.com/ohne-b/crosshair-rs/releases/latest"><img src="https://img.shields.io/github/v/release/ohne-b/crosshair-rs?label=Download&amp;color=F97316&amp;style=flat-square&amp;logo=github" alt="Download the latest stable crosshair-rs release for Windows 11 x64"></a>
 </p>
 
-![crosshair-rs dashboard showing the Browse crosshair collection](.github/assets/crosshairs.webp)
+![The crosshair-rs editor with an orange crosshair and controls for its shape and size](.github/assets/crosshairs.webp)
+
+<details>
+<summary><strong>More screenshots (3)</strong></summary>
+
+![Previewing the crosshair on Mirage in Counter-Strike](.github/assets/preview-mirage.webp)
+
+<p>
+  <a href=".github/assets/presets.webp"><img src=".github/assets/presets.webp" width="49%" alt="Browsing Counter-Strike crosshair presets"></a>
+  <a href=".github/assets/animation.webp"><img src=".github/assets/animation.webp" width="49%" alt="Adjusting the firing animation of a layered crosshair"></a>
+</p>
+</details>
 
 Create layered crosshairs, save presets and switch them with keyboard or mouse
 shortcuts. Close the editor to leave the overlay running.
