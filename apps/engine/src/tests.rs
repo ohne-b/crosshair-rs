@@ -12,6 +12,13 @@ fn application() -> Result<(tempfile::TempDir, Store, App)> {
     Ok((directory, store, app))
 }
 
+fn keyboard_mouse_capture(token: Id) -> Command {
+    Command::BeginCapture {
+        source: InputSource::KeyboardMouse,
+        token,
+    }
+}
+
 #[test]
 fn owner_update_status_does_not_depend_on_space_in_the_event_queue() -> Result<()> {
     use crosshair_core::protocol::{UpdatePhase, UpdateStatus};
@@ -445,13 +452,7 @@ fn saved_selection_and_hotkeys_replace_browse_even_for_the_same_saved_id() -> Re
         down: false,
         ..event
     });
-    app.command(
-        owner,
-        Command::BeginCapture {
-            source: InputSource::KeyboardMouse,
-            token: Id::new_v4(),
-        },
-    )?;
+    app.command(owner, keyboard_mouse_capture(Id::new_v4()))?;
     app.input(event);
     assert_eq!(app.status().selected_preset, Some(browse));
     app.command(owner, Command::SelectPreset { preset: saved })?;
@@ -558,13 +559,7 @@ fn status_notifications_advance_independently_of_persistent_state() -> Result<()
 fn capture_cancel_is_idempotent_but_cannot_cancel_another_owner() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let owner = Id::new_v4();
-    app.command(
-        owner,
-        Command::BeginCapture {
-            source: InputSource::KeyboardMouse,
-            token: Id::nil(),
-        },
-    )?;
+    app.command(owner, keyboard_mouse_capture(Id::nil()))?;
     assert!(
         app.command(Id::new_v4(), Command::CancelCapture { token: Id::nil() })
             .is_err()
@@ -838,13 +833,7 @@ fn failed_save_retains_memory_and_does_not_create_an_idle_retry_loop() -> Result
 fn selection_cancels_capture_and_allows_a_new_capture() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let owner = Id::new_v4();
-    app.command(
-        owner,
-        Command::BeginCapture {
-            source: InputSource::KeyboardMouse,
-            token: Id::nil(),
-        },
-    )?;
+    app.command(owner, keyboard_mouse_capture(Id::nil()))?;
     app.command(
         owner,
         Command::SelectPreset {
@@ -852,13 +841,7 @@ fn selection_cancels_capture_and_allows_a_new_capture() -> Result<()> {
         },
     )?;
     assert!(!app.input.capturing());
-    app.command(
-        owner,
-        Command::BeginCapture {
-            source: InputSource::KeyboardMouse,
-            token: Id::nil(),
-        },
-    )?;
+    app.command(owner, keyboard_mouse_capture(Id::nil()))?;
     assert!(app.input.capturing());
     Ok(())
 }
@@ -869,21 +852,9 @@ fn stale_cancel_does_not_stop_a_replacement_capture() -> Result<()> {
     let owner = Id::new_v4();
     let old = Id::new_v4();
     let current = Id::new_v4();
-    app.command(
-        owner,
-        Command::BeginCapture {
-            source: InputSource::KeyboardMouse,
-            token: old,
-        },
-    )?;
+    app.command(owner, keyboard_mouse_capture(old))?;
     app.command(owner, Command::CancelCapture { token: old })?;
-    app.command(
-        owner,
-        Command::BeginCapture {
-            source: InputSource::KeyboardMouse,
-            token: current,
-        },
-    )?;
+    app.command(owner, keyboard_mouse_capture(current))?;
     app.command(owner, Command::CancelCapture { token: old })?;
     assert!(app.input.capturing());
     assert_eq!(app.capture_owner, Some((owner, current)));
@@ -896,11 +867,7 @@ fn stale_cancel_does_not_stop_a_replacement_capture() -> Result<()> {
 fn visibility_toggle_releases_the_capture_lease_and_editor_modifiers() -> Result<()> {
     let (_directory, _store, mut app) = application()?;
     let owner = Id::new_v4();
-    let begin = || Command::BeginCapture {
-        source: InputSource::KeyboardMouse,
-        token: Id::new_v4(),
-    };
-    app.command(owner, begin())?;
+    app.command(owner, keyboard_mouse_capture(Id::new_v4()))?;
     #[cfg(target_os = "linux")]
     app.input(InputEvent {
         device: crate::app::EDITOR_INPUT,
@@ -909,7 +876,7 @@ fn visibility_toggle_releases_the_capture_lease_and_editor_modifiers() -> Result
     });
     app.command(Id::nil(), Command::ToggleVisibility)?;
     assert_eq!(app.capture_owner, None);
-    app.command(owner, begin())?;
+    app.command(owner, keyboard_mouse_capture(Id::new_v4()))?;
     assert!(app.input.capturing());
     app.input(InputEvent {
         device: 42,
