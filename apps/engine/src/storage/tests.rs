@@ -299,19 +299,18 @@ fn staging_is_owned_bounded_and_removed_on_disconnect_or_failure() -> Result<()>
     assert!(store.stage_begin(owner, StagingPurpose::Image).is_err());
     assert_eq!(store.disconnect(owner)?, 4);
     assert_eq!(fs::read_dir(directory.path().join("staging"))?.count(), 0);
-    let stage = store.stage_begin(owner, StagingPurpose::Import { replace: false })?;
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&stage.path)?
-        .set_len(MAX_PORTABLE_BYTES + 1)?;
-    assert_eq!(
-        store
+    for replace in [false, true] {
+        let stage = store.stage_begin(owner, StagingPurpose::Import { replace })?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&stage.path)?
+            .set_len(MAX_PORTABLE_BYTES + 1)?;
+        let error = store
             .stage_commit(owner, stage.token, None, &state, &mut renderer)
-            .unwrap_err()
-            .to_string(),
-        "Transfer exceeds its size limit"
-    );
-    assert!(!stage.path.exists());
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Transfer exceeds its size limit");
+        assert!(!stage.path.exists());
+    }
     Ok(())
 }
 
@@ -1066,16 +1065,6 @@ fn near_limit_portable_backup_round_trip() -> Result<()> {
     assert_eq!(restored.assets.len(), 48);
     target.save(&restored)?;
     assert_eq!(target.load()?, restored);
-    fs::OpenOptions::new()
-        .append(true)
-        .open(&path)?
-        .write_all(b" ")?;
-    assert_eq!(
-        import_file(&mut target, &restored, &mut renderer, &path, true)
-            .unwrap_err()
-            .to_string(),
-        "Transfer exceeds its size limit"
-    );
     assert_eq!(fs::read_dir(target_dir.path().join("staging"))?.count(), 0);
     Ok(())
 }
