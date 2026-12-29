@@ -14,8 +14,8 @@ RequestExecutionLevel user
 ManifestSupportedOS all
 ManifestDPIAware true
 CRCCheck force
-!ifdef UPGRADE_FIXTURE
-; Only the synthetic previous version trades size for faster test setup.
+!ifdef FAST_COMPRESSION
+; PR previews and the synthetic upgrade fixture trade size for faster setup tests.
 SetCompressor /SOLID zlib
 !else
 SetCompressor /SOLID lzma

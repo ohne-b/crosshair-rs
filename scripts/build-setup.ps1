@@ -92,7 +92,9 @@ $defines.DESKTOP_MSI = Join-Path $stage 'desktop.msi'
 $defines.MSI_HASH = (Get-FileHash -LiteralPath $defines.DESKTOP_MSI).Hash.ToLowerInvariant()
 $defines.GAMEBAR_SETUP = $gameBar.FullName
 $defines.GAMEBAR_HASH = (Get-FileHash -LiteralPath $gameBar.FullName).Hash.ToLowerInvariant()
-if ($UpgradeFixture) { $defines.UPGRADE_FIXTURE = 1 }
+if ($UpgradeFixture -or ($Preview -and $env:GITHUB_EVENT_NAME -eq 'pull_request')) {
+    $defines.FAST_COMPRESSION = 1
+}
 Write-NsisConfig $configPath $defines
 & $nsis /V2 "/DCONFIG=$configPath" (Join-Path $source 'setup.nsi')
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath $Output -PathType Leaf)) { throw 'Windows setup build failed.' }
