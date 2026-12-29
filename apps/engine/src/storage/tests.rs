@@ -835,6 +835,8 @@ fn staged_document_rejects_wrong_target_or_revision_without_replacing_state() ->
 
 #[test]
 fn explicit_reset_and_recovery_export_preserve_unreadable_originals() -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
     let directory = tempfile::tempdir()?;
     let exports = tempfile::tempdir()?;
     let store = Store::open(directory.path())?;
@@ -844,11 +846,20 @@ fn explicit_reset_and_recovery_export_preserve_unreadable_originals() -> Result<
         ..Default::default()
     };
     fs::write(directory.path().join("state.json"), b"{damaged-original")?;
+    fs::write(directory.path().join("state.backup.json"), b"old backup")?;
+    let retained = Id::new_v4();
+    fs::write(store.asset_path(retained), b"unreferenced image")?;
     let path = exports.path().join("recovery.json");
     store.export(&state, ExportKind::Recovery, &path, &mut renderer)?;
     let exported: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
     assert_eq!(exported["format"], "crosshair-rs-recovery");
     assert_eq!(exported["files"][0]["path"], "state.json");
+    assert_eq!(exported["files"][1]["path"], "state.backup.json");
+    assert_eq!(exported["files"][2]["path"], format!("assets/{retained}"));
+    assert_eq!(
+        exported["files"][2]["data"],
+        STANDARD.encode(b"unreferenced image")
+    );
     let reset = store.reset(&state)?;
     assert_eq!(reset.revision, 43);
     assert_eq!(store.load()?, reset);
@@ -859,6 +870,14 @@ fn explicit_reset_and_recovery_export_preserve_unreadable_originals() -> Result<
     assert_eq!(
         fs::read(preserved.path().join("state.json"))?,
         b"{damaged-original"
+    );
+    assert_eq!(
+        fs::read(preserved.path().join("state.backup.json"))?,
+        b"old backup"
+    );
+    assert_eq!(
+        fs::read(preserved.path().join("assets").join(retained.to_string()))?,
+        b"unreferenced image"
     );
     assert_eq!(
         serde_json::from_slice::<AppState>(&fs::read(preserved.path().join("ram-state.json"))?)?,
