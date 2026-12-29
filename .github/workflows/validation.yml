@@ -75,9 +75,6 @@ jobs:
           CROSSHAIR_UPDATE_PUBLIC_KEY: ${{ github.event_name != 'pull_request' && vars.CROSSHAIR_UPDATE_PUBLIC_KEY || '' }}
         run: |
           unset LD_LIBRARY_PATH
-          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
-            export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=0
-          fi
           bash scripts/package-linux.sh
           bash scripts/test-linux.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -172,12 +169,6 @@ jobs:
           if ($LASTEXITCODE) { throw 'Maintenance dependency restore failed.' }
           $configured = !!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -and !!$env:CROSSHAIR_PACKAGE_PUBLISHER
           if (!!$env:CROSSHAIR_UPDATE_PUBLIC_KEY -ne !!$env:CROSSHAIR_PACKAGE_PUBLISHER) { throw 'Configure both public release variables, or neither.' }
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            # Keep release-mode behavior but skip expensive optimization for Preview.
-            $env:CARGO_PROFILE_RELEASE_LTO = 'off'
-            $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
-            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '0'
-          }
           ./scripts/package-windows.ps1 -BinaryDirectory target/cargo/release -OutputDirectory target/validated -ReleaseCandidate:$configured
           ./scripts/test-installer.ps1 -ArtifactDirectory target/validated
           # Exercise unmanaged per-user MSI installs on the disposable Windows Server runner.

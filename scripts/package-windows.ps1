@@ -44,6 +44,9 @@ if (!$SkipBuild) {
         $env:CXXFLAGS = "$previousCxxFlags -DSDL_FILE=__FUNCTION__".Trim()
         $cargoArgs = @('build', '--locked', '--workspace')
         if ($Configuration -eq 'Release') { $cargoArgs += '--release' }
+        if (!$ReleaseCandidate -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $cargoArgs += '--config', 'scripts/ci-preview.toml'
+        }
         if ($Offline) { $cargoArgs += '--offline' }
         & cargo @cargoArgs
         if ($LASTEXITCODE -ne 0) { throw 'Rust build failed.' }

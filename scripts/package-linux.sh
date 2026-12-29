@@ -23,7 +23,11 @@ fi
 
 export LIBRARY_PATH="$PWD/target/linux-sdl/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"$'\x1f'"--remap-path-prefix=$PWD=."
-cargo build --locked --release -p crosshair-engine -p crosshair-editor
+profile=()
+if [[ $CROSSHAIR_LINUX_CHANNEL == preview && ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
+    profile=(--config scripts/ci-preview.toml)
+fi
+cargo build --locked --release "${profile[@]}" -p crosshair-engine -p crosshair-editor
 install -d "$bin" "$app/usr/bin" "$docs/Licenses" "$share/kwin/scripts"
 install -m 755 "${CARGO_TARGET_DIR:-target}"/release/crosshair-{engine,editor} "$bin"
 install -m 644 target/linux-sdl/lib/libSDL3.so.0 "$bin"
