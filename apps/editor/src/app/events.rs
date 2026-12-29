@@ -88,7 +88,7 @@ impl App {
                 if (self.group_ending
                     || (self.group_open && self.finish_group)
                     || (self.finish_group && self.preview_pending))
-                    && !matches!(&event, UiEvent::Action(action, _) if action.starts_with("window-") || matches!(action.as_str(), "navigate" | "dismiss-error" | "modal-cancel" | "capture-cancel" | "reconnect")) =>
+                    && !matches!(&event, UiEvent::Action(action, _) if action.starts_with("window-") || matches!(action.as_str(), "navigate" | "dismiss-error" | "modal-cancel" | "reconnect")) =>
             {
                 defer_ui(&mut self.deferred_ui, event)?;
             }

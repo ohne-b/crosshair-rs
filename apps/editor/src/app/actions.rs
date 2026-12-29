@@ -26,11 +26,7 @@ impl App {
             self.finish_edit()?;
             return Ok(());
         }
-        if self.capture.is_some()
-            && !matches!(
-                action,
-                "capture" | "capture-cancel" | "modal-confirm" | "modal-cancel"
-            )
+        if self.capture.is_some() && !matches!(action, "capture" | "modal-confirm" | "modal-cancel")
         {
             self.cancel_capture()?;
         }
@@ -462,19 +458,6 @@ impl App {
                     self.show_modal(1, "Replace all data", "Replace profiles, crosshairs and settings from this all-data export? The engine preserves a recovery backup before applying the replacement.", "Replace all", "", "");
                 }
             }
-            "file-menu" => {
-                let id = self.document_id()?.to_string();
-                self.menu(
-                    "File",
-                    vec![
-                        ("New crosshair", "new-preset".into(), "".into()),
-                        ("Import", "import".into(), "".into()),
-                        ("Export crosshair", "export-draft".into(), id.clone()),
-                        ("Export PNG", "export-png".into(), "".into()),
-                        ("Duplicate crosshair", "duplicate-preset".into(), id),
-                    ],
-                );
-            }
             "layer-menu" => {
                 if value == "new" {
                     self.menu(
@@ -506,14 +489,6 @@ impl App {
                     );
                 }
             }
-            "shape-menu" => self.menu(
-                "Shape",
-                vec![
-                    ("Rectangle", "add-layer".into(), "rectangle".into()),
-                    ("Ellipse", "add-layer".into(), "ellipse".into()),
-                    ("Triangle", "add-layer".into(), "triangle".into()),
-                ],
-            ),
             "rename-layer" => {
                 let layer = self
                     .document
@@ -563,10 +538,10 @@ impl App {
                 }
                 self.refresh_document();
             }
-            "unlock-layers" | "delete-layer" | "add-layer" | "layer-visible" | "layer-lock"
-            | "delete-layers" | "duplicate-layers" | "paste-layers" | "copy-layers"
-            | "cut-layers" | "layer-order" | "layer-drop" | "rename-document" | "draw"
-            | "draw-finish" | "brush-size" | "brush-color" => self.layer_action(action, value)?,
+            "unlock-layers" | "delete-layer" | "add-layer" | "layer-visible" | "delete-layers"
+            | "duplicate-layers" | "paste-layers" | "copy-layers" | "cut-layers"
+            | "layer-order" | "layer-drop" | "rename-document" | "draw" | "draw-finish"
+            | "brush-size" | "brush-color" => self.layer_action(action, value)?,
             "save" | "flush" if store.get_page() == 1 && self.document.draft.is_some() => {
                 self.save_document()?
             }
@@ -1033,7 +1008,6 @@ impl App {
                 self.pending_aim = None;
             }
 
-            "capture-cancel" => self.cancel_capture()?,
             "discard-shortcut" => {
                 self.cancel_capture()?;
                 store.set_pending_shortcut("".into());
@@ -1075,26 +1049,6 @@ impl App {
                 let id: Id = value.parse()?;
                 let mut profile = self.active_profile()?;
                 profile.bindings.retain(|binding| binding.id != id);
-                self.profile_edit(profile)?;
-            }
-            "binding-target" => {
-                let (id, target) = value.split_once(':').context("Invalid shortcut target")?;
-                let preset = self
-                    .state
-                    .presets
-                    .get(target.parse::<usize>()?)
-                    .context("The crosshair was deleted")?
-                    .id;
-                let mut profile = self.active_profile()?;
-                let binding = profile
-                    .bindings
-                    .iter_mut()
-                    .find(|binding| binding.id.to_string() == id)
-                    .context("The shortcut was deleted")?;
-                match &mut binding.action {
-                    BindingAction::SelectPreset { preset: target } => *target = preset,
-                    _ => bail!("This action has no crosshair target"),
-                }
                 self.profile_edit(profile)?;
             }
             "modal-cancel" if matches!(self.modal, Modal::ImportCode(_) | Modal::ImportFile(_)) => {
@@ -1179,7 +1133,6 @@ fn requires_finished_edit(action: &str) -> bool {
             | "binding-remove"
             | "clear-keyboard"
             | "clear-controller"
-            | "binding-target"
             | "install-update"
     )
 }

@@ -761,12 +761,7 @@ pub fn apply_field(layer: &mut Layer, key: &str, input: &str, fonts: &[String]) 
         _ => bail!("This field is not editable"),
     };
     let (mut encoded, drawing) = encode_for_field_edit(layer)?;
-    if let Some(prefix) = key.strip_prefix("@opacity:") {
-        *encoded
-            .pointer_mut(&format!("{prefix}/a"))
-            .context("Color opacity is missing")? =
-            json!((input.parse::<f32>()? * 255.0 / 100.0).round() as u8);
-    } else if let Some(prefix) = key.strip_prefix("@layout:") {
+    if let Some(prefix) = key.strip_prefix("@layout:") {
         *encoded
             .pointer_mut(&format!("{prefix}/layout"))
             .context("Text layout is missing")? = if input == "circle" {
