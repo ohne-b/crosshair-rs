@@ -413,7 +413,7 @@ impl App {
                 self.document.select(id, false);
                 self.refresh_document();
             }
-            "layer-visible" | "layer-lock" => {
+            "layer-visible" => {
                 let id: Id = value.parse()?;
                 self.edit(|preset, _| {
                     let layer = preset
@@ -421,12 +421,8 @@ impl App {
                         .iter_mut()
                         .find(|layer| layer.id == id)
                         .context("Layer was deleted")?;
-                    if action == "layer-lock" {
-                        layer.locked = !layer.locked;
-                    } else {
-                        ensure!(!layer.locked, "Unlock this layer to change its visibility");
-                        layer.visible = !layer.visible;
-                    }
+                    ensure!(!layer.locked, "Unlock this layer to change its visibility");
+                    layer.visible = !layer.visible;
                     Ok(())
                 })?;
             }
