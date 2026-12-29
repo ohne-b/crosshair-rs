@@ -473,9 +473,7 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
         .to_vec();
         app.refresh();
         store.set_keyboard_navigation(false);
-        ui.window().dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(32.0, 48.0),
-        });
+        pointer(&ui, 1, 32.0, 48.0);
         snapshot(&window, "app-filter-eight-apps.png")?;
         click(&ui, 805.0, 354.0);
         assert_eq!(opens.get(), 4);
@@ -490,9 +488,7 @@ fn settings_tooltip_has_a_uniform_fill_inside_its_corners() -> Result<()> {
     let (ui, window) = timed_test_window(clock.clone())?;
     ui.global::<Store>().set_connected(true);
     ui.show()?;
-    ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(28.0, 637.0),
-    });
+    pointer(&ui, 1, 28.0, 637.0);
     let before = ui.window().take_snapshot()?;
     clock.set(Duration::from_secs(1));
     slint::platform::update_timers_and_animations();
@@ -564,11 +560,7 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
     store.set_connected(true);
     store.set_update_phase(3);
     let tooltip_right_edge = |version: &str| -> Result<usize> {
-        let hover = |x, y| {
-            ui.window().dispatch_event(WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(x, y),
-            })
-        };
+        let hover = |x, y| pointer(&ui, 1, x, y);
         hover(400.0, 600.0);
         store.set_update_version(version.into());
         hover(28.0, 593.0);
@@ -618,9 +610,7 @@ fn layer_actions_center_their_highlight_and_keep_full_height_hit_targets() -> Re
     ui.show()?;
     snapshot(&window, "layer-eye.png")?;
     for (x, hit_y, action) in [(221, 158, "layer-visible"), (255, 193, "delete-layer")] {
-        ui.window().dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(x as f32, hit_y as f32),
-        });
+        pointer(&ui, 1, x as f32, hit_y as f32);
         let frame = ui.window().take_snapshot()?;
         let pixel = |y| frame.as_slice()[y * frame.width() as usize + x];
         // The 38 px selected row has 3 px of padding above and below the highlight.
@@ -1546,11 +1536,7 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
         ui.window().set_size(slint::LogicalSize::new(width, 800.0));
         let right = width - 24.0;
         let column_width = (width - 106.0) * 0.26;
-        let move_to = |x, y| {
-            ui.window().dispatch_event(WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(x, y),
-            });
-        };
+        let move_to = |x, y| pointer(&ui, 1, x, y);
         // Sample the field and clear button backgrounds, away from the text and icon.
         let backgrounds = |edge: f32, y: usize| -> Result<_> {
             let frame = ui.window().take_snapshot()?;
@@ -1995,11 +1981,7 @@ fn saved_card_actions_hide_after_favorite_clicks_and_show_for_keyboard_focus() -
     });
     ui.show()?;
 
-    let move_to = |x, y| {
-        ui.window().dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(x, y),
-        })
-    };
+    let move_to = |x, y| pointer(&ui, 1, x, y);
     let icons = || -> Result<[bool; 2]> {
         let frame = ui.window().take_snapshot()?;
         let stride = frame.width() as usize;
@@ -2050,9 +2032,7 @@ fn profile_picker_leaves_a_gap_between_selectable_rows() -> Result<()> {
     });
     ui.show()?;
     click(&ui, 910.0, 24.0);
-    ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(950.0, 133.0),
-    });
+    pointer(&ui, 1, 950.0, 133.0);
     snapshot(&window, "profile-picker-spacing.png")?;
     let frame = ui.window().take_snapshot()?;
     let pixel = |y: usize| frame.as_slice()[y * frame.width() as usize + 950];
@@ -2083,8 +2063,8 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     let clock = Rc::new(Cell::default());
     let (ui, window) = timed_test_window(clock.clone())?;
     let file_pointer = Rc::new(Cell::new((-1.0, -1.0)));
-    let pointer = file_pointer.clone();
-    ui.on_file_pointer(move || pointer.get());
+    let pos = file_pointer.clone();
+    ui.on_file_pointer(move || pos.get());
     let store = ui.global::<Store>();
     store.set_connected(true);
     store.on_commit_focused_input(slint::platform::update_timers_and_animations);
@@ -2123,9 +2103,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     ]));
     events.borrow_mut().clear();
     click(&ui, 1180.0, 130.0);
-    ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(1210.0, 207.0),
-    });
+    pointer(&ui, 1, 1210.0, 207.0);
     snapshot(&window, "sort-picker-spacing.png")?;
     let frame = ui.window().take_snapshot()?;
     let pixel = |y: usize| frame.as_slice()[y * frame.width() as usize + 1210];
@@ -2280,15 +2258,11 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
         "The checkmark only confirms the save"
     );
 
-    let position = slint::LogicalPosition::new(465.0, 213.0);
-    let button = slint::platform::PointerEventButton::Left;
-    ui.window()
-        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    pointer(&ui, 0, 465.0, 213.0);
     clock.set(Duration::from_millis(1500));
     slint::platform::update_timers_and_animations();
     assert!(store.get_browse_saved().is_empty());
-    ui.window()
-        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    pointer(&ui, 2, 465.0, 213.0);
     assert!(
         events.borrow().is_empty(),
         "A click that began on the checkmark must not save"
@@ -2394,13 +2368,9 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     click(&ui, 1135.0, 72.0);
     click(&ui, 700.0, 450.0);
     assert!(events.borrow().is_empty());
-    ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(330.0, 80.0),
-    });
+    pointer(&ui, 1, 330.0, 80.0);
     snapshot(&window, "tabs-hover.png")?;
-    ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(279.0, 213.0),
-    });
+    pointer(&ui, 1, 279.0, 213.0);
     snapshot(&window, "saved-hover.png")?;
     click(&ui, 279.0, 213.0);
     assert_eq!(
@@ -2443,19 +2413,13 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     store.set_visible(true);
     for (width, image) in [(1280.0, "shortcuts.png"), (960.0, "shortcuts-narrow.png")] {
         ui.window().set_size(slint::LogicalSize::new(width, 800.0));
-        ui.window().dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(1.0, 1.0),
-        });
+        pointer(&ui, 1, 1.0, 1.0);
         snapshot(&window, image)?;
         let right = width - 24.0;
         let column_width = (width - 106.0) * 0.26;
         let keyboard_edge = right - column_width;
         let controller_edge = right - 44.0;
-        let move_to = |x, y| {
-            ui.window().dispatch_event(WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(x, y),
-            });
-        };
+        let move_to = |x, y| pointer(&ui, 1, x, y);
         let fill_at = |x: f32, y: usize| -> Result<_> {
             let frame = ui.window().take_snapshot()?;
             Ok(frame.as_slice()[y * frame.width() as usize + x as usize])
@@ -2537,9 +2501,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     }
     ui.global::<crate::Theme>().set_text_scale(2.0);
     let center = movement_binding_x(960.0, 3);
-    ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(center, 597.0),
-    });
+    pointer(&ui, 1, center, 597.0);
     snapshot(&window, "movement-grid-large-text.png")?;
     let clear_x = movement_clear_x(&ui, center, 597, 34)?;
     events.borrow_mut().clear();

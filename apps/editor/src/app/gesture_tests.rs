@@ -17,12 +17,17 @@ fn window() -> AppWindow {
     ui
 }
 
+fn recording_app(ui: &AppWindow) -> (App, impl Fn() -> Vec<Command>) {
+    let mut app = app(ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    (app, commands)
+}
+
 #[test]
 fn cancelling_uninstall_with_unsaved_edits_keeps_the_draft() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.document.dirty = true;
 
     app.action("uninstall", "")?;
@@ -43,9 +48,7 @@ fn cancelling_uninstall_with_unsaved_edits_keeps_the_draft() -> Result<()> {
 fn app_data_reset_warns_before_sending_the_reset_command() -> Result<()> {
     let ui = window();
     let store = ui.global::<Store>();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
 
     app.action("reset-settings", "")?;
     let warning = store.get_modal_message();
@@ -70,9 +73,7 @@ fn app_data_reset_warns_before_sending_the_reset_command() -> Result<()> {
 #[test]
 fn center_crosshair_clears_both_offsets_and_preserves_scale() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.state.profiles[0].offset = Point { x: 20.0, y: -12.0 };
     app.state.profiles[0].scale = 1.5;
 
@@ -126,9 +127,7 @@ fn linux_filters_present_the_app_id_and_keep_platform_identity() -> Result<()> {
     let store = ui.global::<Store>();
     store.set_linux(true);
     store.set_connected(true);
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.state.settings.app_filter.mode = AppFilterMode::Only;
     assert!(app.action("app-filter-add", "/tmp/file").is_err());
     app.action("app-filter-add", "org.example.Game")?;
@@ -159,9 +158,7 @@ fn wayland_pointer_recording_requires_the_current_capture_region_and_token() -> 
     store.set_linux(true);
     store.set_wayland(true);
     store.set_connected(true);
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     let device_id = DeviceId::dummy();
     let press = WindowEvent::MouseInput {
         device_id,
@@ -204,9 +201,7 @@ fn wayland_access_is_explicit_and_never_part_of_saved_settings() -> Result<()> {
     store.set_linux(true);
     store.set_wayland(true);
     store.set_connected(true);
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     let target = Capture::Existing(crate::features::keybinds::Target::Global);
     app.begin_capture(target.clone(), InputSource::KeyboardMouse)?;
     assert!(matches!(
@@ -253,9 +248,7 @@ fn wayland_access_is_explicit_and_never_part_of_saved_settings() -> Result<()> {
 #[test]
 fn startup_toggle_uses_windows_state_and_always_requests_reconciliation() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.state.settings.launch_at_login = true;
     app.action("read-startup", "")?;
     app.action("read-startup", "")?;
@@ -419,33 +412,13 @@ fn middle_mouse_pan_works_during_animation_without_editing() -> Result<()> {
         app.canvas_event(1, Point { x: 40.0, y: 10.0 }, 3, false)?;
         assert_eq!(ui.global::<Store>().get_pan_x(), 30.0);
         assert_eq!(ui.global::<Store>().get_pan_y(), -10.0);
-        app.canvas_event(
-            0,
-            Point {
-                x: -500.0,
-                y: -500.0,
-            },
-            1,
-            false,
-        )?;
-        app.canvas_event(
-            1,
-            Point {
-                x: -1000.0,
-                y: -1000.0,
-            },
-            1,
-            false,
-        )?;
-        app.canvas_event(
-            2,
-            Point {
-                x: -1000.0,
-                y: -1000.0,
-            },
-            1,
-            false,
-        )?;
+        for (kind, coordinate) in [(0, -500.0), (1, -1000.0), (2, -1000.0)] {
+            let point = Point {
+                x: coordinate,
+                y: coordinate,
+            };
+            app.canvas_event(kind, point, 1, false)?;
+        }
         assert_eq!(ui.global::<Store>().get_pan_x(), 30.0);
         app.canvas_event(1, Point { x: 50.0, y: 10.0 }, 3, false)?;
         assert_eq!(ui.global::<Store>().get_pan_x(), 40.0);
@@ -725,9 +698,7 @@ fn preview_frames_never_edit_the_document_and_stale_bitmaps_are_ignored() -> Res
 #[test]
 fn action_picker_cancellation_and_late_profile_events_do_not_commit() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     let target = app.state.presets[0].id.to_string();
     app.action("aim-action", "4")?;
     assert!(commands().is_empty());
@@ -751,9 +722,7 @@ fn action_picker_cancellation_and_late_profile_events_do_not_commit() -> Result<
 #[test]
 fn missing_widget_points_to_setup_and_keeps_desktop_active() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.refresh_status();
     app.action("output-mode", "1")?;
     let store = ui.global::<Store>();
@@ -774,9 +743,7 @@ fn missing_widget_points_to_setup_and_keeps_desktop_active() -> Result<()> {
 #[test]
 fn game_bar_setup_keeps_desktop_selected_and_allows_retry() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.status.widget.installed = true;
     let store = ui.global::<Store>();
     app.refresh_status();
@@ -860,9 +827,7 @@ fn game_bar_setup_keeps_desktop_selected_and_allows_retry() -> Result<()> {
 #[test]
 fn title_switch_reflects_master_state_and_clearing_its_key_only_unbinds() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.state.profiles[0].actions.aim_action = AimAction::ShowWhileHeld;
     app.status.enabled = true;
     app.status.visible = false;
@@ -887,9 +852,7 @@ fn title_switch_reflects_master_state_and_clearing_its_key_only_unbinds() -> Res
 fn captures_pin_profiles_reject_pulses_and_replace_roles_atomically() -> Result<()> {
     use crate::features::keybinds::Target;
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     let profile = app.state.active_profile;
     app.begin_capture(Capture::Existing(Target::Aim), InputSource::KeyboardMouse)?;
     commands();
@@ -966,9 +929,7 @@ fn mouse_icon_follows_the_trigger_in_each_keyboard_mouse_cell() -> Result<()> {
 #[test]
 fn recording_the_other_column_cancels_capture_and_rejects_its_late_result() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.action("capture", "fire")?;
     let token = app.capture_token.unwrap();
     app.action("capture-controller", "fire")?;
@@ -1000,9 +961,7 @@ fn recording_the_other_column_cancels_capture_and_rejects_its_late_result() -> R
 #[test]
 fn new_controller_only_shortcut_keeps_its_preset_after_reordering() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     let preset = app.state.presets[0].id;
     app.action("preset-keybind", &preset.to_string())?;
     app.state.presets.swap(0, 1);
@@ -1024,9 +983,7 @@ fn new_controller_only_shortcut_keeps_its_preset_after_reordering() -> Result<()
 #[test]
 fn replacing_and_clearing_controller_shortcuts_preserves_the_keyboard_slot() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     let mut binding = Binding::new(
         InputChord::key(0x22),
         BindingAction::SelectPreset {
@@ -1090,9 +1047,7 @@ fn replacing_and_clearing_controller_shortcuts_preserves_the_keyboard_slot() -> 
 #[test]
 fn hold_to_hide_capture_binds_clears_and_replaces_conflicts() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.refresh_bindings();
     let store = ui.global::<Store>();
     let row = store
@@ -1141,9 +1096,7 @@ fn hold_to_hide_capture_binds_clears_and_replaces_conflicts() -> Result<()> {
 fn movement_capture_rebinds_clears_and_replaces_conflicts() -> Result<()> {
     use crate::features::keybinds::Target;
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.begin_capture(
         Capture::Existing(Target::Forward),
         InputSource::KeyboardMouse,
@@ -2119,9 +2072,7 @@ fn inspector_choices_follow_restored_document_values() -> Result<()> {
 #[test]
 fn closing_stops_if_the_queued_theme_cannot_be_sent() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.select_theme(AppTheme::OhneB)?;
     app.select_theme(AppTheme::Oled)?;
     app.request_close()?;
@@ -2139,9 +2090,7 @@ fn closing_stops_if_the_queued_theme_cannot_be_sent() -> Result<()> {
 #[test]
 fn rapid_theme_changes_use_the_latest_revision_and_revert_on_error() -> Result<()> {
     let ui = window();
-    let mut app = app(&ui);
-    let (client, commands) = Client::recording_for_test();
-    app.client = client;
+    let (mut app, commands) = recording_app(&ui);
     app.select_theme(AppTheme::OhneB)?;
     app.select_theme(AppTheme::Oled)?;
     app.select_theme(AppTheme::Default)?;
