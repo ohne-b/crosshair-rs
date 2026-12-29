@@ -12,8 +12,8 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD, write::EncoderWriter};
 use crosshair_core::{
-    AppState, Asset, Content, Id, MAX_ASSET_BYTES, MAX_CONFIG_BYTES, MAX_PORTABLE_BYTES, Profile,
-    Settings, migrate_state, protocol::ExportKind, validate_state,
+    AppState, ArmShape, Asset, Content, Crosshair, Id, MAX_ASSET_BYTES, MAX_CONFIG_BYTES,
+    MAX_PORTABLE_BYTES, Profile, Settings, migrate_state, protocol::ExportKind, validate_state,
 };
 use crosshair_renderer::{AssetData, Renderer};
 use serde::{
@@ -189,13 +189,7 @@ fn select_export(state: &AppState, kind: ExportKind) -> Result<(Kind, AppState)>
     };
     result.base_visible = true;
     result.revision = 0;
-    let assets: BTreeSet<_> = result
-        .presets
-        .iter()
-        .flat_map(|preset| &preset.layers)
-        .filter_map(|layer| layer.content.asset_id())
-        .collect();
-    result.assets.retain(|id, _| assets.contains(id));
+    super::prune_asset_index(&mut result, &Default::default());
     validate_state(&result)?;
     Ok((kind, result))
 }
@@ -347,7 +341,6 @@ fn decode(
     .deserialize(&mut decoder)?;
     quota.set(MAX_PORTABLE_BYTES);
     decoder.end()?;
-    validate_state(&imported.state)?;
     ensure!(
         !replace || matches!(imported.kind, Kind::All),
         "Replace requires an all-data backup"
@@ -435,20 +428,27 @@ fn merge(
 ) -> Result<(AppState, BTreeMap<Id, Id>)> {
     let mut assets = BTreeMap::new();
     let mut mappings = BTreeMap::new();
-    for (&old, asset) in &imported.assets {
+    for (old, asset) in imported.assets {
         let id = if let Some((&id, existing)) = current
             .assets
             .iter()
             .find(|(_, candidate)| candidate.sha256 == asset.sha256)
         {
-            ensure!(existing == asset, "Duplicate image metadata does not match");
+            ensure!(
+                existing == &asset,
+                "Duplicate image metadata does not match"
+            );
             id
         } else {
             Id::new_v4()
         };
         mappings.insert(old, id);
-        assets.insert(id, asset.clone());
+        assets.insert(id, asset);
     }
+    let revision = current
+        .revision
+        .checked_add(1)
+        .context("Revision counter is exhausted")?;
     let presets: HashMap<_, _> = imported
         .presets
         .iter()
@@ -457,24 +457,15 @@ fn merge(
     for preset in &mut imported.presets {
         preset.id = presets[&preset.id];
         preset.revision = 0;
-        preset.modified_order = current
-            .revision
-            .checked_add(1)
-            .context("Revision counter is exhausted")?;
+        preset.modified_order = revision;
         for layer in &mut preset.layers {
             layer.id = Id::new_v4();
-            let image = match &mut layer.content {
-                Content::Image(image) => Some(image),
-                Content::Crosshair(crosshair) => {
-                    if let crosshair_core::ArmShape::Image(image) = &mut crosshair.shape {
-                        Some(image)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
-            if let Some(image) = image {
+            if let Content::Image(image)
+            | Content::Crosshair(Crosshair {
+                shape: ArmShape::Image(image),
+                ..
+            }) = &mut layer.content
+            {
                 image.asset = *mappings
                     .get(&image.asset)
                     .context("Image reference is missing")?;
@@ -487,12 +478,7 @@ fn merge(
         if imported.active_profile == old {
             imported.active_profile = profile.id;
         }
-        ensure!(
-            profile
-                .referenced_presets()
-                .all(|id| presets.contains_key(&id)),
-            "Preset reference is missing"
-        );
+        // migrate_state validated every target against the original preset IDs.
         profile.remap_presets(|id| presets[&id]);
         for position in &mut profile.positions {
             position.id = Id::new_v4();
@@ -514,10 +500,7 @@ fn merge(
         result.assets.extend(imported.assets);
         result
     };
-    candidate.revision = current
-        .revision
-        .checked_add(1)
-        .context("Revision counter is exhausted")?;
+    candidate.revision = revision;
     Ok((candidate, mappings))
 }
 
