@@ -346,7 +346,10 @@ cache miss, cancel superseded jobs and present only the newest valid result.
   tangentially and bound repeats by shaped advances and circumference.
   Require explicit fallback for missing fonts or unsupported color glyphs.
   Never embed installed fonts in exports.
-- Align rectangular contours after all transforms using final pixel spans.
+- At output scales above 1×, keep transformed coordinates exact across layers
+  and antialias edges between pixels. Canvas zoom and layer resizing still use
+  the design pixel grid.
+- At 1× and below, align rectangular contours using final pixel spans.
   Keep integer edges crisp with at most half a pixel of center error. Antialias
   fractional and rotated geometry. Use identical rounding on both outputs.
   Opposing arms share the dot axis. Different gap and stroke parity can shift

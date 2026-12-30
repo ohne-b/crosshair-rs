@@ -1466,6 +1466,8 @@ fn canvas_keeps_drag_ownership_and_reads_shift_while_moving() {
 fn canvas_crosshair_corner_drags_reopen_a_closed_gap_in_whole_pixels() -> Result<()> {
     let ui = window();
     let mut app = app(&ui);
+    // Enlarging the overlay must not change the drag steps on the canvas.
+    app.state.profiles[0].scale = 1.25;
     let mut preset = app.state.presets[0].clone();
     let layer = &mut preset.layers[0];
     layer.content = Content::Crosshair(Crosshair {
@@ -1528,6 +1530,7 @@ fn canvas_crosshair_corner_drags_reopen_a_closed_gap_in_whole_pixels() -> Result
         }
         app.canvas_event(2, point, 1, false)?;
         complete_preview(&mut app, None)?;
+        assert_eq!(app.state.active_profile().unwrap().scale, 1.25);
     }
     ui.hide()?;
     Ok(())

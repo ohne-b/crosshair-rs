@@ -100,6 +100,21 @@ fn pixel(raster: &Raster, x: i32, y: i32) -> [u8; 4] {
     raster.pixels[offset..offset + 4].try_into().unwrap()
 }
 
+fn assert_symmetric_about_origin(raster: &Raster, scale: f32) {
+    for y in raster.origin[1]..raster.origin[1] + raster.height as i32 {
+        for x in raster.origin[0]..raster.origin[0] + raster.width as i32 {
+            let p = pixel(raster, x, y);
+            for other in [pixel(raster, -1 - x, y), pixel(raster, x, -1 - y)] {
+                // Opposite half-covered edges can round to 127 and 128.
+                assert!(
+                    p.iter().zip(other).all(|(a, b)| a.abs_diff(b) <= 1),
+                    "scale {scale}, pixel {x},{y}: {p:?} vs {other:?}"
+                );
+            }
+        }
+    }
+}
+
 fn render(content: Content) -> Arc<Raster> {
     Renderer::new()
         .unwrap()
@@ -624,7 +639,7 @@ fn canvas_filter_gutters_match_full_physical_output() -> anyhow::Result<()> {
 }
 
 #[test]
-fn scaled_whole_pixel_crosshairs_match_native_pixels() {
+fn whole_pixel_strokes_snap_unless_output_enlargement_would_shift_them() {
     let mut renderer = Renderer::new().unwrap();
     for thickness in [1.0, 2.0, 3.0] {
         let native = preset(Content::Crosshair(Crosshair {
@@ -649,6 +664,15 @@ fn scaled_whole_pixel_crosshairs_match_native_pixels() {
                 let actual = renderer
                     .render(&changed, if output_scale { scale } else { 1.0 }, &no_assets)
                     .unwrap();
+                if output_scale && scale > 1.0 && thickness % 2.0 != 0.0 {
+                    assert_symmetric_about_origin(&actual, scale);
+                    // An odd-width stroke centered between pixels has two half-covered edges.
+                    let edge = thickness as i32 / 2;
+                    for y in [-edge - 1, edge] {
+                        assert!(pixel(&actual, 3, y)[3].abs_diff(128) <= 1);
+                    }
+                    continue;
+                }
                 for y in -8..8 {
                     for x in -8..8 {
                         assert_eq!(
@@ -661,6 +685,22 @@ fn scaled_whole_pixel_crosshairs_match_native_pixels() {
             }
         }
     }
+}
+
+#[test]
+fn blue_outline_keeps_both_layers_centered_at_output_scale() -> anyhow::Result<()> {
+    let doc = browse::presets()
+        .into_iter()
+        .find(|preset| preset.name == "Blue outline")
+        .unwrap();
+    let mut renderer = Renderer::new()?;
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let raster = renderer.render(&doc, scale, &no_assets)?;
+        assert_eq!(pixel(&raster, 0, 0), [0, 0, 204, 204]);
+        assert_eq!(pixel(&raster, (3.0 * scale) as i32, 0), [255; 4]);
+        assert_symmetric_about_origin(&raster, scale);
+    }
+    Ok(())
 }
 
 #[test]

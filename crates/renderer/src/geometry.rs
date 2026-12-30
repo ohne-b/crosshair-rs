@@ -164,19 +164,19 @@ impl PreparedLayer {
 
 pub(crate) fn prepare_layer(
     layer: &Layer,
-    scale: f32,
+    output_scale: f32,
     text: &mut TextRenderer,
     magnified_canvas: bool,
 ) -> Result<PreparedLayer> {
     crosshair_core::validation::validate_layer_geometry(layer)?;
     ensure!(
-        scale.is_finite() && scale > 0.0 && scale <= 16.0,
+        output_scale.is_finite() && output_scale > 0.0 && output_scale <= 16.0,
         "Invalid output scale"
     );
     let groups = content(&layer.content, text)?;
     let local = intrinsic_bounds(&groups)?;
-    let transform = layer_transform(layer, scale, local);
-    let effect_scale = scale * layer.transform.scale;
+    let transform = layer_transform(layer, output_scale, local);
+    let effect_scale = output_scale * layer.transform.scale;
     let mut effects = layer.effects.clone();
     effects.blur *= effect_scale;
     effects.outline.thickness *= effect_scale;
@@ -214,13 +214,22 @@ pub(crate) fn prepare_layer(
             .map(|e| e.transform(transform))
             .collect::<Result<_>>()?;
     }
-    let center = match &layer.content {
-        Content::Crosshair(c) if !transformed[0].elements.is_empty() => {
-            crate::alignment::crosshair_axes(c, layer.transform.rotation, transform, effect_scale)
-        }
-        _ => None,
-    };
-    crate::alignment::align_paths(&mut transformed, center, &effects, bounds)?;
+    // Snapping enlarged layers independently can separate their centers by half a pixel.
+    // The editor prepares geometry at 1× before applying canvas zoom.
+    if output_scale <= 1.0 {
+        let center = match &layer.content {
+            Content::Crosshair(c) if !transformed[0].elements.is_empty() => {
+                crate::alignment::crosshair_axes(
+                    c,
+                    layer.transform.rotation,
+                    transform,
+                    effect_scale,
+                )
+            }
+            _ => None,
+        };
+        crate::alignment::align_paths(&mut transformed, center, &effects, bounds)?;
+    }
     Ok(PreparedLayer {
         pick_id: (!layer.locked).then_some(layer.id),
         groups: transformed,
