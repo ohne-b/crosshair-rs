@@ -1,5 +1,5 @@
 import { DropDown } from "../shared/dropdown.slint";
-import { Store } from "../shared/models.slint";
+import { Store, SettingsCategory } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
 
 component VisibilitySwitch inherits Rectangle {
@@ -63,18 +63,12 @@ export component TitleBar inherits Rectangle {
         CaptionButton { action: "window-close"; label: "Close"; kind: 2; }
     }
     Image { x: 13px; y: 9px; source: @image-url("../../../../assets/logo.svg"); width: 30px; height: 30px; }
-    if Store.automatic-profile != "": Text {
-        x: 52px; width: controls.x - self.x - 12px; height: parent.height;
-        text: "Auto · " + Store.automatic-profile; color: Theme.accent;
-        font-size: 12px * Theme.text-scale; font-weight: 600; overflow: elide;
-        horizontal-alignment: right; vertical-alignment: center;
-    }
     controls := Rectangle { x: parent.width - (Store.system-title-bar ? 302px : 440px); width: 286px; height: 48px;
         DropDown {
-            x: 0px; y: 8px; width: 152px; model: Store.profiles; current-index: Store.profile-index; accessible-label: Store.automatic-profile != "" ? "Manual profile" : "Active profile";
+            x: 0px; y: 8px; width: 152px; model: Store.profiles; current-index: Store.profile-index; accessible-label: Store.automatic-profile ? "Manual profile" : "Active profile";
             menu-title: "PROFILES"; item-spacing: 4px; footer-text: "Profile Settings"; footer-icon: @image-url("../../../../assets/icons/settings.svg");
             selected(index) => { Store.action("select-profile", index); }
-            footer-clicked => { Store.settings-category = 2; Store.action("navigate", "3"); }
+            footer-clicked => { Store.settings-category = SettingsCategory.visibility; Store.action("navigate", "3"); }
         }
         Rectangle { x: 164px; y: 8px; width: 32px; height: 32px; border-radius: 8px; background: Theme.preview; border-width: 1px; border-color: Store.visible ? Theme.accent : Theme.border;
             Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.source.width * 1phx; height: self.source.height * 1phx; source: Store.scale-thumbnail(Store.active-thumbnail, 1px / 1phx); }

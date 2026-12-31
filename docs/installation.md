@@ -80,12 +80,15 @@ The editor and overlay always run as your desktop user. See [input privacy](data
 
 ### App filters
 
-In **Settings → Display**, enter the application's exact ID on Wayland or
-window class on X11. For Plasma, enable **Crosshair-RS** under **System
-Settings → Window Management → KWin Scripts**, then switch to the game.
-The Debian package includes the script. AppImage users can install it from
-Display settings. A filter with unknown focus hides the overlay until the
-desktop identifies the focused app.
+In **Settings → Visibility & Profiles**, choose **Show only in selected apps**
+or **Hide in selected apps**. Under **Visibility**, enter the application's
+exact ID on Wayland or window class on X11.
+
+For Plasma, enable **Crosshair-RS** under
+**System Settings → Window Management → KWin Scripts**, then switch to the
+game. The Debian package includes the script. AppImage users can install it
+from **Visibility & Profiles**. A filter with unknown focus hides the overlay
+until the desktop identifies the focused app.
 
 ## Fullscreen with Game Bar
 

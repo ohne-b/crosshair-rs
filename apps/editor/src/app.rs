@@ -950,6 +950,7 @@ fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
 mod tests {
     use super::test_support::{click, key, pointer, test_window};
     use super::*;
+    use crate::SettingsCategory;
     use slint::platform::{Key, WindowEvent};
 
     #[test]
@@ -1134,18 +1135,18 @@ mod tests {
         key(&ui, Key::End);
         key(&ui, Key::Escape);
         assert!(events.borrow().is_empty());
-        assert_eq!(store.get_settings_category(), 0);
+        assert_eq!(store.get_settings_category(), SettingsCategory::Display);
         click(&ui, 900.0, 24.0);
         key(&ui, Key::End);
         key(&ui, Key::Return);
         assert_eq!(*events.borrow(), [("navigate".into(), "3".into())]);
-        assert_eq!(store.get_settings_category(), 2);
+        assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
         events.borrow_mut().clear();
-        store.set_settings_category(0);
+        store.set_settings_category(SettingsCategory::Display);
         click(&ui, 900.0, 24.0);
         click(&ui, 950.0, 168.0);
         assert_eq!(*events.borrow(), [("navigate".into(), "3".into())]);
-        assert_eq!(store.get_settings_category(), 2);
+        assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
         ui.hide().unwrap();
     }
 

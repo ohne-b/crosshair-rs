@@ -84,6 +84,7 @@ impl App {
                 .iter()
                 .map(|profile| profile.name.clone()),
         ));
+        store.set_profile_id(self.state.active_profile.to_string().into());
         store.set_profile_index(
             self.state
                 .profiles
@@ -355,14 +356,7 @@ impl App {
             .state
             .profile(self.status.active_profile)
             .or_else(|| self.state.active_profile());
-        store.set_automatic_profile(if self.status.automatic_profile {
-            live_profile
-                .map(|p| p.name.as_str())
-                .unwrap_or_default()
-                .into()
-        } else {
-            SharedString::default()
-        });
+        store.set_automatic_profile(self.status.automatic_profile);
         store.set_visibility_reason(if self.status.enabled && self.status.app_filter_hidden {
             "Hidden by app filter".into()
         } else if self.status.enabled && !self.status.visible {
@@ -970,13 +964,7 @@ impl App {
             if store.get_modal_kind() == 7 {
                 store.set_code_preview(slint::Image::default());
             }
-            // Return to the assignment list after creating a profile from Manage apps.
-            if store.get_modal_kind() == 2 && store.get_app_profiles_tab() {
-                store.set_modal_kind(6);
-            } else {
-                store.set_app_profiles_tab(false);
-                store.set_modal_kind(0);
-            }
+            store.set_modal_kind(0);
             if was_menu {
                 store.set_modal_options(ModelRc::default());
                 store.set_modal_actions(ModelRc::default());

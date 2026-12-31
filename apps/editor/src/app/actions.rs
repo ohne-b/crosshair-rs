@@ -661,20 +661,6 @@ impl App {
                 self.refresh_document();
                 self.render();
             }
-            "profiles" => {
-                let id = self.state.active_profile.to_string();
-                self.menu(
-                    "Profiles",
-                    vec![
-                        ("Create profile", "new-profile".into(), "".into()),
-                        ("Rename", "rename-profile".into(), id.clone()),
-                        ("Duplicate", "duplicate-profile".into(), id.clone()),
-                        ("Import", "import".into(), "".into()),
-                        ("Export", "export-profile".into(), id.clone()),
-                        ("Delete", "delete-profile".into(), id),
-                    ],
-                );
-            }
             "new-profile" => {
                 self.modal = Modal::NewProfile;
                 self.show_modal(

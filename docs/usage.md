@@ -10,7 +10,8 @@ it, double-click to edit it or choose **New** to start from scratch.
 
 Profiles share the same library. **Duplicate** a crosshair before editing if
 you want a separate version. Switch profiles in the header and manage them in
-**Settings → Data**. Each profile has its own shortcuts, scale and position.
+**Settings → Visibility & Profiles**. Each profile has its own shortcuts,
+scale and position.
 
 ### Edit a design
 
@@ -98,10 +99,10 @@ while holding a trigger, release and press again.
 
 ### Show only in certain apps
 
-Open **Settings → Display → Manage apps → Visibility** and choose **Show only
-in selected apps**. Use **Add app** to pick a running game or browse to its
-`.exe` on Windows. Pick the game itself if it has a separate launcher.
-On Linux enter the app ID or X11 window class.
+In **Settings → Visibility & Profiles**, set **Crosshair visibility** to
+**Show only in selected apps**. On Windows, use **Add app** to pick a running
+game or browse to its `.exe`. Pick the game itself if it has a separate
+launcher. On Linux, enter the app ID or X11 window class.
 
 **Hide in selected apps** reverses the rule. **Show everywhere** keeps the list
 but turns filtering off. A nonempty filter hides the crosshair if Windows
@@ -110,11 +111,11 @@ profiles. Shortcuts stay global.
 
 ### Switch profiles automatically
 
-In **Settings → Display → Manage apps → Profiles**, add a game and choose
-its profile. You can use the same profile for several games.
+Open **Settings → Visibility & Profiles**. Under **Automatic profiles**, add
+a game and choose its profile. You can use the same profile for several games.
 
-While a matching game has focus, **Auto** shows which profile supplies the
-crosshair, position, scale and shortcuts. Switching away brings back the
+While a matching game has focus, its assigned profile supplies the crosshair,
+position, scale and shortcuts. Switching away brings back the
 profile selected in the title bar. The monitor, display mode and visibility
 rules stay the same. Removing a game from this list keeps its profile.
 

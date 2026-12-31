@@ -11,7 +11,7 @@ export global HelpTopics {
                     title: "Why can’t I see my crosshair in a game?",
                     numbered: true, answer: [
                         "Select a saved crosshair. Turn on the top-right switch and hover over it to see what’s hiding the overlay.",
-                        "In Settings → Display, check Monitor. In Manage apps, try Show everywhere to rule out an app filter.",
+                        "Check Monitor in Settings → Display. In Settings → Visibility & Profiles, try Show everywhere to rule out an app filter.",
                         Store.linux ? "Try a borderless game window. On Wayland, use KDE Plasma or another desktop with Layer Shell." : "Try Desktop mode with a borderless game window. For fullscreen, see the Game Bar setup steps.",
                     ],
                 },
@@ -95,8 +95,8 @@ export global HelpTopics {
                     "If you cannot see a tray icon, open Settings → General and choose Quit Crosshair-RS to stop the overlay.",
                 ] },
                 { title: "How do I filter games?", answer: [
-                    "In Settings → Display → Manage apps, enter the game’s application ID on Wayland or its window class on X11. Match capitalization exactly.",
-                    "On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. AppImage users can install the script in Display settings.",
+                    "In Settings → Visibility & Profiles, choose a visibility rule. Enter the game’s app ID on Wayland or its window class on X11. Match capitalization exactly.",
+                    "On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. AppImage users can install the script in Visibility & Profiles.",
                 ] },
             ] },
         ] } : { title: "Game Bar", sections: [
