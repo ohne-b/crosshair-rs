@@ -779,6 +779,7 @@ impl App {
             | "app-filter-remove"
             | "system-title-bar"
             | "hardware-acceleration"
+            | "hide-while-cursor-visible"
             | "show-on-launch"
             | "check-updates-setting"
             | "allow-prereleases"
@@ -836,6 +837,9 @@ impl App {
                         settings.editor_hardware_acceleration = value.parse()?
                     }
                     "show-on-launch" => settings.show_on_launch = value.parse()?,
+                    "hide-while-cursor-visible" => {
+                        settings.hide_while_cursor_visible = value.parse()?
+                    }
                     "allow-prereleases" => settings.allow_prereleases = value.parse()?,
                     "discord-presence" => settings.discord_presence = value.parse()?,
                     "discord-style" => {
@@ -1138,6 +1142,7 @@ fn requires_finished_edit(action: &str) -> bool {
             | "hardware-acceleration"
             | "game-input"
             | "quit"
+            | "hide-while-cursor-visible"
             | "show-on-launch"
             | "check-updates-setting"
             | "allow-prereleases"

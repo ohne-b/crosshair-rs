@@ -288,10 +288,14 @@ impl App {
     }
 
     pub fn visible_in(&self, state: &AppState, focus: Focus) -> bool {
-        !focus.hidden
-            && self
-                .resolved_presentation(state, focus)
-                .is_some_and(|p| p.visible)
+        if focus.hidden
+            || (state.settings.hide_while_cursor_visible
+                && self.status.cursor_visible == Some(true))
+        {
+            return false;
+        }
+        self.resolved_presentation(state, focus)
+            .is_some_and(|p| p.visible)
     }
 
     pub fn set_focus(&mut self, focus: Focus, unavailable: bool) -> bool {

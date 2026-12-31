@@ -127,7 +127,7 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     let actions = Rc::new(RefCell::new(Vec::new()));
     let recorded = actions.clone();
     store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
-    click(&ui, 850.0, 474.0); // Assigned profile
+    click(&ui, 850.0, 528.0); // Assigned profile
     snapshot(&window, "automatic-profiles.png")?;
     key(&ui, Key::DownArrow);
     key(&ui, Key::Return);
@@ -166,7 +166,7 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     app.action("modal-cancel", "")?;
     assert_eq!(store.get_modal_kind(), 0);
     assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
-    click(&ui, 900.0, 310.0); // Crosshair visibility
+    click(&ui, 900.0, 364.0); // Crosshair visibility
     key(&ui, Key::DownArrow);
     key(&ui, Key::Return);
     assert_eq!(
@@ -178,7 +178,7 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     assert_eq!(store.get_selected_apps().row_count(), 1);
     assert_eq!(store.get_app_profiles().row_count(), 1);
     snapshot(&window, "visibility-and-profiles.png")?;
-    click(&ui, 977.0, 590.0); // Remove the assignment, keeping the visibility rule
+    click(&ui, 977.0, 644.0); // Remove the assignment, keeping the visibility rule
     let (action, value) = actions.borrow_mut().pop().expect("remove assignment");
     app.action(&action, &value)?;
     assert!(
@@ -188,7 +188,7 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     store.set_linux(true);
     ui.window().set_size(slint::LogicalSize::new(960.0, 640.0));
     snapshot(&window, "visibility-linux.png")?;
-    click(&ui, 480.0, 390.0); // App ID for the visibility filter
+    click(&ui, 480.0, 370.0); // App ID for the visibility filter
     key(&ui, "org.example.Game");
     key(&ui, Key::Return);
     assert_eq!(
@@ -504,7 +504,7 @@ fn visibility_settings_edit_the_windows_app_filter() -> Result<()> {
     let actions = Rc::new(RefCell::new(Vec::new()));
     let recorded = actions.clone();
     store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
-    click(&ui, 950.0, 364.0); // Add app.
+    click(&ui, 950.0, 418.0); // Add app.
     slint::platform::update_timers_and_animations();
     assert_eq!(opens.get(), 1);
     let explorer_icon_size = || {
@@ -535,13 +535,13 @@ fn visibility_settings_edit_the_windows_app_filter() -> Result<()> {
         actions.borrow_mut().pop(),
         Some(("app-filter-add".into(), "explorer.exe".into()))
     );
-    click(&ui, 950.0, 364.0);
-    click(&ui, 850.0, 468.0); // Third visible row in the menu.
+    click(&ui, 950.0, 418.0);
+    click(&ui, 850.0, 522.0); // Third visible row in the menu.
     assert_eq!(
         actions.borrow_mut().pop(),
         Some(("app-filter-add".into(), "magnify.exe".into()))
     );
-    click(&ui, 900.0, 310.0); // Show everywhere.
+    click(&ui, 900.0, 364.0); // Show everywhere.
     key(&ui, Key::Home);
     key(&ui, Key::Return);
     assert_eq!(
@@ -587,7 +587,7 @@ fn visibility_settings_edit_the_windows_app_filter() -> Result<()> {
         store.set_keyboard_navigation(false);
         pointer(&ui, 1, 32.0, 48.0);
         snapshot(&window, "app-filter-eight-apps.png")?;
-        click(&ui, 950.0, 364.0);
+        click(&ui, 950.0, 418.0);
         assert_eq!(opens.get(), 4);
         snapshot(&window, "app-filter-eight-apps-picker.png")?;
     }

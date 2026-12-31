@@ -317,6 +317,9 @@ A second device can keep the same trigger held.
   Unknown focus hides either filtered mode with a nonempty list. Keep only the
   current executable name in memory. Report visibility reason or hook failure
   to the editor.
+- When cursor hiding is enabled on Windows, watch cursor show, hide and shape
+  events. Apply the system cursor's visibility to both outputs without changing
+  the master switch. Keep no pointer coordinates.
 - Profile or binding changes, capture, lock, suspend, output changes, import,
   reset and shutdown clear runtime holds and require release. Continue consuming
   releases during blocked operations. Device removal or remapping releases

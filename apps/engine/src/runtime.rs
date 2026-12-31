@@ -101,6 +101,8 @@ struct Runtime {
     root: PathBuf,
     dispatcher: Dispatcher,
     foreground: Option<foreground::Foreground>,
+    #[cfg(windows)]
+    cursor: Option<foreground::CursorWatch>,
     overlay: DesktopOverlay,
     input: Option<input::Registration>,
     gamepads: Option<input::gamepad::Gamepads>,
@@ -256,6 +258,8 @@ pub fn run(options: Options) -> Result<()> {
         root,
         dispatcher,
         foreground: None,
+        #[cfg(windows)]
+        cursor: None,
         overlay,
         input,
         gamepads: None,
@@ -291,7 +295,7 @@ pub fn run(options: Options) -> Result<()> {
         preview_generation: 0,
         animation: animation::AnimationOutput::default(),
     };
-    foreground::restore(&mut runtime.app, &mut runtime.foreground);
+    runtime.restore_visibility();
     if recovery.as_ref().is_some_and(|r| r.restart.reopen_editor) {
         runtime.open_editor()?;
     }
@@ -333,6 +337,12 @@ pub fn run(options: Options) -> Result<()> {
 }
 
 impl Runtime {
+    fn restore_visibility(&mut self) {
+        foreground::restore(&mut self.app, &mut self.foreground);
+        #[cfg(windows)]
+        self.watch_cursor(self.app.state.settings.hide_while_cursor_visible);
+    }
+
     fn input_event(&mut self, event: InputEvent) -> bool {
         let changed = if self.frozen || self.suspended {
             let mouse_held = self.app.input.mouse_buttons_held();
@@ -354,7 +364,7 @@ impl Runtime {
 
     fn controller_status(&mut self, error: Option<&str>) {
         if self.app.status.controller_error.as_deref() != error {
-            self.app.status.controller_error = error.map(str::to_owned);
+            self.app.status.controller_error = error.map(Into::into);
             self.app.changed(None, false);
         }
     }

@@ -11,7 +11,7 @@ export global HelpTopics {
                     title: "Why can’t I see my crosshair in a game?",
                     numbered: true, answer: [
                         "Select a saved crosshair. Turn on the top-right switch and hover over it to see what’s hiding the overlay.",
-                        "Check Monitor in Settings → Display. In Settings → Visibility & Profiles, try Show everywhere to rule out an app filter.",
+                        "Check Monitor in Settings → Display. In Settings → Visibility & Profiles, try Show everywhere." + (Store.linux ? "" : " If the pointer is on screen, turn off Hide while cursor is visible."),
                         Store.linux ? "Try a borderless game window. On Wayland, use KDE Plasma or another desktop with Layer Shell." : "Try Desktop mode with a borderless game window. For fullscreen, see the Game Bar setup steps.",
                     ],
                 },

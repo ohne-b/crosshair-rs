@@ -113,6 +113,11 @@ but turns filtering off. A nonempty filter hides the crosshair if Windows
 can't identify the focused app. The rule covers both display modes and all
 profiles. Shortcuts stay global.
 
+On Windows, open **Settings → Visibility & Profiles** and turn on
+**Hide while cursor is visible** to hide the crosshair when the system pointer
+appears. This works even with **Show everywhere**. Games that draw their own
+pointer may leave the crosshair visible.
+
 ### Switch profiles automatically
 
 Open **Settings → Visibility & Profiles**. Under **Automatic profiles**, add
