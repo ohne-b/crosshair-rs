@@ -545,6 +545,12 @@ impl Runtime {
                 self.begin_change(candidate, pending, kind)?;
                 return Ok(None);
             }
+            command @ (Command::DeleteProfile { .. } | Command::Undo | Command::Redo) => {
+                let reply = self.app.command(owner, command)?;
+                // Undo and profile deletion can add or remove the last assignment.
+                foreground::restore(&mut self.app, &mut self.foreground);
+                return Ok(Some(reply));
+            }
             command => return Ok(Some(self.app.command(owner, command)?)),
         }
         Ok(Some(Reply::Ack {

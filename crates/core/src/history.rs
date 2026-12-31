@@ -396,6 +396,7 @@ fn same_preset(a: &Preset, b: &Preset) -> bool {
 
 fn same_content(a: &AppState, b: &AppState) -> bool {
     a.settings.global_toggle == b.settings.global_toggle
+        && a.settings.app_profiles == b.settings.app_profiles
         && a.settings.controller_toggle == b.settings.controller_toggle
         && a.assets == b.assets
         && a.presets.len() == b.presets.len()
@@ -422,6 +423,10 @@ fn restore(
 ) -> Result<AppState, HistoryError> {
     let mut restored = source.clone();
     restored.settings = current.settings.clone();
+    restored
+        .settings
+        .app_profiles
+        .clone_from(&source.settings.app_profiles);
     restored.settings.global_toggle = source.settings.global_toggle.clone();
     restored.settings.controller_toggle = source.settings.controller_toggle;
     restored.base_visible = current.base_visible;

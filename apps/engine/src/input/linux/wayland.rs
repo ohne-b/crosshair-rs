@@ -37,12 +37,12 @@ fn valid_mask(mask: &Mask) -> bool {
         && (0..(WHEEL * 8) as u16).all(|code| !selected(mask, code) || binding(code).is_some())
 }
 
-fn mask(state: &AppState, mouse: bool) -> Mask {
+fn mask(state: &AppState, profile: Id, mouse: bool) -> Mask {
     let mut keys = std::collections::BTreeSet::new();
     if let Some(chord) = &state.settings.global_toggle {
         keys.insert(chord.trigger);
     }
-    if let Some(profile) = state.active_profile() {
+    if let Some(profile) = state.profile(profile) {
         keys.extend(profile.actions.chords().map(|c| c.trigger));
         keys.extend(
             profile
@@ -86,7 +86,7 @@ pub(crate) struct Reader {
     epoch: u64,
     stream: Option<File>,
     mask: Option<Mask>,
-    configuration: Option<(u64, crosshair_core::Id, bool, bool)>,
+    configuration: Option<(u64, Id, bool, bool)>,
     pending: usize,
 }
 
@@ -203,9 +203,15 @@ impl Reader {
         Ok(())
     }
 
-    pub(super) fn update(&mut self, state: &AppState, mouse: bool, capturing: bool) -> Result<()> {
+    pub(super) fn update(
+        &mut self,
+        state: &AppState,
+        profile: Id,
+        mouse: bool,
+        capturing: bool,
+    ) -> Result<()> {
         if let Some(stream) = &mut self.stream {
-            let configuration = (state.revision, state.active_profile, mouse, capturing);
+            let configuration = (state.revision, profile, mouse, capturing);
             if self.configuration == Some(configuration) {
                 return Ok(());
             }
@@ -213,7 +219,7 @@ impl Reader {
             let next = if capturing {
                 [0; MASK_BYTES]
             } else {
-                mask(state, mouse)
+                mask(state, profile, mouse)
             };
             if self.mask != Some(next) {
                 if let Err(error) = stream.write_all(&next) {
@@ -237,10 +243,11 @@ mod tests {
         let (_rx, tx) = std::io::pipe().unwrap();
         reader.stream = Some(File::from(OwnedFd::from(tx)));
         let state = AppState::default();
-        reader.update(&state, false, false).unwrap();
+        let profile = state.active_profile;
+        reader.update(&state, profile, false, false).unwrap();
         assert!(reader.accepts(0, &Change::Connected));
-        reader.update(&state, false, true).unwrap();
-        reader.update(&state, false, false).unwrap();
+        reader.update(&state, profile, false, true).unwrap();
+        reader.update(&state, profile, false, false).unwrap();
         let edge = Change::Edge(InputEvent {
             device: 1,
             key: binding(44).unwrap(),
@@ -269,7 +276,8 @@ mod tests {
     #[test]
     fn permission_only_covers_configured_controls() {
         let state = AppState::default();
-        let selected_keys = mask(&state, false);
+        let profile = state.active_profile;
+        let selected_keys = mask(&state, profile, false);
         assert!(selected(&selected_keys, 44));
         assert!(!selected(&selected_keys, 16));
         assert!(!selected(&selected_keys, 272));

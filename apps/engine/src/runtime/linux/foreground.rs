@@ -6,24 +6,24 @@ pub(in crate::runtime) struct Foreground {
     unavailable: bool,
 }
 
-pub(in crate::runtime) fn visibility(
-    rule: &AppFilter,
+pub(in crate::runtime) fn resolve(
+    settings: &Settings,
     watch: &mut Option<Foreground>,
-) -> Result<bool> {
-    if let Some(visible) = rule.constant_visibility() {
-        return Ok(visible);
+) -> Result<Focus> {
+    if !settings.needs_foreground() {
+        return Ok(Focus::resolve(settings, None));
     }
     let focus = watch.get_or_insert_with(Foreground::default);
-    Ok(rule.allows(focus.identity.as_deref()))
+    Ok(Focus::resolve(settings, focus.identity.as_deref()))
 }
 
 pub(in crate::runtime) fn restore(app: &mut App, watch: &mut Option<Foreground>) {
-    let rule = &app.state.settings.app_filter;
-    if rule.constant_visibility().is_some() {
+    let settings = &app.state.settings;
+    if !settings.needs_foreground() {
         *watch = None;
     }
-    app.status.app_filter_hidden = !visibility(rule, watch).unwrap_or(false);
-    app.status.app_filter_unavailable = watch.as_ref().is_some_and(|f| f.unavailable);
+    let focus = resolve(settings, watch).unwrap_or_default();
+    app.set_focus(focus, watch.as_ref().is_some_and(|f| f.unavailable));
 }
 
 impl Runtime {
@@ -34,11 +34,11 @@ impl Runtime {
         focus.identity = identity;
         focus.unavailable = unavailable;
         let id = focus.identity.as_deref();
-        let changed = self.app.update_app_filter(id, unavailable);
+        let changed = self.app.update_focus(id, unavailable);
         let candidate_changed = self
             .change
             .as_mut()
-            .is_some_and(|change| change.update_app_filter(id));
+            .is_some_and(|change| change.update_focus(id));
         if changed || candidate_changed {
             self.refresh();
         }

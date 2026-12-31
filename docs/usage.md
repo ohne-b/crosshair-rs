@@ -98,14 +98,25 @@ while holding a trigger, release and press again.
 
 ### Show only in certain apps
 
-Open **Settings → Display → Manage apps** and choose **Show only in selected apps**.
-Use **Add app** to pick a running game or browse to its `.exe`. Pick the game
-itself if it has a separate launcher.
+Open **Settings → Display → Manage apps → Visibility** and choose **Show only
+in selected apps**. Use **Add app** to pick a running game or browse to its
+`.exe` on Windows. Pick the game itself if it has a separate launcher.
+On Linux enter the app ID or X11 window class.
 
 **Hide in selected apps** reverses the rule. **Show everywhere** keeps the list
 but turns filtering off. A nonempty filter hides the crosshair if Windows
 can't identify the focused app. The rule covers both display modes and all
 profiles. Shortcuts stay global.
+
+### Switch profiles automatically
+
+In **Settings → Display → Manage apps → Profiles**, add a game and choose
+its profile. You can use the same profile for several games.
+
+While a matching game has focus, **Auto** shows which profile supplies the
+crosshair, position, scale and shortcuts. Switching away brings back the
+profile selected in the title bar. The monitor, display mode and visibility
+rules stay the same. Removing a game from this list keeps its profile.
 
 ## Animations
 

@@ -66,7 +66,7 @@ export component Settings inherits Rectangle {
                             Setting { label: "Monitor";
                                 DropDown { width: 220px; model: Store.monitors; current-index: Store.monitor-index; accessible-label: "Monitor"; selected(index) => { Store.action("monitor", index); } }
                             }
-                            Setting { label: "App filter"; last: true;
+                            Setting { label: "Apps"; last: true;
                                 Text {
                                     property <int> count: Store.selected-apps.length;
                                     property <string> apps: count == 1 ? "1 app" : count + " apps";
@@ -87,7 +87,7 @@ export component Settings inherits Rectangle {
                                 ActionButton { text: "Install KWin script"; clicked => { Store.action("install-kwin-script", ""); } }
                             }
                             if Store.app-filter-unavailable: Text {
-                                text: Store.linux ? "App detection is unavailable. On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. Choose Show everywhere to disable filtering." : "Windows could not watch the foreground app. In Manage apps, select Show everywhere, then select your filter again.";
+                                text: Store.linux ? "App detection is unavailable. On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. Automatic profiles need app detection." : "Windows could not detect the focused app. Restart Crosshair-RS to retry.";
                                 color: Theme.error; font-size: 12px * Theme.text-scale;
                                 wrap: word-wrap; height: self.preferred-height + 12px;
                             }

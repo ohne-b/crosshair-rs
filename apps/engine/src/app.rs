@@ -15,7 +15,28 @@ pub struct Connection {
 #[cfg(target_os = "linux")]
 pub(crate) const EDITOR_INPUT: u64 = u64::MAX;
 
+/// Cached separately for the live settings and any pending output change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Focus {
+    pub hidden: bool,
+    pub profile: Option<Id>,
+}
+
+impl Focus {
+    pub fn resolve(settings: &Settings, identity: Option<&str>) -> Self {
+        Self {
+            hidden: !settings.app_filter.allows(identity),
+            profile: identity.and_then(|app| settings.assigned_profile(app)),
+        }
+    }
+
+    pub fn profile_id(self, state: &AppState) -> Id {
+        self.profile.unwrap_or(state.active_profile)
+    }
+}
+
 pub struct App {
+    pub focus: Focus,
     pub state: AppState,
     pub history: History,
     pub input: InputState,
@@ -46,12 +67,12 @@ impl App {
             state.base_visible = state.settings.show_on_launch;
         }
         let status = EngineStatus {
-            app_filter_hidden: !state.settings.app_filter.allows(None),
             recovery_required: error.is_some(),
             save_error: error,
             ..Default::default()
         };
         Ok(Self {
+            focus: Focus::resolve(&state.settings, None),
             state,
             history: History::default(),
             input: InputState::default(),
@@ -75,10 +96,13 @@ impl App {
     pub fn status(&self) -> EngineStatus {
         EngineStatus {
             enabled: self.state.base_visible,
-            active_profile: Some(self.state.active_profile),
-            selected_preset: self.selected_preset_of(&self.state).map(|p| p.id),
-            visible: !self.status.recovery_required
-                && self.visible_in(&self.state, self.status.app_filter_hidden),
+            active_profile: self.profile_id(),
+            automatic_profile: self.focus.profile.is_some(),
+            app_filter_hidden: self.focus.hidden,
+            selected_preset: self
+                .selected_preset_of(&self.state, self.focus)
+                .map(|p| p.id),
+            visible: !self.status.recovery_required && self.visible_in(&self.state, self.focus),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             ..self.status.clone()
@@ -143,16 +167,20 @@ impl App {
             return false;
         }
         let mouse_held = self.input.mouse_buttons_held();
-        let presentation = self.resolved_presentation(&self.state);
+        let presentation = self.resolved_presentation(&self.state, self.focus);
         let visible = self.state.base_visible;
-        let outcome = self.input.handle(event, self.elapsed_ms(), &mut self.state);
+        let profile = self.profile_id();
+        let outcome = self
+            .input
+            .handle_for(event, self.elapsed_ms(), &mut self.state, profile);
         if visible != self.state.base_visible {
             self.reset_playback();
         }
         let animated = !outcome.animation_events.is_empty();
         self.animation_events.extend(outcome.animation_events);
         let browse_cleared = outcome.preset_selected && self.browse_preset.take().is_some();
-        let presentation_changed = presentation != self.resolved_presentation(&self.state);
+        let presentation_changed =
+            presentation != self.resolved_presentation(&self.state, self.focus);
         let captured = outcome.capture.is_some();
         if let Some(capture) = outcome.capture {
             self.captured(capture);
@@ -172,11 +200,11 @@ impl App {
     }
 
     pub fn remove_input_device(&mut self, source: InputSource, device: u64) -> bool {
-        let before = self.resolved_presentation(&self.state);
+        let before = self.resolved_presentation(&self.state, self.focus);
         let releases = self.input.remove_device(source, device);
         let animated = !releases.is_empty();
         self.animation_events.extend(releases);
-        let changed = before != self.resolved_presentation(&self.state);
+        let changed = before != self.resolved_presentation(&self.state, self.focus);
         if changed {
             self.changed(None, false);
         }
@@ -246,68 +274,91 @@ impl App {
     }
 
     pub fn presentation(&self) -> Option<(Key, [i32; 2])> {
-        if self.status.recovery_required
-            || !self.visible_in(&self.state, self.status.app_filter_hidden)
-        {
+        if self.status.recovery_required || !self.visible_in(&self.state, self.focus) {
             return None;
         }
-        self.frame_of(&self.state)
+        self.frame_of(&self.state, self.focus)
     }
 
-    pub fn visible_in(&self, state: &AppState, app_filter_hidden: bool) -> bool {
-        !app_filter_hidden && self.resolved_presentation(state).is_some_and(|p| p.visible)
+    pub fn profile_id(&self) -> Id {
+        self.focus.profile_id(&self.state)
     }
 
-    pub fn update_app_filter(&mut self, identity: Option<&str>, unavailable: bool) -> bool {
-        let hidden = !self.state.settings.app_filter.allows(identity);
-        if self.status.app_filter_hidden == hidden
-            && self.status.app_filter_unavailable == unavailable
-        {
+    pub fn visible_in(&self, state: &AppState, focus: Focus) -> bool {
+        !focus.hidden
+            && self
+                .resolved_presentation(state, focus)
+                .is_some_and(|p| p.visible)
+    }
+
+    pub fn set_focus(&mut self, focus: Focus, unavailable: bool) -> bool {
+        if self.focus == focus && self.status.app_filter_unavailable == unavailable {
             return false;
         }
-        self.status.app_filter_hidden = hidden;
+        if self.profile_id() != focus.profile_id(&self.state) {
+            self.reset_input();
+            self.browse_preset = None;
+        }
+        self.focus = focus;
         self.status.app_filter_unavailable = unavailable;
-        self.changed(None, false);
         true
     }
 
-    pub fn selected_preset_of<'a>(&'a self, state: &'a AppState) -> Option<&'a Preset> {
-        self.render_preset(state, self.resolved_presentation(state)?.preset)
+    pub fn update_focus(&mut self, identity: Option<&str>, unavailable: bool) -> bool {
+        let focus = Focus::resolve(&self.state.settings, identity);
+        if self.set_focus(focus, unavailable) {
+            self.changed(None, false);
+            return true;
+        }
+        false
     }
 
-    fn resolved_presentation(&self, state: &AppState) -> Option<Presentation> {
-        let base = self
+    pub fn selected_preset_of<'a>(
+        &'a self,
+        state: &'a AppState,
+        focus: Focus,
+    ) -> Option<&'a Preset> {
+        self.render_preset(state, self.resolved_presentation(state, focus)?.preset)
+    }
+
+    fn resolved_presentation(&self, state: &AppState, focus: Focus) -> Option<Presentation> {
+        let browse = self
             .browse_preset
             .as_ref()
-            .filter(|_| same_selection(&self.state, state))
-            .map_or_else(
-                || state.active_profile().map(|p| p.selected_preset),
-                |p| Some(p.id),
-            )?;
-        self.input.presentation_for(state, base)
+            .filter(|_| self.same_selection(state, focus))
+            .map(|p| p.id);
+        self.input
+            .presentation_for(state, focus.profile_id(state), browse)
     }
 
     pub fn render_preset<'a>(&'a self, state: &'a AppState, id: Id) -> Option<&'a Preset> {
         self.browse_preset
             .as_ref()
-            .filter(|p| p.id == id && same_selection(&self.state, state))
+            .filter(|p| p.id == id && self.same_selection(state, self.focus))
             .or_else(|| state.preset(id))
     }
 
+    fn same_selection(&self, state: &AppState, focus: Focus) -> bool {
+        let id = self.profile_id();
+        id == focus.profile_id(state)
+            && self.state.profile(id).map(|p| p.selected_preset)
+                == state.profile(id).map(|p| p.selected_preset)
+    }
+
     pub fn replace_state(&mut self, next: AppState) {
-        if input_configuration_changed(&self.state, &next) {
+        if input_configuration_changed(&self.state, &next, self.focus) {
             self.reset_input();
         }
-        if !same_selection(&self.state, &next) {
+        if !self.same_selection(&next, self.focus) {
             self.browse_preset = None;
             self.input.clear_preset_latch();
         }
         self.state = next;
     }
 
-    pub fn frame_of(&self, state: &AppState) -> Option<(Key, [i32; 2])> {
-        let profile = state.active_profile()?;
-        let preset = self.selected_preset_of(state)?;
+    pub fn frame_of(&self, state: &AppState, focus: Focus) -> Option<(Key, [i32; 2])> {
+        let profile = state.profile(focus.profile_id(state))?;
+        let preset = self.selected_preset_of(state, focus)?;
         let monitor = self
             .status
             .target_monitor(state.settings.monitor.as_deref())?;
@@ -320,20 +371,13 @@ impl App {
     }
 }
 
-pub fn input_configuration_changed(before: &AppState, after: &AppState) -> bool {
-    before.active_profile != after.active_profile
-        || before.settings.global_toggle != after.settings.global_toggle
+fn input_configuration_changed(before: &AppState, after: &AppState, focus: Focus) -> bool {
+    let a = before.profile(focus.profile_id(before));
+    let b = after.profile(focus.profile_id(after));
+    before.settings.global_toggle != after.settings.global_toggle
         || before.settings.controller_toggle != after.settings.controller_toggle
         || before.settings.output_mode != after.settings.output_mode
         || before.settings.monitor != after.settings.monitor
-        || before.active_profile().map(|p| (p.scale, p.offset))
-            != after.active_profile().map(|p| (p.scale, p.offset))
-        || before.active_profile().map(|p| (&p.bindings, &p.actions))
-            != after.active_profile().map(|p| (&p.bindings, &p.actions))
-}
-
-fn same_selection(before: &AppState, after: &AppState) -> bool {
-    before.active_profile == after.active_profile
-        && before.active_profile().map(|p| p.selected_preset)
-            == after.active_profile().map(|p| p.selected_preset)
+        || a.map(|p| (p.id, p.scale, p.offset, &p.bindings, &p.actions))
+            != b.map(|p| (p.id, p.scale, p.offset, &p.bindings, &p.actions))
 }

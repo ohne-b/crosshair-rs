@@ -15,11 +15,9 @@ impl Runtime {
         );
         let (key, center) = self
             .app
-            .frame_of(&change.candidate)
+            .frame_of(&change.candidate, change.focus)
             .ok_or_else(|| anyhow::anyhow!("No display is available for the selected output"))?;
-        let visible = self
-            .app
-            .visible_in(&change.candidate, change.app_filter_hidden);
+        let visible = self.app.visible_in(&change.candidate, change.focus);
         let Some(raster) = self.cache.get(key) else {
             // A new preset can still be rendering when focus invalidates an activation.
             if !visible && matches!(change.phase, Phase::Activate(_)) {
@@ -144,15 +142,11 @@ impl Runtime {
         if !change.old_hidden {
             return Ok(());
         }
-        if self.suspended
-            || !self
-                .app
-                .visible_in(&change.candidate, change.app_filter_hidden)
-        {
+        if self.suspended || !self.app.visible_in(&change.candidate, change.focus) {
             self.hide();
             return Ok(());
         }
-        let Some((key, center)) = self.app.frame_of(&change.candidate) else {
+        let Some((key, center)) = self.app.frame_of(&change.candidate, change.focus) else {
             self.hide();
             return Ok(());
         };

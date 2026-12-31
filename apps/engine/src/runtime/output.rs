@@ -52,7 +52,7 @@ struct PreparedFrame {
 pub(super) struct Change {
     before: AppState,
     candidate: AppState,
-    app_filter_hidden: bool,
+    focus: Focus,
     history: Option<History>,
     kind: ChangeKind,
     context: Pending,
@@ -71,9 +71,9 @@ impl Change {
             && self.candidate.settings.output_mode == OutputMode::GameBar
     }
 
-    pub(super) fn update_app_filter(&mut self, executable: Option<&str>) -> bool {
-        let hidden = !self.candidate.settings.app_filter.allows(executable);
-        std::mem::replace(&mut self.app_filter_hidden, hidden) != hidden
+    pub(super) fn update_focus(&mut self, executable: Option<&str>) -> bool {
+        let focus = Focus::resolve(&self.candidate.settings, executable);
+        std::mem::replace(&mut self.focus, focus) != focus
     }
 }
 
@@ -128,8 +128,13 @@ impl Runtime {
             self.updates.ensure_idle()?;
         }
         let history = match kind {
-            ChangeKind::Settings | ChangeKind::Theme | ChangeKind::Startup => None,
-            ChangeKind::Import => {
+            ChangeKind::Settings
+                if candidate.settings.app_profiles == self.app.state.settings.app_profiles =>
+            {
+                None
+            }
+            ChangeKind::Theme | ChangeKind::Startup => None,
+            ChangeKind::Import | ChangeKind::Settings => {
                 let mut history = self.app.history.clone();
                 history.record(&self.app.state, &candidate)?;
                 Some(history)
@@ -147,11 +152,10 @@ impl Runtime {
             }
         }
         // A theme still needs a durable commit, but it never changes the live overlay.
-        let app_filter_hidden = if !kind.affects_output() {
-            self.app.status.app_filter_hidden
+        let focus = if !kind.affects_output() {
+            self.app.focus
         } else {
-            let hidden =
-                !foreground::visibility(&candidate.settings.app_filter, &mut self.foreground)?;
+            let focus = foreground::resolve(&candidate.settings, &mut self.foreground)?;
             // Installing the Windows hook may have restored the live filter too.
             #[cfg(windows)]
             if self.app.status.app_filter_unavailable && self.foreground.is_some() {
@@ -160,12 +164,12 @@ impl Runtime {
             }
             self.app.reset_input();
             self.sync_animation();
-            hidden
+            focus
         };
         self.change = Some(Change {
             before: self.app.state.clone(),
             candidate,
-            app_filter_hidden,
+            focus,
             history,
             kind,
             context,
@@ -199,7 +203,7 @@ impl Runtime {
     pub(super) fn change_needs(&self, key: render::Key) -> bool {
         self.change.as_ref().is_some_and(|change| {
             self.app
-                .frame_of(&change.candidate)
+                .frame_of(&change.candidate, change.focus)
                 .is_some_and(|(wanted, _)| wanted == key)
         })
     }
@@ -470,7 +474,10 @@ mod tests {
         let mut change = Change {
             before: app.state.clone(),
             candidate,
-            app_filter_hidden: true,
+            focus: Focus {
+                hidden: true,
+                profile: None,
+            },
             history: None,
             kind: ChangeKind::Settings,
             context: Pending::internal(After::Ignore, 0),
@@ -482,11 +489,11 @@ mod tests {
             deadline: Instant::now(),
         };
         assert!(change.preparing_widget());
-        assert!(!app.update_app_filter(Some("game.exe"), false));
-        assert!(change.update_app_filter(Some("game.exe")));
-        assert!(app.visible_in(&change.candidate, change.app_filter_hidden));
-        assert!(change.update_app_filter(None));
-        assert!(!app.visible_in(&change.candidate, change.app_filter_hidden));
+        assert!(!app.update_focus(Some("game.exe"), false));
+        assert!(change.update_focus(Some("game.exe")));
+        assert!(app.visible_in(&change.candidate, change.focus));
+        assert!(change.update_focus(None));
+        assert!(!app.visible_in(&change.candidate, change.focus));
         assert!(app.status().visible);
 
         // In the other direction a still-visible Game Bar source may be blanked
@@ -494,7 +501,7 @@ mod tests {
         std::mem::swap(&mut change.before, &mut change.candidate);
         assert!(!change.preparing_widget());
         app.replace_state(change.before.clone());
-        app.update_app_filter(None, false);
+        app.update_focus(None, false);
         drop(change);
         assert!(!app.status().visible);
         Ok(())

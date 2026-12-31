@@ -88,6 +88,82 @@ fn timed_test_window(clock: Rc<Cell<Duration>>) -> Result<(AppWindow, Rc<Minimal
 }
 
 #[test]
+fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    let profile = Profile::new("Precision", app.state.presets[1].id);
+    let target = profile.id;
+    app.state.profiles.push(profile);
+    let name = "Game.exe";
+    let identity = if cfg!(target_os = "linux") {
+        "linux:Game.exe"
+    } else {
+        name
+    };
+    app.state.settings.app_filter.add(identity)?;
+    app.action("app-profile-add", name)?;
+    let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
+        anyhow::bail!("Expected an app assignment")
+    };
+    assert_eq!(
+        settings.assigned_profile(identity),
+        Some(app.state.active_profile)
+    );
+    assert_eq!(settings.app_filter, app.state.settings.app_filter);
+    app.state.settings = settings;
+    app.action("app-profile-add", name)?;
+    assert!(commands().is_empty());
+    store.set_page(3);
+    store.set_connected(true);
+    app.refresh();
+    ui.show()?;
+    store.set_modal_kind(6);
+    snapshot(&window, "visibility.png")?;
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let recorded = actions.clone();
+    store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
+    click(&ui, 806.0, 315.0); // Profiles
+    slint::platform::update_timers_and_animations();
+    snapshot(&window, "automatic-profiles.png")?;
+    click(&ui, 716.0, 447.0);
+    key(&ui, Key::DownArrow);
+    key(&ui, Key::Return);
+    let (action, value) = actions.borrow_mut().pop().expect("profile selection");
+    app.action(&action, &value)?;
+    let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
+        anyhow::bail!("Expected a reassignment")
+    };
+    assert_eq!(settings.assigned_profile(identity), Some(target));
+    app.state.settings = settings;
+    app.status.active_profile = target;
+    app.status.automatic_profile = true;
+    app.refresh();
+    assert_eq!(store.get_profile_index(), 0);
+    assert_eq!(store.get_automatic_profile(), "Precision");
+    let row = store.get_app_profiles().row_data(0).unwrap();
+    assert_eq!(row.label, name);
+    assert_eq!(row.profile_index, 1);
+    snapshot(&window, "assigned-profile.png")?;
+    app.action("new-profile", "")?;
+    assert_eq!(store.get_modal_kind(), 2);
+    app.action("modal-cancel", "")?;
+    assert_eq!(store.get_modal_kind(), 6);
+    assert!(store.get_app_profiles_tab());
+    app.action("modal-cancel", "")?;
+    assert!(!store.get_app_profiles_tab());
+    snapshot(&window, "auto-titlebar.png")?;
+    app.action("app-profile-remove", identity)?;
+    assert!(
+        matches!(commands().as_slice(), [Command::SetSettings { settings, .. }]
+        if settings.app_profiles.is_empty() && settings.app_filter.contains(identity))
+    );
+    Ok(())
+}
+
+#[test]
 fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
@@ -365,7 +441,8 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     let observed = opens.clone();
     let picker_model = Rc::new(RefCell::new(Weak::new()));
     let last_opened = picker_model.clone();
-    store.on_app_picker_options(move |icon_size| {
+    store.on_app_picker_options(move |icon_size, profiles| {
+        assert!(!profiles);
         observed.set(observed.get() + 1);
         let mut options = options.clone();
         crate::platform::app_picker::with_icon_factory(|factory| {

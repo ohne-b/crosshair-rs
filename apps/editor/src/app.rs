@@ -316,15 +316,23 @@ fn connect(ui: &AppWindow, client: Client) -> Rc<RefCell<App>> {
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
     ui.global::<Store>().on_copy_frame(copy_tick::frame);
     #[cfg(windows)]
-    ui.global::<Store>().on_app_picker_options(|icon_size| {
-        let mut apps = Vec::new();
-        dispatch(|app| {
-            apps = crosshair_platform::foreground::visible_apps();
-            apps.retain(|candidate| !app.state.settings.app_filter.contains(&candidate.name));
-            Ok(())
+    ui.global::<Store>()
+        .on_app_picker_options(|icon_size, profiles| {
+            let mut apps = Vec::new();
+            dispatch(|app| {
+                apps = crosshair_platform::foreground::visible_apps();
+                let settings = &app.state.settings;
+                apps.retain(|candidate| {
+                    if profiles {
+                        settings.assigned_profile(&candidate.name).is_none()
+                    } else {
+                        !settings.app_filter.contains(&candidate.name)
+                    }
+                });
+                Ok(())
+            });
+            crate::platform::app_picker::options(apps, icon_size)
         });
-        crate::platform::app_picker::options(apps, icon_size)
-    });
     ui.global::<Store>()
         .on_format_number(|value| crate::features::designer::format_number(value).into());
     ui.global::<Store>()

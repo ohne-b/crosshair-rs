@@ -355,7 +355,10 @@ pub enum ErrorCode {
 #[serde(deny_unknown_fields)]
 pub struct EngineStatus {
     pub revision: u64,
-    pub active_profile: Option<Id>,
+    /// The profile currently driving the overlay and input.
+    pub active_profile: Id,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic_profile: bool,
     pub selected_preset: Option<Id>,
     /// Master switch, independent of temporary visibility overrides.
     #[serde(default)]

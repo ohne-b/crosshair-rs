@@ -715,7 +715,7 @@ impl App {
                     .context("Keep at least one profile")?
                     .id;
                 self.modal = Modal::DeleteProfile(id, replacement);
-                self.show_modal(1, "Delete profile", "Its shortcuts and saved positions will be removed. The shared crosshair library is kept.", "Delete", "", "");
+                self.show_modal(1, "Delete profile", "Its shortcuts, saved positions and app assignments will be removed. The shared crosshair library is kept.", "Delete", "", "");
             }
             "export-profile" => self.export(ExportKind::Profile {
                 profile: value.parse()?,
@@ -757,7 +757,7 @@ impl App {
                 }
             }
             #[cfg(windows)]
-            "app-filter-browse" => {
+            "app-filter-browse" | "app-profile-browse" => {
                 if let Some(path) = dialogs::choose(
                     self.native_window()?,
                     false,
@@ -768,7 +768,14 @@ impl App {
                         .file_name()
                         .and_then(|name| name.to_str())
                         .context("Choose an executable filename")?;
-                    self.action("app-filter-add", name)?;
+                    self.action(
+                        if action == "app-profile-browse" {
+                            "app-profile-add"
+                        } else {
+                            "app-filter-add"
+                        },
+                        name,
+                    )?;
                 }
             }
             "theme" => self.select_theme(match value {
@@ -779,6 +786,9 @@ impl App {
             })?,
             "monitor"
             | "app-filter-mode"
+            | "app-profile-add"
+            | "app-profile-set"
+            | "app-profile-remove"
             | "app-filter-add"
             | "app-filter-remove"
             | "system-title-bar"
@@ -798,13 +808,35 @@ impl App {
                             _ => bail!("Choose a crosshair visibility mode"),
                         };
                     }
-                    "app-filter-add" => {
+                    "app-filter-add" | "app-profile-add" => {
                         #[cfg(target_os = "linux")]
                         let value = &format!("linux:{value}");
-                        if !settings.app_filter.add(value)? {
-                            return Ok(());
+                        if action == "app-filter-add" {
+                            settings.app_filter.add(value)?;
+                        } else if settings.assigned_profile(value).is_none() {
+                            validate_executable(value)?;
+                            settings.app_profiles.push(AppProfile {
+                                app: value.to_owned(),
+                                profile: self.state.active_profile,
+                            });
                         }
                     }
+                    "app-profile-set" => {
+                        let (index, app) =
+                            value.split_once(':').context("Invalid profile selection")?;
+                        let profile = self
+                            .state
+                            .profiles
+                            .get(index.parse::<usize>()?)
+                            .context("This profile no longer exists")?;
+                        let rule = settings
+                            .app_profiles
+                            .iter_mut()
+                            .find(|rule| rule.app == app)
+                            .context("This app was removed")?;
+                        rule.profile = profile.id;
+                    }
+                    "app-profile-remove" => settings.app_profiles.retain(|rule| rule.app != value),
                     "app-filter-remove" => settings.app_filter.apps.retain(|name| name != value),
                     "monitor" => {
                         settings.monitor = value
@@ -1105,6 +1137,9 @@ fn requires_finished_edit(action: &str) -> bool {
             | "modal-alternate"
             | "output-mode"
             | "app-filter-mode"
+            | "app-profile-add"
+            | "app-profile-set"
+            | "app-profile-remove"
             | "app-filter-add"
             | "app-filter-remove"
             | "monitor"

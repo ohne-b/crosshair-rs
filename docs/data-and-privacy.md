@@ -37,7 +37,7 @@ In **Settings → Data**, choose the action that matches what you want to keep.
 | Reset all app data… | Saves a recovery copy and restores defaults. |
 
 > [!IMPORTANT]
-> Keep backups private. They can include names, images and your app filter list.
+> Keep backups private. They can include names, images, app filters and profile assignments.
 > Quit from the tray before copying or editing the data folder manually.
 
 Updates and [ordinary uninstalls](installation.md#uninstall) keep your data.
@@ -64,7 +64,8 @@ keeps it running. Presence never includes designs, personal names, profiles or i
 - **Shortcuts** work globally. The engine tracks keys, mouse buttons and configured
   gamepad controls without keeping input history. A binding identifies a control
   and works across mapped gamepads.
-- **App filters** default to **Show everywhere**, which leaves focus monitoring off.
+- **App filters and automatic profiles** use focus monitoring only when a
+  visibility rule or profile assignment needs to identify the focused app.
   Windows uses the current executable, X11 the window class and Plasma the
   active class reported by the KWin script. On desktops using the Wayland
   foreign toplevel protocol the engine maps open window handles to app IDs

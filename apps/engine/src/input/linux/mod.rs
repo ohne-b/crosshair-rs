@@ -2,7 +2,7 @@ mod wayland;
 mod x11;
 
 use anyhow::{Result, ensure};
-use crosshair_core::{AppState, InputEvent, InputKey};
+use crosshair_core::{AppState, Id, InputEvent, InputKey};
 use std::sync::Arc;
 
 type Notify = Arc<dyn Fn(Change) + Send + Sync>;
@@ -48,10 +48,16 @@ impl Registration {
         reader.enable(enabled)
     }
 
-    pub fn update(&mut self, mouse: bool, state: &AppState, capturing: bool) -> Result<()> {
+    pub fn update(
+        &mut self,
+        mouse: bool,
+        state: &AppState,
+        profile: Id,
+        capturing: bool,
+    ) -> Result<()> {
         match self {
             Self::X11(reader) => reader.update(mouse),
-            Self::Wayland(reader) => reader.update(state, mouse, capturing),
+            Self::Wayland(reader) => reader.update(state, profile, mouse, capturing),
         }
     }
 }
