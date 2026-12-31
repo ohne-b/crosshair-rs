@@ -12,6 +12,7 @@ Prefer existing code and platform features. Avoid speculative features or crates
 
 Prefer `feat/` or `fix/` branches and use Conventional Commits for commits and
 PR titles. Check the diff before staging and preserve unrelated work.
+For agent-assisted changes, end the PR description with the model and harness.
 Follow the [release guide](docs/CONTRIBUTING.md#releases) for changelog entries.
 Only edit `CHANGELOG.md` when requested.
 
