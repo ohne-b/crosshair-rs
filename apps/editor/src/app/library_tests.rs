@@ -1708,14 +1708,14 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
         // Movement reveals only the hovered direction. An empty action only records.
         let center = movement_binding_x(width, 0);
         let next = movement_binding_x(width, 1);
-        move_to(center, 527.0);
+        move_to(center, 635.0);
         let frame = ui.window().take_snapshot()?;
-        let fill = |x: f32| frame.as_slice()[537 * frame.width() as usize + x as usize];
+        let fill = |x: f32| frame.as_slice()[645 * frame.width() as usize + x as usize];
         assert_eq!(fill(center), hovered[0]);
         assert_eq!(fill(next), idle[0]);
-        click(&ui, center, 527.0);
+        click(&ui, center, 635.0);
         store.set_capture_id("forward".into());
-        let clear_x = movement_clear_x(&ui, center, 527, 26)?;
+        let clear_x = movement_clear_x(&ui, center, 635, 26)?;
         assert!(clear_x - 16.0 >= capture_right.get());
         store.set_capture_id("".into());
         move_to(1.0, 1.0);
@@ -1725,7 +1725,7 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
         events.borrow_mut().clear();
         // Both sides of an empty controller cell record, including its unused clear slot.
         for x in [center - 40.0, (center + next) / 2.0 + 8.0] {
-            click(&ui, x, 565.0);
+            click(&ui, x, 673.0);
             assert_eq!(
                 *events.borrow(),
                 [("capture-controller".into(), "forward".into())]
@@ -1753,7 +1753,7 @@ fn action_shortcut_fields_and_clear_buttons_follow_hover_and_focus() -> Result<(
     let aim_width = text_width(752, 286);
     for column in 0..4 {
         let x = movement_binding_x(960.0, column) as usize - 64;
-        assert!(text_width(x, 583).abs_diff(aim_width) <= 1);
+        assert!(text_width(x, 695).abs_diff(aim_width) <= 1);
     }
     ui.hide()?;
     Ok(())
@@ -2528,7 +2528,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     store.set_profiles(Rc::new(slint::VecModel::from(vec!["Default".into()])).into());
     store.set_visible(true);
     for (width, image) in [(1280.0, "shortcuts.png"), (960.0, "shortcuts-narrow.png")] {
-        ui.window().set_size(slint::LogicalSize::new(width, 800.0));
+        ui.window().set_size(slint::LogicalSize::new(width, 920.0));
         pointer(&ui, 1, 1.0, 1.0);
         snapshot(&window, image)?;
         let right = width - 24.0;
@@ -2540,23 +2540,23 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
             let frame = ui.window().take_snapshot()?;
             Ok(frame.as_slice()[y * frame.width() as usize + x as usize])
         };
-        let idle = fill_at(controller_edge - 24.0, 777)?;
+        let idle = fill_at(controller_edge - 24.0, 885)?;
         move_to(keyboard_edge - 70.0, 341.0);
         let hover = fill_at(keyboard_edge - 60.0, 351)?;
         assert_ne!(hover, idle);
         if width == 1280.0 {
             snapshot(&window, "shortcuts-hover.png")?;
         }
-        move_to(controller_edge - 70.0, 767.0);
-        assert_eq!(fill_at(controller_edge - 60.0, 777)?, hover);
-        assert_eq!(fill_at(controller_edge - 24.0, 777)?, hover);
-        assert_eq!(fill_at(right - 22.0, 777)?, idle);
+        move_to(controller_edge - 70.0, 875.0);
+        assert_eq!(fill_at(controller_edge - 60.0, 885)?, hover);
+        assert_eq!(fill_at(controller_edge - 24.0, 885)?, hover);
+        assert_eq!(fill_at(right - 22.0, 885)?, idle);
         if width == 1280.0 {
             snapshot(&window, "shortcuts-crosshair-hover.png")?;
         }
-        move_to(right - 22.0, 767.0);
-        assert_eq!(fill_at(right - 22.0, 777)?, hover);
-        assert_eq!(fill_at(controller_edge - 24.0, 777)?, idle);
+        move_to(right - 22.0, 875.0);
+        assert_eq!(fill_at(right - 22.0, 885)?, hover);
+        assert_eq!(fill_at(controller_edge - 24.0, 885)?, idle);
         if width == 1280.0 {
             snapshot(&window, "shortcuts-delete-hover.png")?;
         }
@@ -2568,8 +2568,8 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
             controller_edge - 24.0,
             right - 22.0,
         ] {
-            move_to(x, 767.0);
-            click(&ui, x, 767.0);
+            move_to(x, 875.0);
+            click(&ui, x, 875.0);
         }
         assert_eq!(
             *events.borrow(),
@@ -2582,8 +2582,8 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
             ]
         );
         for (y, record, clear) in [
-            (527.0, "capture", "clear-keyboard"),
-            (565.0, "capture-controller", "clear-controller"),
+            (635.0, "capture", "clear-keyboard"),
+            (673.0, "capture-controller", "clear-controller"),
         ] {
             let center = movement_binding_x(width, 3);
             let binding_fill = || fill_at(center, y as usize + 10);
@@ -2617,12 +2617,12 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     }
     ui.global::<crate::Theme>().set_text_scale(2.0);
     let center = movement_binding_x(960.0, 3);
-    pointer(&ui, 1, center, 597.0);
+    pointer(&ui, 1, center, 709.0);
     snapshot(&window, "movement-grid-large-text.png")?;
-    let clear_x = movement_clear_x(&ui, center, 597, 34)?;
+    let clear_x = movement_clear_x(&ui, center, 709, 34)?;
     events.borrow_mut().clear();
-    click(&ui, center, 597.0);
-    click(&ui, clear_x, 597.0);
+    click(&ui, center, 709.0);
+    click(&ui, clear_x, 709.0);
     assert_eq!(
         *events.borrow(),
         [

@@ -40,6 +40,7 @@ pub struct App {
     pub state: AppState,
     pub history: History,
     pub input: InputState,
+    pub open_editor_requested: bool,
     pub animation_events: Vec<AnimationEvent>,
     pub playback_epoch: u64,
     pub browse_preset: Option<Preset>,
@@ -76,6 +77,7 @@ impl App {
             state,
             history: History::default(),
             input: InputState::default(),
+            open_editor_requested: false,
             animation_events: Vec::new(),
             playback_epoch: 0,
             browse_preset: None,
@@ -173,6 +175,7 @@ impl App {
         let outcome = self
             .input
             .handle_for(event, self.elapsed_ms(), &mut self.state, profile);
+        self.open_editor_requested |= outcome.open_editor;
         if visible != self.state.base_visible {
             self.reset_playback();
         }

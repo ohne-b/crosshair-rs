@@ -750,6 +750,7 @@ impl App {
             })
         };
         let mut movement = Vec::new();
+        let mut favorites = Vec::new();
         let mut rows = vec![BindingRow {
             id: "global".into(),
             direction: Default::default(),
@@ -810,6 +811,27 @@ impl App {
                     "",
                 ),
                 (
+                    "editor",
+                    "Open editor",
+                    &keys.open_editor,
+                    pad.open_editor,
+                    "",
+                ),
+                (
+                    "previous",
+                    "Previous favorite",
+                    &keys.previous_favorite,
+                    pad.previous_favorite,
+                    "",
+                ),
+                (
+                    "next",
+                    "Next favorite",
+                    &keys.next_favorite,
+                    pad.next_favorite,
+                    "",
+                ),
+                (
                     "forward",
                     "Move forward",
                     &keys.movement[0],
@@ -838,10 +860,10 @@ impl App {
                     "Right",
                 ),
             ] {
-                let group = if direction.is_empty() {
-                    &mut rows
-                } else {
-                    &mut movement
+                let group = match id {
+                    "previous" | "next" => &mut favorites,
+                    _ if !direction.is_empty() => &mut movement,
+                    _ => &mut rows,
                 };
                 group.push(BindingRow {
                     id: id.into(),
@@ -921,6 +943,11 @@ impl App {
         let pending_saved = rows
             .iter()
             .any(|row| row.id == store.get_pending_shortcut());
+        if !update_rows(&store.get_favorite_bindings(), &favorites, |a, b| {
+            a.id == b.id
+        }) {
+            store.set_favorite_bindings(model(favorites));
+        }
         if !update_rows(&store.get_movement_bindings(), &movement, |a, b| {
             a.id == b.id
         }) {

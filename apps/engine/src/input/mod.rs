@@ -45,6 +45,9 @@ pub fn needs_mouse(
                 .iter()
                 .any(|b| b.enabled && mouse(&b.chord))
                 || mouse(&actions.hold_to_hide)
+                || mouse(&actions.previous_favorite)
+                || mouse(&actions.next_favorite)
+                || mouse(&actions.open_editor)
                 || (mouse(&actions.aim)
                     && (actions.aim_action != AimAction::None
                         || animated(Some(AnimationTrigger::Aim))))

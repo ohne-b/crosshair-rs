@@ -128,6 +128,7 @@ struct Runtime {
     cache: render::Cache,
     warm: Vec<render::Key>,
     warmed_profile: Option<(Id, Vec<render::Key>)>,
+    editor_launch: Option<Instant>,
     close_request: Option<(SaveNext, Instant)>,
     change: Option<output::Change>,
     preview: Option<LivePreview>,
@@ -283,6 +284,7 @@ pub fn run(options: Options) -> Result<()> {
         cache: render::Cache::default(),
         warm: Vec::new(),
         warmed_profile: None,
+        editor_launch: None,
         close_request: None,
         change: None,
         preview: None,
@@ -338,7 +340,11 @@ impl Runtime {
             self.app.reset_playback();
             mouse_held != self.app.input.mouse_buttons_held()
         } else {
-            self.app.input(event)
+            let changed = self.app.input(event);
+            if std::mem::take(&mut self.app.open_editor_requested) {
+                let _ = self.open_editor();
+            }
+            changed
         };
         if self.animation.needs_input_sync(&self.app, changed) {
             self.sync_animation();
@@ -739,13 +745,17 @@ impl Runtime {
         }
     }
 
-    fn open_editor(&self) -> Result<()> {
+    fn open_editor(&mut self) -> Result<()> {
         if self.app.clients.values().any(|c| c.subscribed) {
             self.app.broadcast(ServerMessage::FocusEditor);
-            Ok(())
-        } else {
-            self.options.open_editor()
+        } else if self
+            .editor_launch
+            .is_none_or(|started| started.elapsed() >= Duration::from_secs(5))
+        {
+            self.options.open_editor()?;
+            self.editor_launch = Some(Instant::now());
         }
+        Ok(())
     }
 
     fn close_rejected(&mut self, next: SaveNext, error: anyhow::Error) {

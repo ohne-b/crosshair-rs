@@ -45,6 +45,12 @@ pub struct ActionBindings {
     pub aim_action: AimAction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold_to_hide: Option<InputChord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_favorite: Option<InputChord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_favorite: Option<InputChord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_editor: Option<InputChord>,
     #[serde(default, skip_serializing_if = "ControllerBindings::is_empty")]
     pub controller: ControllerBindings,
     /// Forward, left, backward and right keyboard or mouse chords.
@@ -59,15 +65,29 @@ pub struct ControllerBindings {
     pub fire: Option<GamepadControl>,
     pub reload: Option<GamepadControl>,
     pub hold_to_hide: Option<GamepadControl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_favorite: Option<GamepadControl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_favorite: Option<GamepadControl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_editor: Option<GamepadControl>,
     pub movement: [Option<GamepadControl>; 4],
 }
 
 impl ControllerBindings {
     pub fn controls(&self) -> impl Iterator<Item = GamepadControl> {
-        [self.aim, self.fire, self.reload, self.hold_to_hide]
-            .into_iter()
-            .chain(self.movement)
-            .flatten()
+        [
+            self.aim,
+            self.fire,
+            self.reload,
+            self.hold_to_hide,
+            self.previous_favorite,
+            self.next_favorite,
+            self.open_editor,
+        ]
+        .into_iter()
+        .chain(self.movement)
+        .flatten()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -84,15 +104,26 @@ impl ActionBindings {
             reload: None,
             aim_action: AimAction::None,
             hold_to_hide: None,
+            previous_favorite: None,
+            next_favorite: None,
+            open_editor: None,
             movement: Default::default(),
         }
     }
 
     pub fn chords(&self) -> impl Iterator<Item = &InputChord> {
-        [&self.aim, &self.fire, &self.reload, &self.hold_to_hide]
-            .into_iter()
-            .chain(self.movement.iter())
-            .filter_map(Option::as_ref)
+        [
+            &self.aim,
+            &self.fire,
+            &self.reload,
+            &self.hold_to_hide,
+            &self.previous_favorite,
+            &self.next_favorite,
+            &self.open_editor,
+        ]
+        .into_iter()
+        .chain(self.movement.iter())
+        .filter_map(Option::as_ref)
     }
 }
 
@@ -105,13 +136,11 @@ impl Default for ActionBindings {
             })
         };
         Self {
-            controller: ControllerBindings::default(),
             aim: mouse(2),
             fire: mouse(1),
             reload: Some(InputChord::key(0x13)),
-            aim_action: AimAction::None,
-            hold_to_hide: None,
             movement: [0x11, 0x1e, 0x1f, 0x20].map(|key| Some(InputChord::key(key))),
+            ..Self::unbound()
         }
     }
 }

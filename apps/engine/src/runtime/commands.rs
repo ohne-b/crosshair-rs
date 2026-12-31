@@ -300,6 +300,7 @@ impl Runtime {
                     return Err(HistoryError::Editing.into());
                 }
                 let reply = self.app.command(owner, Command::Subscribe)?;
+                self.editor_launch = None;
                 if self.change.is_none()
                     && self.app.state.settings.check_updates
                     && self.options.test_data.is_none()
