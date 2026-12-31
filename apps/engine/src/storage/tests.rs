@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, fs, io::Write, path::Path};
 
 use anyhow::Result;
 use crosshair_core::{
-    AppState, Binding, BindingAction, Content, Id, Image, InputChord, InputKey, MAX_PORTABLE_BYTES,
-    Point, SavedPosition,
+    AppProfile, AppState, Binding, BindingAction, Content, Id, Image, InputChord, InputKey,
+    MAX_PORTABLE_BYTES, Point, SavedPosition,
     protocol::{ExportKind, StagingPurpose},
 };
 use crosshair_renderer::Renderer;
@@ -577,6 +577,10 @@ fn all_data_round_trip_remaps_every_reference_and_backup_is_self_contained() -> 
     let mut state = AppState::default();
     state.settings.app_filter.mode = crosshair_core::AppFilterMode::Only;
     state.settings.app_filter.add("Game.exe")?;
+    state.settings.app_profiles.push(AppProfile {
+        app: "Game.exe".into(),
+        profile: state.active_profile,
+    });
     let image = add_image(&mut source, &mut state, &mut renderer, "red")?;
     state.presets[0].layers[0].content = Content::Image(Image::new(image, 8.0, 6.0));
     let old_preset = state.presets[0].id;
@@ -599,6 +603,10 @@ fn all_data_round_trip_remaps_every_reference_and_backup_is_self_contained() -> 
     let current = AppState::default();
     let restored = import_file(&mut target, &current, &mut renderer, &path, true)?;
     assert_eq!(restored.settings.app_filter, state.settings.app_filter);
+    assert_eq!(
+        restored.settings.assigned_profile("game.exe"),
+        Some(restored.active_profile)
+    );
     assert_eq!(restored.presets.len(), state.presets.len());
     assert_ne!(restored.presets[0].id, old_preset);
     assert_ne!(restored.profiles[0].id, old_profile);
@@ -636,6 +644,10 @@ fn preset_and_profile_exports_include_only_their_dependencies() -> Result<()> {
     let mut renderer = Renderer::new()?;
     let mut state = AppState::default();
     state.settings.app_filter.add("PrivateApp.exe")?;
+    state.settings.app_profiles.push(AppProfile {
+        app: "PrivateApp.exe".into(),
+        profile: state.active_profile,
+    });
     let preset = exports.path().join("preset.json");
     store.export(
         &state,
@@ -662,7 +674,9 @@ fn preset_and_profile_exports_include_only_their_dependencies() -> Result<()> {
     for path in [&preset, &profile] {
         let value: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
         assert!(value["state"]["settings"].get("app_filter").is_none());
+        assert!(value["state"]["settings"].get("app_profiles").is_none());
     }
+    assert_eq!(merged.settings.app_profiles, state.settings.app_profiles);
     assert_eq!(merged.presets.len(), state.presets.len() + 1);
     assert_eq!(merged.profiles.len(), state.profiles.len() + 1);
     let png = exports.path().join("crosshair.png");

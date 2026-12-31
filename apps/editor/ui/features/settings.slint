@@ -1,6 +1,7 @@
 import { ScrollView, ProgressIndicator } from "std-widgets.slint";
-import { Store, StartupRead } from "../shared/models.slint";
+import { Store, SettingsCategory, StartupRead } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
+import { AppList } from "app-filter.slint";
 import { ThemePicker } from "../shared/theme-picker.slint";
 import { DropDown } from "../shared/dropdown.slint";
 import { ActionButton, EditField, Switch, Divider, SectionTitle } from "../shared/controls.slint";
@@ -8,9 +9,12 @@ import { ActionButton, EditField, Switch, Divider, SectionTitle } from "../share
 component Setting inherits Rectangle {
     in property <string> label;
     in property <bool> last: false;
-    height: max(54px, 24px + 16px * Theme.text-scale); vertical-stretch: 0;
+    height: max(54px, 24px + 16px * Theme.text-scale, name.preferred-height + 16px); vertical-stretch: 0;
     HorizontalLayout { y: (parent.height - self.height) / 2; height: max(32px, 12px * Theme.text-scale + 16px); spacing: 10px;
-        Text { text: root.label; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        name := Text {
+            text: root.label; color: Theme.text; font-size: 12px * Theme.text-scale; wrap: word-wrap;
+            height: self.preferred-height; cross-axis-self-alignment: center; horizontal-stretch: 1;
+        }
         @children
     }
     if !root.last: Divider { y: parent.height - 1px; }
@@ -35,7 +39,8 @@ component ReleaseNotesLink inherits Rectangle {
 }
 
 export component Settings inherits Rectangle {
-    property <int> category <=> Store.settings-category;
+    property <SettingsCategory> category <=> Store.settings-category;
+    changed category => { settings-scroll.content-y = 0px; }
     background: Theme.canvas; border-top-left-radius: 12px;
     VerticalLayout { spacing: 0px;
         Rectangle { height: 48px; background: Theme.surface; border-top-left-radius: 12px;
@@ -43,12 +48,19 @@ export component Settings inherits Rectangle {
             Divider { y: parent.height - 1px; }
         }
         HorizontalLayout { spacing: 0px;
-            Rectangle { width: 180px; background: Theme.surface;
-                VerticalLayout { padding: 12px; spacing: 4px; alignment: start;
-                    for category[index] in ["Display", "General", "Data", "Updates", "About"]: ActionButton {
-                        text: category; height: 38px; align-left: true; quiet: true; selected: root.category == index; horizontal-stretch: 1;
-                        icon: index == 0 ? @image-url("../../../../assets/icons/device-desktop.svg") : index == 1 ? @image-url("../../../../assets/icons/settings.svg") : index == 2 ? @image-url("../../../../assets/icons/database.svg") : index == 3 ? @image-url("../../../../assets/icons/download.svg") : @image-url("../../../../assets/icons/info-circle.svg");
-                        clicked => { root.category = index; }
+            Rectangle { width: max(180px, tabs.preferred-width); background: Theme.surface;
+                tabs := VerticalLayout { padding: 12px; spacing: 4px; alignment: start;
+                    for tab in [
+                        { category: SettingsCategory.display, title: "Display", icon: @image-url("../../../../assets/icons/device-desktop.svg") },
+                        { category: SettingsCategory.visibility, title: "Visibility & Profiles", icon: @image-url("../../../../assets/icons/eye.svg") },
+                        { category: SettingsCategory.general, title: "General", icon: @image-url("../../../../assets/icons/settings.svg") },
+                        { category: SettingsCategory.data, title: "Data", icon: @image-url("../../../../assets/icons/database.svg") },
+                        { category: SettingsCategory.updates, title: "Updates", icon: @image-url("../../../../assets/icons/download.svg") },
+                        { category: SettingsCategory.about, title: "About", icon: @image-url("../../../../assets/icons/info-circle.svg") },
+                    ]: ActionButton {
+                        text: tab.title; icon: tab.icon; height: 38px; align-left: true; quiet: true;
+                        selected: root.category == tab.category; horizontal-stretch: 1;
+                        clicked => { root.category = tab.category; }
                     }
                 }
                 Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.border; }
@@ -56,40 +68,15 @@ export component Settings inherits Rectangle {
             settings-scroll := ScrollView {
                 horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                 VerticalLayout { x: 0px; width: min(800px * Theme.text-scale, settings-scroll.visible-width); padding: 24px; spacing: 12px; alignment: start;
-                    if root.category == 0: VerticalLayout { spacing: 12px; alignment: start;
+                    if root.category == SettingsCategory.display: VerticalLayout { spacing: 12px; alignment: start;
                         SectionTitle { text: "DISPLAY"; }
                         Group {
                             if !Store.linux: Setting { label: Store.switching-output ? "Switching display mode…" : "Display mode";
                                 DropDown { width: 180px; model: ["Desktop", "Game Bar"]; enabled: Store.interactive && !Store.switching-output; current-index: Store.output-mode; accessible-label: "Output mode"; selected(index) => { Store.action("output-mode", index); } }
                                 ActionButton { icon: @image-url("../../../../assets/icons/info-circle.svg"); label: "Display compatibility"; quiet: true; clicked => { Store.action("gamebar-help", ""); } }
                             }
-                            Setting { label: "Monitor";
+                            Setting { label: "Monitor"; last: true;
                                 DropDown { width: 220px; model: Store.monitors; current-index: Store.monitor-index; accessible-label: "Monitor"; selected(index) => { Store.action("monitor", index); } }
-                            }
-                            Setting { label: "App filter"; last: true;
-                                Text {
-                                    property <int> count: Store.selected-apps.length;
-                                    property <string> apps: count == 1 ? "1 app" : count + " apps";
-                                    text: Store.app-filter-mode == 0 ? "Shown everywhere"
-                                        : Store.app-filter-mode == 1 ? (count == 0 ? "Hidden everywhere" : "Only in " + apps)
-                                        : count == 0 ? "Shown everywhere" : "Hidden in " + apps;
-                                    color: Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center;
-                                    overflow: elide; horizontal-stretch: 0;
-                                }
-                                ActionButton {
-                                    text: "Manage apps…";
-                                    enabled: Store.interactive && Store.connected && !Store.switching-output;
-                                    clicked => { Store.modal-kind = 6; }
-                                }
-                            }
-                            if Store.appimage && Store.wayland && Store.app-filter-unavailable: Setting {
-                                label: "Plasma Wayland app detection"; last: true;
-                                ActionButton { text: "Install KWin script"; clicked => { Store.action("install-kwin-script", ""); } }
-                            }
-                            if Store.app-filter-unavailable: Text {
-                                text: Store.linux ? "App detection is unavailable. On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. Choose Show everywhere to disable filtering." : "Windows could not watch the foreground app. In Manage apps, select Show everywhere, then select your filter again.";
-                                color: Theme.error; font-size: 12px * Theme.text-scale;
-                                wrap: word-wrap; height: self.preferred-height + 12px;
                             }
                         }
                         SectionTitle { text: "POSITION & SIZE"; }
@@ -122,7 +109,53 @@ export component Settings inherits Rectangle {
                             } }
                         }
                     }
-                    if root.category == 1: VerticalLayout { spacing: 12px; alignment: start;
+                    if root.category == SettingsCategory.visibility: VerticalLayout { spacing: 12px; alignment: start;
+                        HorizontalLayout { spacing: 8px;
+                            SectionTitle { text: "PROFILES"; horizontal-stretch: 1; }
+                            ActionButton { text: "Import"; quiet: true; clicked => { Store.action("import", ""); } }
+                            ActionButton { text: "Create profile"; icon: @image-url("../../../../assets/icons/plus.svg"); clicked => { Store.action("new-profile", ""); } }
+                        }
+                        Group {
+                            profile-row := Setting { label: Store.automatic-profile ? "Manual profile" : "Active profile"; last: true;
+                                DropDown {
+                                    width: min(220px, settings-scroll.visible-width * 0.32); model: Store.profiles; current-index: Store.profile-index;
+                                    accessible-label: profile-row.label;
+                                    selected(index) => { Store.action("select-profile", index); }
+                                }
+                                ActionButton { icon: @image-url("../../../../assets/icons/pencil.svg"); quiet: true; label: "Rename profile"; clicked => { Store.action("rename-profile", Store.profile-id); } }
+                                ActionButton { icon: @image-url("../../../../assets/icons/copy-tick.svg"); quiet: true; label: "Duplicate profile"; clicked => { Store.action("duplicate-profile", Store.profile-id); } }
+                                ActionButton { icon: @image-url("../../../../assets/icons/file-export.svg"); quiet: true; label: "Export profile"; clicked => { Store.action("export-profile", Store.profile-id); } }
+                                ActionButton { icon: @image-url("../../../../assets/icons/trash.svg"); quiet: true; label: "Delete profile"; enabled: Store.interactive && Store.profiles.length > 1; clicked => { Store.action("delete-profile", Store.profile-id); } }
+                            }
+                        }
+                        SectionTitle { text: "VISIBILITY"; }
+                        Group {
+                            Setting { label: "Crosshair visibility"; last: Store.app-filter-mode == 0;
+                                DropDown {
+                                    width: min(230px * Theme.text-scale, settings-scroll.visible-width * 0.6);
+                                    model: ["Show everywhere", "Show only in selected apps", "Hide in selected apps"];
+                                    current-index: Store.app-filter-mode; accessible-label: "Crosshair visibility";
+                                    enabled: Store.interactive && Store.connected && !Store.switching-output;
+                                    selected(index) => { Store.action("app-filter-mode", index); }
+                                }
+                            }
+                            if Store.app-filter-mode != 0: AppList { available-height: settings-scroll.visible-height; }
+                        }
+                        SectionTitle { text: "AUTOMATIC PROFILES"; }
+                        Group {
+                            AppList { profiles: true; available-height: settings-scroll.visible-height; }
+                            if Store.appimage && Store.wayland && Store.app-filter-unavailable: Setting {
+                                label: "Plasma Wayland app detection"; last: true;
+                                ActionButton { text: "Install KWin script"; clicked => { Store.action("install-kwin-script", ""); } }
+                            }
+                            if Store.app-filter-unavailable: Text {
+                                text: Store.linux ? "App detection is unavailable. On Plasma Wayland, enable Crosshair-RS in System Settings → Window Management → KWin Scripts. Automatic profiles need app detection." : "Windows could not detect the focused app. Restart Crosshair-RS to retry.";
+                                color: Theme.error; font-size: 12px * Theme.text-scale;
+                                wrap: word-wrap; height: self.preferred-height + 12px;
+                            }
+                        }
+                    }
+                    if root.category == SettingsCategory.general: VerticalLayout { spacing: 12px; alignment: start;
                         SectionTitle { text: "THEME"; }
                         ThemePicker {}
                         SectionTitle { text: "STARTUP"; }
@@ -192,9 +225,8 @@ export component Settings inherits Rectangle {
                             Setting { label: "Uninstall crosshair-rs"; last: true; ActionButton { text: "Uninstall…"; danger: true; enabled: Store.interactive && Store.connected && Store.update-phase != 4 && Store.update-phase != 6; clicked => { Store.action("uninstall", ""); } } }
                         }
                     }
-                    if root.category == 2: VerticalLayout { spacing: 12px; alignment: start;
-                        SectionTitle { text: "PROFILES & CROSSHAIRS"; }
-                        Setting { label: "Profiles"; ActionButton { text: "Manage profiles"; clicked => { Store.action("profiles", ""); } } }
+                    if root.category == SettingsCategory.data: VerticalLayout { spacing: 12px; alignment: start;
+                        SectionTitle { text: "DATA"; }
                         Group {
                             Setting { label: "Import and export";
                                 ActionButton { text: "Import"; clicked => { Store.action("import", ""); } }
@@ -208,7 +240,7 @@ export component Settings inherits Rectangle {
                             Setting { label: "Restore defaults"; last: true; ActionButton { text: "Reset all app data…"; danger: true; clicked => { Store.action("reset-settings", ""); } } }
                         }
                     }
-                    if root.category == 3: VerticalLayout { spacing: 12px; alignment: start;
+                    if root.category == SettingsCategory.updates: VerticalLayout { spacing: 12px; alignment: start;
                         SectionTitle { text: "UPDATES"; }
                         Group {
                             Setting { label: "Check for updates on launch"; Switch { checked: Store.check-updates; label: "Check for updates on launch"; toggled => { Store.action("check-updates-setting", Store.check-updates ? "false" : "true"); } } }
@@ -239,7 +271,7 @@ export component Settings inherits Rectangle {
                             }
                         }
                     }
-                    if root.category == 4: VerticalLayout { spacing: 12px; alignment: start;
+                    if root.category == SettingsCategory.about: VerticalLayout { spacing: 12px; alignment: start;
                         SectionTitle { text: "ABOUT"; }
                         Group {
                             Setting { label: "crosshair-rs - " + Store.version; ActionButton { text: "Source"; quiet: true; clicked => { Store.action("github", ""); } } }

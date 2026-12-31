@@ -307,8 +307,13 @@ A second device can keep the same trigger held.
   Master Off clears overrides and playback. Only the master controls and Aim
   toggle can reenable it. Hold to hide overrides Aim. Animation opacity never
   changes the switch. See [Aim actions](usage.md#aim).
-- On Windows subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or committed filter
-  needs a match. Cache the result on focus or settings changes for both outputs.
+- App assignments map the same identities as visibility rules to profile IDs.
+  Resolve both on focus or settings changes, separately for live and pending
+  output. `EngineStatus.active_profile` reports the effective profile. A missing
+  match falls back to `AppState.active_profile`, the manual selection. Focus
+  changes leave the document, history and saved state untouched.
+- On Windows subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or
+  committed visibility rule or profile assignment needs a match.
   Unknown focus hides either filtered mode with a nonempty list. Keep only the
   current executable name in memory. Report visibility reason or hook failure
   to the editor.
@@ -437,7 +442,7 @@ preview to Slint's event loop without blocking it on I/O.
 | Linux control | Use a private, session-scoped Unix socket under `$XDG_RUNTIME_DIR`. Verify peer credentials, session and sibling executables. Separate AppImage mounts must match the expected sibling bytes. |
 | Widget | One AppContainer pipe connection. Check registered package, version, path and logon session. The widget checks server user, session and executable against the desktop installation record. |
 
-**Control protocol v15** uses length-prefixed UTF-8 JSON with 1 MiB frames,
+**Control protocol v16** uses length-prefixed UTF-8 JSON with 1 MiB frames,
 bounded requests and incomplete-frame deadlines. Snapshot and asset replies
 carry up to 64 KiB per chunk, encoded as standard padded Base64.
 Rebuild both binaries together.

@@ -84,6 +84,7 @@ impl App {
                 .iter()
                 .map(|profile| profile.name.clone()),
         ));
+        store.set_profile_id(self.state.active_profile.to_string().into());
         store.set_profile_index(
             self.state
                 .profiles
@@ -102,20 +103,39 @@ impl App {
             AppFilterMode::Only => 1,
             AppFilterMode::Except => 2,
         });
+        let row = |app: &str, profile_index| crate::AppFilterRow {
+            key: app.into(),
+            label: match app.strip_prefix("linux:") {
+                Some(id) if cfg!(target_os = "linux") => id.into(),
+                Some(id) => format!("{id} (Linux)").into(),
+                None if cfg!(target_os = "linux") => format!("{app} (Windows)").into(),
+                None => app.into(),
+            },
+            profile_index,
+        };
         if filter.mode != AppFilterMode::Everywhere {
             store.set_selected_apps(model(
-                filter
-                    .apps
-                    .iter()
-                    .map(|name| crate::AppFilterRow {
-                        key: name.as_str().into(),
-                        label: name.strip_prefix("linux:").unwrap_or(name).into(),
-                    })
-                    .collect(),
+                filter.apps.iter().map(|name| row(name, -1)).collect(),
             ));
         } else if store.get_selected_apps().row_count() != 0 {
             store.set_selected_apps(ModelRc::default());
         }
+        store.set_app_profiles(model(
+            self.state
+                .settings
+                .app_profiles
+                .iter()
+                .map(|rule| {
+                    let index = self
+                        .state
+                        .profiles
+                        .iter()
+                        .position(|p| p.id == rule.profile)
+                        .expect("validated app profile");
+                    row(&rule.app, index as i32)
+                })
+                .collect(),
+        ));
         store.set_startup(self.status.startup_enabled.unwrap_or(false));
         store.set_startup_known(self.status.startup_enabled.is_some());
         #[cfg(target_os = "linux")]
@@ -332,12 +352,15 @@ impl App {
         store.set_startup(self.status.startup_enabled.unwrap_or(false));
         store.set_startup_known(self.status.startup_enabled.is_some());
         store.set_app_filter_unavailable(self.status.app_filter_unavailable);
+        let live_profile = self
+            .state
+            .profile(self.status.active_profile)
+            .or_else(|| self.state.active_profile());
+        store.set_automatic_profile(self.status.automatic_profile);
         store.set_visibility_reason(if self.status.enabled && self.status.app_filter_hidden {
             "Hidden by app filter".into()
         } else if self.status.enabled && !self.status.visible {
-            match self
-                .state
-                .active_profile()
+            match live_profile
                 .filter(|profile| {
                     profile.actions.hold_to_hide.is_none()
                         && profile.actions.controller.hold_to_hide.is_none()

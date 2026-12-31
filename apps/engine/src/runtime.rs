@@ -30,7 +30,7 @@ use crate::overlay::{
     widget::{self, Widget},
 };
 use crate::{
-    app::{App, Connection},
+    app::{App, Connection, Focus},
     input, ipc,
     lifecycle::Options,
     overlay::{DesktopOverlay, render},
@@ -515,15 +515,18 @@ impl Runtime {
         self.tray.update(&self.app.state, &status, !self.frozen);
         let mut presets: Vec<_> = self.app.browse_preset.iter().collect();
         presets.extend(self.preview.as_ref().map(|p| &p.preset));
+        let profile = self.app.profile_id();
         let mouse = input::needs_mouse(
             &self.app.state,
+            profile,
             &presets,
             self.app.input.capturing(),
             self.app.input.mouse_buttons_held(),
         );
         #[cfg(target_os = "linux")]
         if let Some(input) = &mut self.input
-            && let Err(error) = input.update(mouse, &self.app.state, self.app.input.capturing())
+            && let Err(error) =
+                input.update(mouse, &self.app.state, profile, self.app.input.capturing())
         {
             self.release_game_controls();
             self.app.status.game_input = false;
@@ -539,7 +542,7 @@ impl Runtime {
         if self.input.is_some()
             && !self.suspended
             && !self.frozen
-            && input::gamepad::needed(&self.app.state, self.app.input.capture_source())
+            && input::gamepad::needed(&self.app.state, profile, self.app.input.capture_source())
         {
             self.next_gamepad_poll.get_or_insert_with(Instant::now);
             if self.gamepads.is_some() && self.gamepad_epoch != self.app.playback_epoch {
@@ -663,7 +666,7 @@ impl Runtime {
         if self.animation.changing() {
             return;
         }
-        let Some(profile) = self.app.state.active_profile() else {
+        let Some(profile) = self.app.state.profile(self.app.profile_id()) else {
             return;
         };
         let mut targets: Vec<_> = profile
@@ -770,7 +773,7 @@ impl Runtime {
             tray::Action::Preset(preset) if !self.app.status.recovery_required => {
                 if self
                     .app
-                    .command(Id::nil(), Command::SelectPreset { preset })
+                    .select_preset(self.app.profile_id(), preset)
                     .is_ok()
                 {
                     self.app.dirty();

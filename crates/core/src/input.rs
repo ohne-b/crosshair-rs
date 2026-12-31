@@ -72,12 +72,18 @@ pub struct InputState {
 
 impl InputState {
     pub fn presentation(&self, state: &AppState) -> Option<Presentation> {
-        self.presentation_for(state, state.active_profile()?.selected_preset)
+        self.presentation_for(state, state.active_profile, None)
     }
 
-    /// `base` may be a saved design or the engine's session-only Browse selection.
-    pub fn presentation_for(&self, state: &AppState, base: Id) -> Option<Presentation> {
-        let action = state.active_profile()?.actions.aim_action;
+    pub fn presentation_for(
+        &self,
+        state: &AppState,
+        profile: Id,
+        browse: Option<Id>,
+    ) -> Option<Presentation> {
+        let profile = state.profile(profile)?;
+        let base = browse.unwrap_or(profile.selected_preset);
+        let action = profile.actions.aim_action;
         let held = !self.aim.is_empty();
         let preset = if held && let AimAction::ShowPresetWhileHeld { preset } = action {
             preset
@@ -206,7 +212,17 @@ impl InputState {
     }
 
     pub fn handle(&mut self, event: InputEvent, now_ms: u64, state: &mut AppState) -> InputOutcome {
-        let before = self.presentation(state);
+        self.handle_for(event, now_ms, state, state.active_profile)
+    }
+
+    pub fn handle_for(
+        &mut self,
+        event: InputEvent,
+        now_ms: u64,
+        state: &mut AppState,
+        profile: Id,
+    ) -> InputOutcome {
+        let before = self.presentation_for(state, profile, None);
         let mut result = InputOutcome {
             capture: self.expire_capture(now_ms),
             ..Default::default()
@@ -227,7 +243,7 @@ impl InputState {
         } else if self.capture.is_some() {
             result.capture = self.capture_event(event, repeated);
         } else if event.down && !repeated && !self.blocked.contains(&pair) {
-            let best = resolve_action(state, event.key, self.modifier_bits());
+            let best = resolve_action(state, profile, event.key, self.modifier_bits());
             if let Some((chord, action)) = best {
                 match action {
                     Dispatch::Binding(action) => {
@@ -238,7 +254,7 @@ impl InputState {
                         if result.preset_selected {
                             self.clear_preset_latch();
                         }
-                        result.state_changed = self.press_action(action, state);
+                        result.state_changed = self.press_action(action, state, profile);
                     }
                     Dispatch::Aim(AimAction::ToggleVisibility) => {
                         self.toggle_visibility(state);
@@ -291,7 +307,7 @@ impl InputState {
                 }
             }
         }
-        result.presentation_changed = before != self.presentation(state);
+        result.presentation_changed = before != self.presentation_for(state, profile, None);
         result
     }
 
@@ -322,7 +338,7 @@ impl InputState {
         events
     }
 
-    fn press_action(&mut self, action: BindingAction, state: &mut AppState) -> bool {
+    fn press_action(&mut self, action: BindingAction, state: &mut AppState, profile: Id) -> bool {
         match action {
             BindingAction::ToggleVisibility => {
                 self.toggle_visibility(state);
@@ -332,18 +348,13 @@ impl InputState {
                 if state.preset(preset).is_none() {
                     return false;
                 }
-                let Some(selected) = state
-                    .active_profile()
-                    .map(|profile| profile.selected_preset)
-                else {
+                let Some(target) = state.profile_mut(profile) else {
                     return false;
                 };
-                if preset == selected {
+                if preset == target.selected_preset {
                     return false;
                 }
-                if let Some(profile) = state.active_profile_mut() {
-                    profile.selected_preset = preset;
-                }
+                target.selected_preset = preset;
                 state.revision = state.revision.saturating_add(1);
                 true
             }
@@ -410,7 +421,12 @@ fn source_held(pressed: &BTreeSet<(u64, InputKey)>, source: InputSource) -> bool
     pressed.iter().any(|(_, key)| key.source() == source)
 }
 
-fn resolve_action(state: &AppState, key: InputKey, bits: u8) -> Option<(InputChord, Dispatch)> {
+fn resolve_action(
+    state: &AppState,
+    profile: Id,
+    key: InputKey,
+    bits: u8,
+) -> Option<(InputChord, Dispatch)> {
     let matching = |chord: &Option<InputChord>, controller: Option<GamepadControl>| match key {
         InputKey::Gamepad { control } => {
             (controller == Some(control)).then(|| InputChord::gamepad(control))
@@ -420,7 +436,7 @@ fn resolve_action(state: &AppState, key: InputKey, bits: u8) -> Option<(InputCho
             .filter(|chord| chord.trigger == key && modifiers_match(&chord.modifiers, bits))
             .cloned(),
     };
-    let profile = state.active_profile()?;
+    let profile = state.profile(profile)?;
     let bindings = profile
         .bindings
         .iter()
@@ -725,12 +741,18 @@ mod tests {
         assert_eq!(state.profiles[0].selected_preset, original);
         let browse = Id::new_v4();
         assert_eq!(
-            input.presentation_for(&state, browse).unwrap().preset,
+            input
+                .presentation_for(&state, state.active_profile, Some(browse))
+                .unwrap()
+                .preset,
             target
         );
         input.handle(mouse(2, 1, false), 1, &mut state);
         assert_eq!(
-            input.presentation_for(&state, browse).unwrap().preset,
+            input
+                .presentation_for(&state, state.active_profile, Some(browse))
+                .unwrap()
+                .preset,
             browse
         );
         assert_eq!(state.revision, 0);

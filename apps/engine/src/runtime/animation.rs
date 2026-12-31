@@ -149,13 +149,19 @@ impl Runtime {
     }
 
     pub(super) fn sync_animation(&mut self) {
-        let key = self.app.frame_of(&self.app.state).map(|(key, _)| key);
-        let definition = self.app.selected_preset_of(&self.app.state).map(|preset| {
-            self.preview
-                .as_ref()
-                .filter(|p| Some(p.key) == key)
-                .map_or(preset, |p| &p.preset)
-        });
+        let key = self
+            .app
+            .frame_of(&self.app.state, self.app.focus)
+            .map(|(key, _)| key);
+        let definition = self
+            .app
+            .selected_preset_of(&self.app.state, self.app.focus)
+            .map(|preset| {
+                self.preview
+                    .as_ref()
+                    .filter(|p| Some(p.key) == key)
+                    .map_or(preset, |p| &p.preset)
+            });
         if self.animation.sync(
             key,
             definition,

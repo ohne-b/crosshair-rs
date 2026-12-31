@@ -1,6 +1,6 @@
 use super::test_support::{app, click, key, pointer, test_pick_map, test_window};
 use super::*;
-use crate::{FieldGroup, FieldRow};
+use crate::{FieldGroup, FieldRow, SettingsCategory};
 use slint::{
     Model,
     platform::{Key, WindowEvent},
@@ -104,7 +104,7 @@ fn launch_at_sign_in_is_read_only_when_general_settings_are_visible() -> Result<
     assert_reads(0);
     store.set_page(3);
     assert_reads(0);
-    store.set_settings_category(1);
+    store.set_settings_category(SettingsCategory::General);
     assert_reads(1);
     store.set_startup(true);
     assert_reads(1);

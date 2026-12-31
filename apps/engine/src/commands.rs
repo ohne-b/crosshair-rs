@@ -80,14 +80,7 @@ impl App {
                 return Ok(Reply::Preset { preset });
             }
             Command::SelectPreset { preset } => {
-                self.preset(preset)?;
-                if self.input.capturing() {
-                    self.reset_input();
-                }
-                self.input.clear_preset_latch();
-                self.browse_preset = None;
-                self.state.active_profile_mut().unwrap().selected_preset = preset;
-                self.bump()?;
+                self.select_preset(self.state.active_profile, preset)?
             }
             Command::SelectBrowse { preset } => {
                 ensure!(
@@ -134,28 +127,13 @@ impl App {
                 self.edit_owner = None;
             }
             Command::Undo | Command::Redo => {
-                let previous = self.state.clone();
-                let before = self
-                    .state
-                    .active_profile()
-                    .map(|p| (p.id, p.selected_preset));
+                let mut next = self.state.clone();
                 if matches!(command, Command::Undo) {
-                    self.history.undo(&mut self.state)?;
+                    self.history.undo(&mut next)?;
                 } else {
-                    self.history.redo(&mut self.state)?;
+                    self.history.redo(&mut next)?;
                 }
-                if before
-                    != self
-                        .state
-                        .active_profile()
-                        .map(|p| (p.id, p.selected_preset))
-                {
-                    self.browse_preset = None;
-                    self.input.clear_preset_latch();
-                }
-                if crate::app::input_configuration_changed(&previous, &self.state) {
-                    self.reset_input();
-                }
+                self.replace_state(next);
             }
             Command::NewPreset { name } => {
                 let preset = Preset::new(name);
@@ -281,6 +259,9 @@ impl App {
                 );
                 let mut next = self.state.clone();
                 next.profiles.retain(|p| p.id != profile);
+                next.settings
+                    .app_profiles
+                    .retain(|rule| rule.profile != profile);
                 if next.active_profile == profile {
                     next.active_profile = replacement;
                 }
@@ -298,10 +279,13 @@ impl App {
                 );
                 let mut next = self.state.clone();
                 next.settings = settings;
-                validate_state(&next)?;
-                // Native startup changes are applied by the caller before this mutation.
-                self.replace_state(next);
-                self.bump()?;
+                if next.settings.app_profiles != self.state.settings.app_profiles {
+                    self.commit(next)?;
+                } else {
+                    validate_state(&next)?;
+                    self.replace_state(next);
+                    self.bump()?;
+                }
             }
             Command::BeginCapture { token, source } => {
                 ensure!(
@@ -331,6 +315,22 @@ impl App {
         Ok(Reply::Ack {
             document_revision: None,
         })
+    }
+
+    pub fn select_preset(&mut self, profile: Id, preset: Id) -> Result<()> {
+        self.preset(preset)?;
+        self.state
+            .profile_mut(profile)
+            .ok_or_else(|| anyhow::anyhow!("Profile does not exist"))?
+            .selected_preset = preset;
+        if profile == self.profile_id() {
+            if self.input.capturing() {
+                self.reset_input();
+            }
+            self.input.clear_preset_latch();
+            self.browse_preset = None;
+        }
+        self.bump()
     }
 
     fn preset(&self, id: Id) -> Result<&Preset> {

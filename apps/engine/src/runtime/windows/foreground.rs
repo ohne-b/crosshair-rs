@@ -35,12 +35,12 @@ unsafe extern "system" fn changed(
     let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), CHANGED, WPARAM(0), LPARAM(0)) };
 }
 
-pub(in crate::runtime) fn visibility(
-    rule: &AppFilter,
+pub(in crate::runtime) fn resolve(
+    settings: &Settings,
     watch: &mut Option<Foreground>,
-) -> Result<bool> {
-    if let Some(visible) = rule.constant_visibility() {
-        return Ok(visible);
+) -> Result<Focus> {
+    if !settings.needs_foreground() {
+        return Ok(Focus::resolve(settings, None));
     }
     let watch = match watch {
         Some(watch) => watch,
@@ -58,7 +58,7 @@ pub(in crate::runtime) fn visibility(
             };
             ensure!(
                 !hook.is_invalid(),
-                "Windows could not watch the foreground app. Switch to Everywhere and select the filter again to retry."
+                "Windows could not detect the focused app. Try again."
             );
             slot.insert(Foreground {
                 _hook: unsafe { Owned::new(hook) },
@@ -66,18 +66,21 @@ pub(in crate::runtime) fn visibility(
             })
         }
     };
-    Ok(rule.allows(watch.executable.as_deref()))
+    Ok(Focus::resolve(settings, watch.executable.as_deref()))
 }
 
 // At startup and after a transaction, only the committed rule owns the hook.
 pub(in crate::runtime) fn restore(app: &mut App, watch: &mut Option<Foreground>) {
-    let rule = &app.state.settings.app_filter;
-    if rule.constant_visibility().is_some() {
+    let settings = &app.state.settings;
+    if !settings.needs_foreground() {
         *watch = None;
     }
-    let result = visibility(rule, watch);
-    app.status.app_filter_hidden = !result.as_ref().is_ok_and(|&visible| visible);
-    app.status.app_filter_unavailable = result.is_err();
+    let result = resolve(settings, watch);
+    let unavailable = result.is_err();
+    app.set_focus(
+        result.unwrap_or_else(|_| Focus::resolve(settings, None)),
+        unavailable,
+    );
 }
 
 impl Runtime {
@@ -91,11 +94,11 @@ impl Runtime {
         }
         watch.executable = current;
         let executable = watch.executable.as_deref();
-        let changed = self.app.update_app_filter(executable, false);
+        let changed = self.app.update_focus(executable, false);
         let candidate_changed = self
             .change
             .as_mut()
-            .is_some_and(|change| change.update_app_filter(executable));
+            .is_some_and(|change| change.update_focus(executable));
         changed || candidate_changed
     }
 }
@@ -118,16 +121,24 @@ mod tests {
             executable: Some("other.exe".into()),
         });
         restore(&mut app, &mut watch);
-        assert!(app.status.app_filter_hidden);
-        let mut next = app.state.settings.app_filter.clone();
-        next.mode = AppFilterMode::Everywhere;
-        assert!(visibility(&next, &mut watch)?);
+        assert!(app.focus.hidden);
+        let mut next = app.state.settings.clone();
+        next.app_filter.mode = AppFilterMode::Everywhere;
+        assert!(!resolve(&next, &mut watch)?.hidden);
         assert!(
             watch.is_some(),
             "the live rule still owns the hook until commit"
         );
 
-        app.state.settings.app_filter = next;
+        next.app_profiles.push(AppProfile {
+            app: "Other.exe".into(),
+            profile: app.state.active_profile,
+        });
+        app.state.settings = next;
+        restore(&mut app, &mut watch);
+        assert!(watch.is_some());
+        assert!(app.status().automatic_profile);
+        app.state.settings.app_profiles.clear();
         for (mode, hidden) in [
             (AppFilterMode::Everywhere, false),
             (AppFilterMode::Only, true),
@@ -136,11 +147,8 @@ mod tests {
             app.state.settings.app_filter.mode = mode;
             restore(&mut app, &mut watch);
             assert!(watch.is_none());
-            assert_eq!(app.status.app_filter_hidden, hidden);
-            assert_eq!(
-                visibility(&app.state.settings.app_filter, &mut watch)?,
-                !hidden
-            );
+            assert_eq!(app.focus.hidden, hidden);
+            assert_eq!(resolve(&app.state.settings, &mut watch)?.hidden, hidden);
             assert!(watch.is_none());
             app.state.settings.app_filter.apps.clear();
         }

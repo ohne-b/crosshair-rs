@@ -57,14 +57,14 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
         down: true,
     };
     app.input(down);
-    assert!(app.update_app_filter(Some("chat.exe"), false));
-    assert!(!app.update_app_filter(None, false));
+    assert!(app.update_focus(Some("chat.exe"), false));
+    assert!(!app.update_focus(None, false));
     let revision = app.status.revision;
-    assert!(app.update_app_filter(None, true));
-    assert!(app.status.app_filter_unavailable && app.status.app_filter_hidden);
-    assert!(!app.update_app_filter(None, true));
-    assert!(app.update_app_filter(Some("game.exe"), false));
-    assert!(!app.status.app_filter_unavailable && !app.status.app_filter_hidden);
+    assert!(app.update_focus(None, true));
+    assert!(app.status.app_filter_unavailable && app.status().app_filter_hidden);
+    assert!(!app.update_focus(None, true));
+    assert!(app.update_focus(Some("game.exe"), false));
+    assert!(!app.status.app_filter_unavailable && !app.status().app_filter_hidden);
     assert_eq!(app.status.revision, revision + 2);
     assert!(!app.status().visible);
     app.input(InputEvent {
@@ -75,10 +75,103 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
     assert_eq!(app.state, saved);
     assert!(app.save_at.is_none());
     app.state.base_visible = false;
-    app.update_app_filter(None, false);
-    app.update_app_filter(Some("game.exe"), false);
+    app.update_focus(None, false);
+    app.update_focus(Some("game.exe"), false);
     assert!(!app.status().enabled);
     assert!(!app.status().visible);
+    Ok(())
+}
+
+#[test]
+fn game_focus_changes_output_and_shortcuts_without_changing_the_manual_profile() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    app.status.monitors.push(protocol::DisplayInfo {
+        id: "test".into(),
+        name: "Test monitor".into(),
+        bounds: [0, 0, 1920, 1080],
+        primary: true,
+    });
+    let base = app.state.presets[1].id;
+    let alternate = app.state.presets[2].id;
+    let mut game = Profile::new("Game", base);
+    let id = game.id;
+    game.scale = 1.5;
+    game.offset.x = 10.0;
+    game.actions.aim_action = AimAction::HideWhileHeld;
+    game.bindings.push(Binding::new(
+        InputChord::key(0x24),
+        BindingAction::SelectPreset { preset: alternate },
+    ));
+    app.state.profiles.push(game);
+    for name in ["game.exe", "other.exe"] {
+        app.state.settings.app_profiles.push(AppProfile {
+            app: name.into(),
+            profile: id,
+        });
+    }
+    let saved = app.state.clone();
+    assert!(app.update_focus(Some("GAME.EXE"), false));
+    assert!(app.status().automatic_profile);
+    assert_eq!(app.status().active_profile, id);
+    let (key, center) = app.presentation().unwrap();
+    assert_eq!(
+        (key.preset, key.scale, center),
+        (base, 1.5_f32.to_bits(), [970, 540])
+    );
+
+    let aim = InputEvent {
+        device: 1,
+        key: InputKey::Mouse { button: 2 },
+        down: true,
+    };
+    app.input(aim);
+    assert!(!app.update_focus(Some("other.exe"), false));
+    assert!(!app.status().visible);
+    assert!(app.update_focus(None, true));
+    assert!(app.status().visible);
+    assert!(!app.status().automatic_profile);
+    assert_eq!(app.status().active_profile, saved.active_profile);
+    assert_eq!(app.state, saved);
+    assert!(app.save_at.is_none());
+
+    app.update_focus(Some("game.exe"), false);
+    assert!(app.status().visible);
+    app.input(InputEvent { down: false, ..aim });
+    app.input(InputEvent {
+        key: InputChord::key(0x24).trigger,
+        ..aim
+    });
+    assert_eq!(app.status().selected_preset, Some(alternate));
+    assert_eq!(app.state.profile(id).unwrap().selected_preset, alternate);
+    app.select_preset(app.profile_id(), base)?;
+    assert_eq!(app.status().selected_preset, Some(base));
+    app.update_focus(Some("desktop.exe"), false);
+    assert_eq!(app.state.active_profile(), saved.active_profile());
+    Ok(())
+}
+
+#[test]
+fn deleting_a_profile_removes_its_assignments_and_undo_restores_them() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    let profile = Profile::new("Game", app.state.presets[0].id);
+    let id = profile.id;
+    app.state.profiles.push(profile);
+    app.state.settings.app_profiles.push(AppProfile {
+        app: "game.exe".into(),
+        profile: id,
+    });
+    app.command(
+        Id::nil(),
+        Command::DeleteProfile {
+            profile: id,
+            replacement: app.state.active_profile,
+        },
+    )?;
+    assert!(!app.state.settings.needs_foreground());
+    app.command(Id::nil(), Command::Undo)?;
+    assert_eq!(app.state.settings.assigned_profile("game.exe"), Some(id));
+    app.command(Id::nil(), Command::Redo)?;
+    assert!(app.state.settings.app_profiles.is_empty());
     Ok(())
 }
 
@@ -333,7 +426,10 @@ fn fire_edges_and_animation_samples_do_not_change_durable_state_or_status() -> R
         down: true,
     };
     app.input(event);
-    let preset = app.selected_preset_of(&app.state).unwrap().clone();
+    let preset = app
+        .selected_preset_of(&app.state, app.focus)
+        .unwrap()
+        .clone();
     let mut playback = Playback::default();
     for event in app.animation_events.drain(..) {
         playback.event(&preset, event, 0);
@@ -371,7 +467,7 @@ fn browse_selection_is_renderable_and_session_only() -> Result<()> {
         assert_eq!(app.state, before);
         assert_eq!(app.status().selected_preset, Some(preset.id));
         assert!(app.status().revision > revision);
-        let (key, center) = app.frame_of(&app.state).unwrap();
+        let (key, center) = app.frame_of(&app.state, app.focus).unwrap();
         assert_eq!(key.preset, preset.id);
         assert_eq!(center, [960, 540]);
         let rendered = app.render_preset(&app.state, key.preset).unwrap();
@@ -487,13 +583,16 @@ fn saving_browse_and_output_changes_keep_the_temporary_selection() -> Result<()>
     let mut next = app.state.clone();
     next.profiles[0].scale = 2.0;
     next.settings.output_mode = OutputMode::GameBar;
-    assert_eq!(app.selected_preset_of(&next).unwrap().id, preset.id);
+    assert_eq!(
+        app.selected_preset_of(&next, app.focus).unwrap().id,
+        preset.id
+    );
     assert!(app.render_preset(&next, preset.id).is_some());
     app.replace_state(next.clone());
     assert_eq!(app.status().selected_preset, Some(preset.id));
     next.profiles[0].selected_preset = next.presets[1].id;
     assert_eq!(
-        app.selected_preset_of(&next).unwrap().id,
+        app.selected_preset_of(&next, app.focus).unwrap().id,
         next.presets[1].id
     );
     assert!(app.render_preset(&next, preset.id).is_none());

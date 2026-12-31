@@ -494,6 +494,20 @@ pub fn validate_state(state: &AppState) -> Result {
             )?;
         }
     }
+    app_filter::validate_apps(
+        state
+            .settings
+            .app_profiles
+            .iter()
+            .map(|rule| rule.app.as_str()),
+    )?;
+    for rule in &state.settings.app_profiles {
+        require(
+            state.profile(rule.profile).is_some(),
+            "app_profiles",
+            "unknown profile",
+        )?;
+    }
     require(
         state.active_profile().is_some(),
         "active_profile",

@@ -543,6 +543,8 @@ pub struct Settings {
     pub output_mode: OutputMode,
     #[serde(default, skip_serializing_if = "AppFilter::is_default")]
     pub app_filter: AppFilter,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_profiles: Vec<crate::AppProfile>,
     pub monitor: Option<String>,
     pub launch_at_login: bool,
     pub show_on_launch: bool,
@@ -572,6 +574,7 @@ impl Default for Settings {
             theme: AppTheme::default(),
             output_mode: OutputMode::Desktop,
             app_filter: AppFilter::default(),
+            app_profiles: Vec::new(),
             monitor: None,
             launch_at_login: false,
             show_on_launch: true,
@@ -743,16 +746,20 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn profile(&self, id: Id) -> Option<&Profile> {
+        self.profiles.iter().find(|profile| profile.id == id)
+    }
+
     pub fn active_profile(&self) -> Option<&Profile> {
-        self.profiles
-            .iter()
-            .find(|profile| profile.id == self.active_profile)
+        self.profile(self.active_profile)
+    }
+
+    pub fn profile_mut(&mut self, id: Id) -> Option<&mut Profile> {
+        self.profiles.iter_mut().find(|profile| profile.id == id)
     }
 
     pub fn active_profile_mut(&mut self) -> Option<&mut Profile> {
-        self.profiles
-            .iter_mut()
-            .find(|profile| profile.id == self.active_profile)
+        self.profile_mut(self.active_profile)
     }
 
     pub fn preset(&self, id: Id) -> Option<&Preset> {

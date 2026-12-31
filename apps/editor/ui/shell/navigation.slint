@@ -1,4 +1,4 @@
-import { Store } from "../shared/models.slint";
+import { Store, SettingsCategory } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
 import { ActionButton } from "../shared/controls.slint";
 
@@ -17,7 +17,7 @@ export component Navigation inherits Rectangle {
             height: 38px; quiet: true; icon: @image-url("../../../../assets/icons/circle-arrow-down.svg");
             icon-color: Theme.high-contrast ? Theme.text : Theme.accent;
             label: "Update available · v" + Store.update-version;
-            clicked => { Store.settings-category = 3; Store.action("navigate", "3"); }
+            clicked => { Store.settings-category = SettingsCategory.updates; Store.action("navigate", "3"); }
         }
         ActionButton { height: 38px; icon: @image-url("../../../../assets/icons/settings.svg"); label: "Settings"; quiet: true; selected: Store.page == 3; clicked => { Store.action("navigate", "3"); } }
         ActionButton { height: 38px; icon: @image-url("../../../../assets/icons/help-circle.svg"); label: "Help center"; quiet: true; selected: Store.page == 4; clicked => { Store.action("navigate", "4"); } }

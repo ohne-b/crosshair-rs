@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use crosshair_core::{AppState, GamepadControl as Control, InputEvent, InputKey, InputSource};
+use crosshair_core::{AppState, GamepadControl as Control, Id, InputEvent, InputKey, InputSource};
 use sdl3::{
     EventPump, GamepadSubsystem,
     event::Event,
@@ -51,10 +51,10 @@ const AXES: [Axis; 6] = [
     Axis::TriggerRight,
 ];
 
-pub fn needed(state: &AppState, capture: Option<InputSource>) -> bool {
+pub fn needed(state: &AppState, profile: Id, capture: Option<InputSource>) -> bool {
     capture == Some(InputSource::Controller)
         || state.settings.controller_toggle.is_some()
-        || state.active_profile().is_some_and(|profile| {
+        || state.profile(profile).is_some_and(|profile| {
             !profile.actions.controller.is_empty()
                 || profile
                     .bindings
@@ -272,14 +272,15 @@ mod tests {
     #[test]
     fn defaults_leave_gamepads_dormant_until_requested() {
         let mut state = AppState::default();
-        assert!(!needed(&state, None));
-        assert!(!needed(&state, Some(InputSource::KeyboardMouse)));
-        assert!(needed(&state, Some(InputSource::Controller)));
+        let profile = state.active_profile;
+        assert!(!needed(&state, profile, None));
+        assert!(!needed(&state, profile, Some(InputSource::KeyboardMouse)));
+        assert!(needed(&state, profile, Some(InputSource::Controller)));
         state.profiles[0].actions.controller.movement[0] = Some(Control::LeftStickUp);
-        assert!(needed(&state, None));
+        assert!(needed(&state, profile, None));
         state.profiles[0].actions.controller.movement[0] = None;
         state.settings.controller_toggle = Some(Control::Back);
-        assert!(needed(&state, None));
+        assert!(needed(&state, profile, None));
     }
 
     #[test]

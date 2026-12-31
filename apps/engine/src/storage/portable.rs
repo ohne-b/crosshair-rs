@@ -478,6 +478,11 @@ fn merge(
         if imported.active_profile == old {
             imported.active_profile = profile.id;
         }
+        for rule in &mut imported.settings.app_profiles {
+            if rule.profile == old {
+                rule.profile = profile.id;
+            }
+        }
         // migrate_state validated every target against the original preset IDs.
         profile.remap_presets(|id| presets[&id]);
         for position in &mut profile.positions {

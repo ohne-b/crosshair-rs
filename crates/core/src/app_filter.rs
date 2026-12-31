@@ -2,9 +2,33 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ValidationError;
+use crate::{Id, Settings, ValidationError};
 
 const MAX_APPS: usize = 256;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppProfile {
+    pub app: String,
+    pub profile: Id,
+}
+
+impl Settings {
+    pub fn needs_foreground(&self) -> bool {
+        self.app_filter.constant_visibility().is_none()
+            || self
+                .app_profiles
+                .iter()
+                .any(|rule| rule.app.starts_with("linux:") == cfg!(target_os = "linux"))
+    }
+
+    pub fn assigned_profile(&self, app: &str) -> Option<Id> {
+        self.app_profiles
+            .iter()
+            .find(|rule| compare_executables(&rule.app, app).is_eq())
+            .map(|rule| rule.profile)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,25 +83,32 @@ impl AppFilter {
     }
 
     pub(crate) fn validate(&self) -> Result<(), ValidationError> {
-        check_count(self.apps.len())?;
-        for app in &self.apps {
-            validate_executable(app)?;
-        }
-        let mut names: Vec<_> = self.apps.iter().collect();
-        names.sort_unstable_by(|a, b| compare_executables(a, b));
-        if names
-            .windows(2)
-            .any(|pair| compare_executables(pair[0], pair[1]).is_eq())
-        {
-            return Err(ValidationError::new("app_filter.apps", "duplicate app"));
-        }
-        Ok(())
+        validate_apps(self.apps.iter().map(String::as_str))
     }
+}
+
+pub(crate) fn validate_apps<'a>(
+    apps: impl ExactSizeIterator<Item = &'a str>,
+) -> Result<(), ValidationError> {
+    check_count(apps.len())?;
+    let mut names = Vec::with_capacity(apps.len());
+    for app in apps {
+        validate_executable(app)?;
+        names.push(app);
+    }
+    names.sort_unstable_by(|a, b| compare_executables(a, b));
+    if names
+        .windows(2)
+        .any(|pair| compare_executables(pair[0], pair[1]).is_eq())
+    {
+        return Err(ValidationError::new("apps", "duplicate app"));
+    }
+    Ok(())
 }
 
 fn check_count(count: usize) -> Result<(), ValidationError> {
     if count > MAX_APPS {
-        return Err(ValidationError::new("app_filter.apps", "at most 256 apps"));
+        return Err(ValidationError::new("apps", "at most 256 apps"));
     }
     Ok(())
 }
@@ -126,10 +157,7 @@ pub fn validate_executable(name: &str) -> Result<(), ValidationError> {
             || id.contains(['/', '\\'])
             || id.chars().any(char::is_control)
         {
-            return Err(ValidationError::new(
-                "app_filter.apps",
-                "invalid Linux app ID",
-            ));
+            return Err(ValidationError::new("apps", "invalid Linux app ID"));
         }
         return Ok(());
     }
@@ -143,7 +171,7 @@ pub fn validate_executable(name: &str) -> Result<(), ValidationError> {
         || is_device_name(name.split('.').next().unwrap_or_default())
     {
         return Err(ValidationError::new(
-            "app_filter.apps",
+            "apps",
             "expected a valid .exe filename",
         ));
     }
@@ -199,6 +227,44 @@ mod tests {
     }
 
     #[test]
+    fn profile_assignments_use_the_same_app_identity_rules_as_visibility() {
+        let mut state = AppState::default();
+        assert!(!state.settings.needs_foreground());
+        let profile = state.active_profile;
+        for app in ["Game.exe", "linux:Game.exe"] {
+            state.settings.app_profiles.push(AppProfile {
+                app: app.into(),
+                profile,
+            });
+            if app == "Game.exe" {
+                assert_eq!(
+                    state.settings.needs_foreground(),
+                    !cfg!(target_os = "linux")
+                );
+            }
+        }
+        validate_state(&state).unwrap();
+        assert!(state.settings.needs_foreground());
+        assert_eq!(state.settings.assigned_profile("GAME.EXE"), Some(profile));
+        assert_eq!(
+            state.settings.assigned_profile("linux:Game.exe"),
+            Some(profile)
+        );
+        assert_eq!(state.settings.assigned_profile("linux:game.exe"), None);
+
+        for app in ["game.exe", "linux:Game.exe", "path/game.exe"] {
+            state.settings.app_profiles.push(AppProfile {
+                app: app.into(),
+                profile,
+            });
+            assert!(validate_state(&state).is_err());
+            state.settings.app_profiles.pop();
+        }
+        state.settings.app_profiles[0].profile = Id::nil();
+        assert!(validate_state(&state).is_err());
+    }
+
+    #[test]
     fn focus_rules_cover_constant_and_unknown_foregrounds() {
         for (mode, listed, constant, expected) in [
             (Everywhere, false, Some(true), [true, true, true]),
@@ -228,6 +294,7 @@ mod tests {
     fn settings_load_legacy_defaults_and_validate_imported_rules() {
         let old = serde_json::to_value(Settings::default()).unwrap();
         assert!(old.get("app_filter").is_none());
+        assert!(old.get("app_profiles").is_none());
         let restored: Settings = serde_json::from_value(old).unwrap();
         assert_eq!(restored.app_filter, AppFilter::default());
         let mut state = AppState::default();

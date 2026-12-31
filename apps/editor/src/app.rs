@@ -316,15 +316,23 @@ fn connect(ui: &AppWindow, client: Client) -> Rc<RefCell<App>> {
         .on_action(|action, value| ui_event(UiEvent::Action(action.into(), value.into())));
     ui.global::<Store>().on_copy_frame(copy_tick::frame);
     #[cfg(windows)]
-    ui.global::<Store>().on_app_picker_options(|icon_size| {
-        let mut apps = Vec::new();
-        dispatch(|app| {
-            apps = crosshair_platform::foreground::visible_apps();
-            apps.retain(|candidate| !app.state.settings.app_filter.contains(&candidate.name));
-            Ok(())
+    ui.global::<Store>()
+        .on_app_picker_options(|icon_size, profiles| {
+            let mut apps = Vec::new();
+            dispatch(|app| {
+                apps = crosshair_platform::foreground::visible_apps();
+                let settings = &app.state.settings;
+                apps.retain(|candidate| {
+                    if profiles {
+                        settings.assigned_profile(&candidate.name).is_none()
+                    } else {
+                        !settings.app_filter.contains(&candidate.name)
+                    }
+                });
+                Ok(())
+            });
+            crate::platform::app_picker::options(apps, icon_size)
         });
-        crate::platform::app_picker::options(apps, icon_size)
-    });
     ui.global::<Store>()
         .on_format_number(|value| crate::features::designer::format_number(value).into());
     ui.global::<Store>()
@@ -942,6 +950,7 @@ fn defer_ui(queue: &mut VecDeque<UiEvent>, event: UiEvent) -> Result<()> {
 mod tests {
     use super::test_support::{click, key, pointer, test_window};
     use super::*;
+    use crate::SettingsCategory;
     use slint::platform::{Key, WindowEvent};
 
     #[test]
@@ -1126,18 +1135,18 @@ mod tests {
         key(&ui, Key::End);
         key(&ui, Key::Escape);
         assert!(events.borrow().is_empty());
-        assert_eq!(store.get_settings_category(), 0);
+        assert_eq!(store.get_settings_category(), SettingsCategory::Display);
         click(&ui, 900.0, 24.0);
         key(&ui, Key::End);
         key(&ui, Key::Return);
         assert_eq!(*events.borrow(), [("navigate".into(), "3".into())]);
-        assert_eq!(store.get_settings_category(), 2);
+        assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
         events.borrow_mut().clear();
-        store.set_settings_category(0);
+        store.set_settings_category(SettingsCategory::Display);
         click(&ui, 900.0, 24.0);
         click(&ui, 950.0, 168.0);
         assert_eq!(*events.borrow(), [("navigate".into(), "3".into())]);
-        assert_eq!(store.get_settings_category(), 2);
+        assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
         ui.hide().unwrap();
     }
 

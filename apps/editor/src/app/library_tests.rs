@@ -1,6 +1,6 @@
 use super::test_support::{click, key, pointer, test_pick_map};
 use super::*;
-use crate::{PresetGroup, PresetRow};
+use crate::{PresetGroup, PresetRow, SettingsCategory};
 use slint::Model;
 use slint::platform::{Key, Platform, WindowAdapter, WindowEvent, software_renderer::*};
 use std::{cell::Cell, time::Duration};
@@ -88,6 +88,119 @@ fn timed_test_window(clock: Rc<Cell<Duration>>) -> Result<(AppWindow, Rc<Minimal
 }
 
 #[test]
+fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    let profile = Profile::new("Precision", app.state.presets[1].id);
+    let target = profile.id;
+    app.state.profiles.push(profile);
+    let name = "Game.exe";
+    let identity = if cfg!(target_os = "linux") {
+        "linux:Game.exe"
+    } else {
+        name
+    };
+    app.state.settings.app_filter.add(identity)?;
+    app.action("app-profile-add", name)?;
+    let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
+        anyhow::bail!("Expected an app assignment")
+    };
+    assert_eq!(
+        settings.assigned_profile(identity),
+        Some(app.state.active_profile)
+    );
+    assert_eq!(settings.app_filter, app.state.settings.app_filter);
+    app.state.settings = settings;
+    app.action("app-profile-add", name)?;
+    assert!(commands().is_empty());
+    store.set_page(3);
+    store.set_connected(true);
+    app.refresh();
+    ui.show()?;
+    click(&ui, 125.0, 170.0); // Visibility & Profiles
+    assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
+    assert_eq!(store.get_modal_kind(), 0);
+    snapshot(&window, "visibility.png")?;
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let recorded = actions.clone();
+    store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
+    click(&ui, 850.0, 474.0); // Assigned profile
+    snapshot(&window, "automatic-profiles.png")?;
+    key(&ui, Key::DownArrow);
+    key(&ui, Key::Return);
+    let (action, value) = actions.borrow_mut().pop().expect("profile selection");
+    app.action(&action, &value)?;
+    let Some(Command::SetSettings { settings, .. }) = commands().pop() else {
+        anyhow::bail!("Expected a reassignment")
+    };
+    assert_eq!(settings.assigned_profile(identity), Some(target));
+    app.state.settings = settings;
+    app.status.active_profile = target;
+    app.status.automatic_profile = true;
+    app.refresh();
+    assert_eq!(store.get_profile_index(), 0);
+    assert!(store.get_automatic_profile());
+    let row = store.get_app_profiles().row_data(0).unwrap();
+    assert_eq!(row.label, name);
+    assert_eq!(row.profile_index, 1);
+    snapshot(&window, "assigned-profile.png")?;
+    for (x, expected) in [
+        (855.0, "rename-profile"),
+        (897.0, "duplicate-profile"),
+        (939.0, "export-profile"),
+        (981.0, "delete-profile"),
+    ] {
+        click(&ui, x, 196.0);
+        assert_eq!(
+            actions.borrow_mut().pop(),
+            Some((expected.into(), app.state.active_profile.to_string().into()))
+        );
+    }
+    click(&ui, 950.0, 138.0); // Create profile
+    let (action, value) = actions.borrow_mut().pop().expect("create profile");
+    app.action(&action, &value)?;
+    assert_eq!(store.get_modal_kind(), 2);
+    app.action("modal-cancel", "")?;
+    assert_eq!(store.get_modal_kind(), 0);
+    assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
+    click(&ui, 900.0, 310.0); // Crosshair visibility
+    key(&ui, Key::DownArrow);
+    key(&ui, Key::Return);
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("app-filter-mode".into(), "1".into()))
+    );
+    app.state.settings.app_filter.mode = AppFilterMode::Only;
+    app.refresh();
+    assert_eq!(store.get_selected_apps().row_count(), 1);
+    assert_eq!(store.get_app_profiles().row_count(), 1);
+    snapshot(&window, "visibility-and-profiles.png")?;
+    click(&ui, 977.0, 590.0); // Remove the assignment, keeping the visibility rule
+    let (action, value) = actions.borrow_mut().pop().expect("remove assignment");
+    app.action(&action, &value)?;
+    assert!(
+        matches!(commands().as_slice(), [Command::SetSettings { settings, .. }]
+        if settings.app_profiles.is_empty() && settings.app_filter.contains(identity))
+    );
+    store.set_linux(true);
+    ui.window().set_size(slint::LogicalSize::new(960.0, 640.0));
+    snapshot(&window, "visibility-linux.png")?;
+    click(&ui, 480.0, 390.0); // App ID for the visibility filter
+    key(&ui, "org.example.Game");
+    key(&ui, Key::Return);
+    assert_eq!(
+        actions.borrow_mut().pop(),
+        Some(("app-filter-add".into(), "org.example.Game".into()))
+    );
+    ui.global::<crate::Theme>().set_text_scale(2.0);
+    snapshot(&window, "visibility-linux-large.png")?;
+    Ok(())
+}
+
+#[test]
 fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
@@ -95,7 +208,7 @@ fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
     app.state.settings.app_filter.apps = (1..=6).map(|i| format!("Game{i}.exe")).collect();
     store.set_page(3);
     ui.show()?;
-    store.set_modal_kind(6);
+    store.set_settings_category(SettingsCategory::Visibility);
 
     let size = ui.window().size();
     let stride = size.width as usize;
@@ -117,9 +230,9 @@ fn app_filter_repaints_when_switching_through_everywhere() -> Result<()> {
         draw(&mut pixels);
     }
     let switched = pixels.clone();
-    store.set_modal_kind(0);
+    store.set_settings_category(SettingsCategory::Display);
     draw(&mut pixels);
-    store.set_modal_kind(6);
+    store.set_settings_category(SettingsCategory::Visibility);
     draw(&mut pixels);
     if let Some(i) = switched.iter().zip(pixels).position(|(a, b)| *a != b) {
         panic!(
@@ -204,7 +317,7 @@ fn editor_acceleration_uses_acknowledged_settings_and_preserves_other_choices() 
     let store = ui.global::<Store>();
     let mut app = test_support::app(&ui);
     store.set_page(3);
-    store.set_settings_category(1);
+    store.set_settings_category(SettingsCategory::General);
     store.set_connected(true);
     let (client, commands) = Client::recording_for_test();
     app.client = client;
@@ -247,7 +360,7 @@ fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Resul
     let (client, commands) = Client::recording_for_test();
     app.client = client;
     store.set_page(3);
-    store.set_settings_category(1);
+    store.set_settings_category(SettingsCategory::General);
     store.set_connected(true);
     store.set_startup_read(StartupRead::Ready);
     app.refresh();
@@ -301,7 +414,7 @@ fn theme_picker_changes_only_the_editor_and_respects_windows_contrast() -> Resul
 
 #[cfg(windows)]
 #[test]
-fn display_app_filter_edits_and_visibility() -> Result<()> {
+fn visibility_settings_edit_the_windows_app_filter() -> Result<()> {
     let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
     let store = ui.global::<Store>();
     let mut app = test_support::app(&ui);
@@ -313,7 +426,9 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     store.set_connected(true);
     app.refresh();
     ui.show()?;
-    snapshot(&window, "display-everywhere.png")?;
+    click(&ui, 125.0, 170.0);
+    assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
+    snapshot(&window, "visibility-everywhere.png")?;
 
     app.state.settings.app_filter.apps.push("Hades.exe".into());
     app.action("app-filter-mode", "1")?;
@@ -340,7 +455,7 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     app.status.app_filter_hidden = true;
     app.refresh();
     assert_eq!(store.get_visibility_reason(), "Hidden by app filter");
-    snapshot(&window, "display-selected-apps.png")?;
+    snapshot(&window, "visibility-selected-apps.png")?;
 
     let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap());
     let paths = [
@@ -365,7 +480,8 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     let observed = opens.clone();
     let picker_model = Rc::new(RefCell::new(Weak::new()));
     let last_opened = picker_model.clone();
-    store.on_app_picker_options(move |icon_size| {
+    store.on_app_picker_options(move |icon_size, profiles| {
+        assert!(!profiles);
         observed.set(observed.get() + 1);
         let mut options = options.clone();
         crate::platform::app_picker::with_icon_factory(|factory| {
@@ -381,16 +497,14 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
         *last_opened.borrow_mut() = Rc::downgrade(&rows);
         rows.into()
     });
-    click(&ui, 950.0, 300.0); // Manage apps.
     slint::platform::update_timers_and_animations();
-    assert_eq!(store.get_modal_kind(), 6);
+    assert_eq!(store.get_modal_kind(), 0);
     assert_eq!(opens.get(), 0);
-    snapshot(&window, "app-filter-dialog.png")?;
 
     let actions = Rc::new(RefCell::new(Vec::new()));
     let recorded = actions.clone();
     store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
-    click(&ui, 805.0, 422.0); // Add app.
+    click(&ui, 950.0, 364.0); // Add app.
     slint::platform::update_timers_and_animations();
     assert_eq!(opens.get(), 1);
     let explorer_icon_size = || {
@@ -401,7 +515,7 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     snapshot(&window, "app-filter-picker.png")?;
     key(&ui, Key::Escape);
     slint::platform::update_timers_and_animations();
-    assert_eq!(store.get_modal_kind(), 6);
+    assert_eq!(store.get_modal_kind(), 0);
     assert_eq!(
         picker_model.borrow().strong_count(),
         0,
@@ -421,13 +535,15 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
         actions.borrow_mut().pop(),
         Some(("app-filter-add".into(), "explorer.exe".into()))
     );
-    click(&ui, 805.0, 422.0);
-    click(&ui, 707.0, 526.0); // Third visible row in the menu.
+    click(&ui, 950.0, 364.0);
+    click(&ui, 850.0, 468.0); // Third visible row in the menu.
     assert_eq!(
         actions.borrow_mut().pop(),
         Some(("app-filter-add".into(), "magnify.exe".into()))
     );
-    click(&ui, 455.0, 287.0); // Show everywhere.
+    click(&ui, 900.0, 310.0); // Show everywhere.
+    key(&ui, Key::Home);
+    key(&ui, Key::Return);
     assert_eq!(
         actions.borrow_mut().pop(),
         Some(("app-filter-mode".into(), "0".into()))
@@ -437,7 +553,9 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     slint::platform::update_timers_and_animations();
     assert_eq!(store.get_selected_apps().row_count(), 0);
     assert_eq!(opens.get(), 3);
-    key(&ui, Key::UpArrow); // Wrap from Everywhere to Hide in selected apps.
+    key(&ui, Key::Return);
+    key(&ui, Key::End);
+    key(&ui, Key::Return); // Hide in selected apps.
     assert_eq!(
         actions.borrow_mut().pop(),
         Some(("app-filter-mode".into(), "2".into()))
@@ -447,12 +565,6 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
     slint::platform::update_timers_and_animations();
     assert_eq!(store.get_selected_apps().row_count(), 2);
     assert!(actions.borrow().is_empty());
-    key(&ui, Key::Escape);
-    assert_eq!(
-        actions.borrow_mut().pop(),
-        Some(("modal-cancel".into(), "".into()))
-    );
-
     app.action("app-filter-remove", "Hades.exe")?;
     assert!(
         matches!(&commands()[..], [Command::SetSettings { settings, .. }] if settings.app_filter.apps == ["portal2.exe"])
@@ -475,7 +587,7 @@ fn display_app_filter_edits_and_visibility() -> Result<()> {
         store.set_keyboard_navigation(false);
         pointer(&ui, 1, 32.0, 48.0);
         snapshot(&window, "app-filter-eight-apps.png")?;
-        click(&ui, 805.0, 354.0);
+        click(&ui, 950.0, 364.0);
         assert_eq!(opens.get(), 4);
         snapshot(&window, "app-filter-eight-apps-picker.png")?;
     }
@@ -547,14 +659,18 @@ fn sidebar_update_link_opens_updates_and_shows_the_offered_version() -> Result<(
         (3, "0.2.0", false, false),
     ] {
         store.set_page(0);
-        store.set_settings_category(1);
+        store.set_settings_category(SettingsCategory::General);
         store.set_connected(connected);
         store.set_update_phase(phase);
         store.set_update_version(version.into());
         click(&ui, 28.0, 593.0); // The footer row immediately above Settings.
         assert_eq!(
             (store.get_page(), store.get_settings_category()),
-            if visible { (3, 3) } else { (0, 1) }
+            if visible {
+                (3, SettingsCategory::Updates)
+            } else {
+                (0, SettingsCategory::General)
+            }
         );
     }
     store.set_connected(true);
@@ -2535,7 +2651,7 @@ fn library_tabs_sort_picker_and_browse_actions_are_independent() -> Result<()> {
     snapshot(&window, "discard-large-text.png")?;
     store.set_modal_kind(0);
     store.set_page(3);
-    store.set_settings_category(3);
+    store.set_settings_category(SettingsCategory::Updates);
     store.set_version("0.1.0-alpha.6".into());
     store.set_error("Launch at sign-in requires the installed application".into());
     snapshot(&window, "warning-large-text.png")?;
@@ -2580,7 +2696,7 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
     let store = ui.global::<Store>();
     store.set_connected(true);
     store.set_page(3);
-    store.set_settings_category(3);
+    store.set_settings_category(SettingsCategory::Updates);
     store.set_version("0.1.0-alpha.7".into());
     store.set_update_version("0.1.0-alpha.8".into());
     let events = Rc::new(RefCell::new(Vec::new()));
@@ -2698,9 +2814,10 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
         store.set_update_error("".into());
         store.set_update_total(true);
         store.set_update_progress(0.5);
+        let button_x = full.0 as f32 - 40.0; // Button immediately left of the progress bar.
         let button_y = full.1 as f32 + 1.0;
         events.borrow_mut().clear();
-        click(&ui, 300.0, button_y);
+        click(&ui, button_x, button_y);
         assert_eq!(*events.borrow(), [("cancel-update".into(), "".into())]);
         events.borrow_mut().clear();
         let row_right = (236.0 + 800.0 * scale).min(width) - 40.0;
@@ -2716,7 +2833,7 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
         ] {
             store.set_update_phase(phase);
             events.borrow_mut().clear();
-            click(&ui, 300.0, button_y);
+            click(&ui, button_x, button_y);
             assert_eq!(
                 *events.borrow(),
                 [(expected.into(), "".into())],
@@ -2725,7 +2842,7 @@ fn update_download_progress_and_actions_share_a_stable_row() -> Result<()> {
         }
         store.set_update_phase(6);
         events.borrow_mut().clear();
-        click(&ui, 300.0, button_y);
+        click(&ui, button_x, button_y);
         assert!(
             events.borrow().is_empty(),
             "Installation must not start twice"

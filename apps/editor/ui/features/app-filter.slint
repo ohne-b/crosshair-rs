@@ -1,147 +1,93 @@
 import { ListView } from "std-widgets.slint";
-import { AppPickerRow, Store } from "../shared/models.slint";
+import { AppFilterRow, AppPickerRow, Store } from "../shared/models.slint";
 import { Theme } from "../shared/tokens.slint";
-import { ActionButton, Divider, EditField } from "../shared/controls.slint";
+import { ActionButton, EditField } from "../shared/controls.slint";
+import { DropDown } from "../shared/dropdown.slint";
 import { MenuPanel } from "../shared/menu.slint";
 
-component ModeChoice inherits FocusScope {
-    in property <string> label;
-    in property <int> mode;
-    private property <bool> checked: Store.app-filter-mode == root.mode;
-    callback step(bool);
-    height: max(32px, 12px * Theme.text-scale + 16px);
-    focus-on-tab-navigation: root.checked;
-    accessible-role: radio-button; accessible-label: root.label;
-    accessible-checkable: true; accessible-checked: root.checked; accessible-enabled: root.enabled;
-    accessible-action-default => { root.choose(); }
-    public function choose() {
-        if root.enabled {
-            root.focus();
-            if !root.checked { Store.action("app-filter-mode", root.mode); }
-        }
-    }
-    key-pressed(event) => {
-        Store.keyboard-navigation = true;
-        if event.text == Key.Space || event.text == Key.Return { root.choose(); return accept; }
-        if event.text == Key.UpArrow || event.text == Key.LeftArrow { root.step(false); return accept; }
-        if event.text == Key.DownArrow || event.text == Key.RightArrow { root.step(true); return accept; }
-        return reject;
-    }
-    Rectangle {
-        border-radius: Theme.radius; background: (root.has-focus && Store.keyboard-navigation) || touch.has-hover ? Theme.hover : transparent;
-        border-width: root.has-focus && Store.keyboard-navigation && Theme.high-contrast ? 1px : 0px;
-        border-color: Theme.text;
-        HorizontalLayout { padding-left: 6px; spacing: 10px;
-            Rectangle {
-                width: 16px; height: 16px; cross-axis-self-alignment: center; border-radius: 8px;
-                border-width: 1px; border-color: root.checked ? Theme.accent : Theme.muted;
-                if root.checked: Rectangle { x: 4px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; }
-            }
-            Text { text: root.label; color: root.enabled ? Theme.text : Theme.muted; font-size: 12px * Theme.text-scale; vertical-alignment: center; accessible-role: none; }
-        }
-    }
-    touch := TouchArea { enabled: root.enabled; clicked => { Store.keyboard-navigation = false; root.choose(); } }
-}
-
-export component AppFilterDialog inherits Rectangle {
+export component AppList inherits VerticalLayout {
+    in property <bool> profiles;
     in property <length> available-height;
-    private property <bool> editable: Store.connected && !Store.switching-output && !Store.read-only;
-    private property <length> row-height: max(34px, 12px * Theme.text-scale + 16px);
-    preferred-height: content.preferred-height;
-    background: Theme.surface; border-color: Theme.border; border-width: 1px; border-radius: 12px;
-    accessible-role: groupbox; accessible-label: "App filter";
-    forward-focus: keys;
-
-    keys := FocusScope {
-        focus-on-click: false; focus-on-tab-navigation: false;
-        key-pressed(event) => {
-            Store.keyboard-navigation = true;
-            if event.text == Key.Escape { Store.action("modal-cancel", ""); return accept; }
-            return reject;
+    private property <[AppFilterRow]> rows: root.profiles ? Store.app-profiles : Store.selected-apps;
+    private property <string> purpose: root.profiles ? "automatic profile switching" : "visibility filtering";
+    private property <string> add-action: root.profiles ? "app-profile-add" : "app-filter-add";
+    private property <bool> editable: Store.interactive && Store.connected && !Store.switching-output;
+    private property <length> row-height: max(40px, 12px * Theme.text-scale + 24px);
+    spacing: 10px;
+    padding-top: 11px; padding-bottom: root.rows.length > 0 ? 16px : 11px;
+    HorizontalLayout { spacing: 10px;
+        Text {
+            text: root.profiles ? "Switch profiles while a listed app has focus."
+                : Store.app-filter-mode == 1 ? (root.rows.length == 0 ? "Add an app to show the crosshair there." : "Included apps")
+                : root.rows.length == 0 ? "No apps excluded." : "Excluded apps";
+            color: Theme.text; font-size: 12px * Theme.text-scale; wrap: word-wrap;
+            horizontal-stretch: 1; vertical-alignment: center;
         }
-        content := VerticalLayout {
-            padding: 20px; spacing: 14px;
-            Text { text: "App filter"; color: Theme.text; font-size: 17px * Theme.text-scale; font-weight: 600; }
-            VerticalLayout { spacing: 8px; accessible-role: radio-group; accessible-label: "Crosshair visibility";
-                everywhere := ModeChoice { label: "Show everywhere"; mode: 0; enabled: root.editable;
-                    step(next) => { if next { only.choose(); } else { except.choose(); } } }
-                only := ModeChoice { label: "Show only in selected apps"; mode: 1; enabled: root.editable;
-                    step(next) => { if next { except.choose(); } else { everywhere.choose(); } } }
-                except := ModeChoice { label: "Hide in selected apps"; mode: 2; enabled: root.editable;
-                    step(next) => { if next { everywhere.choose(); } else { only.choose(); } } }
-            }
-            if Store.app-filter-mode != 0: VerticalLayout {
-                spacing: 8px;
-                Divider {}
-                HorizontalLayout { spacing: 8px;
-                    Text { text: Store.app-filter-mode == 1 ? "Included apps" : "Excluded apps"; color: Theme.text; font-size: 12px * Theme.text-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                    if !Store.linux: add := ActionButton {
-                        property <[AppPickerRow]> options;
-                        property <bool> picker-open: picker.is-open;
-                        changed picker-open => { if !self.picker-open { self.options = []; } }
-                        text: "Add app"; icon: @image-url("../../../../assets/icons/plus.svg"); enabled: root.editable;
-                        clicked => { self.options = Store.app-picker-options(self.icon-pixels); picker.show(); }
-                        picker := PopupWindow {
-                            x: parent.width - self.width; y: parent.height + 4px;
-                            width: min(240px * Theme.text-scale, root.width - 40px);
-                            height: min(root.available-height / 2, min(add.options.length, 8) * max(32px, 12px * Theme.text-scale + 16px) + 8px);
-                            close-policy: close-on-click-outside; forward-focus: choices;
-                            choices := MenuPanel {
-                                count: add.options.length;
-                                text-at(index) => { return add.options[index].name; }
-                                native-icon-at(index) => { return add.options[index].icon; }
-                                action-at(index) => { return index == 0 ? "app-filter-browse" : "app-filter-add"; }
-                                dismissed => { picker.close(); add.focus(); }
-                                chosen(index) => {
-                                    let name = add.options[index].name;
-                                    picker.close(); add.focus();
-                                    if root.editable { Store.action(index == 0 ? "app-filter-browse" : "app-filter-add", name); }
-                                }
-                            }
-                        }
+        if !Store.linux: add := ActionButton {
+            property <[AppPickerRow]> options;
+            property <bool> picker-open: picker.is-open;
+            changed picker-open => { if !self.picker-open { self.options = []; } }
+            text: "Add app"; label: "Add app for " + root.purpose; icon: @image-url("../../../../assets/icons/plus.svg"); enabled: root.editable;
+            clicked => { self.options = Store.app-picker-options(self.icon-pixels, root.profiles); picker.show(); }
+            picker := PopupWindow {
+                x: parent.width - self.width; y: parent.height + 4px;
+                width: min(240px * Theme.text-scale, root.width - 40px);
+                height: min(root.available-height / 2, min(add.options.length, 8) * max(32px, 12px * Theme.text-scale + 16px) + 8px);
+                close-policy: close-on-click-outside; forward-focus: choices;
+                choices := MenuPanel {
+                    count: add.options.length;
+                    text-at(index) => { return add.options[index].name; }
+                    native-icon-at(index) => { return add.options[index].icon; }
+                    action-at(index) => { return index == 0 ? (root.profiles ? "app-profile-browse" : "app-filter-browse") : root.add-action; }
+                    dismissed => { picker.close(); add.focus(); }
+                    chosen(index) => {
+                        let name = add.options[index].name;
+                        let action = self.action-at(index);
+                        picker.close(); add.focus();
+                        if root.editable { Store.action(action, name); }
                     }
                 }
-                if Store.linux: HorizontalLayout {
-                    property <string> app-id;
-                    spacing: 8px;
-                    EditField {
-                        text: parent.app-id; placeholder: "App ID or X11 window class"; horizontal-stretch: 1;
-                        enabled: root.editable;
-                        edited(value) => { parent.app-id = value; }
-                        accepted(value) => { if value != "" { Store.action("app-filter-add", value); parent.app-id = ""; } }
+            }
+        }
+    }
+    if Store.linux: HorizontalLayout {
+        property <string> app-id;
+        spacing: 8px;
+        EditField {
+            horizontal-stretch: 1;
+            text: parent.app-id; placeholder: "App ID or X11 window class"; label: "App ID or X11 window class for " + root.purpose;
+            enabled: root.editable;
+            edited(value) => { parent.app-id = value; }
+            accepted(value) => { if value != "" { Store.action(root.add-action, value); parent.app-id = ""; } }
+        }
+        ActionButton {
+            text: "Add app"; label: "Add app for " + root.purpose; enabled: root.editable && parent.app-id != "";
+            clicked => { Store.action(root.add-action, parent.app-id); parent.app-id = ""; }
+        }
+    }
+    if root.rows.length > 0: Rectangle {
+        background: Theme.canvas; border-width: 1px; border-color: Theme.border; border-radius: Theme.radius;
+        preferred-height: min(6, root.rows.length) * root.row-height + 8px; vertical-stretch: 0;
+        ListView {
+            x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+            horizontal-scrollbar-policy: always-off;
+            for app in root.rows: Rectangle {
+                height: root.row-height;
+                HorizontalLayout { padding-left: 8px; spacing: 8px;
+                    Text { text: app.label; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    if root.profiles: DropDown {
+                        width: min(220px * Theme.text-scale, root.width * 0.5); cross-axis-self-alignment: center;
+                        accessible-label: "Profile for " + app.label;
+                        enabled: root.editable; model: Store.profiles; current-index: app.profile-index;
+                        selected(index) => { Store.action("app-profile-set", index + ":" + app.key); }
                     }
                     ActionButton {
-                        text: "Add app"; enabled: root.editable && parent.app-id != "";
-                        clicked => { Store.action("app-filter-add", parent.app-id); parent.app-id = ""; }
+                        cross-axis-self-alignment: center;
+                        icon: @image-url("../../../../assets/icons/trash.svg"); label: root.profiles ? "Remove profile assignment for " + app.label : "Remove " + app.label + " from visibility filter";
+                        quiet: true; enabled: root.editable;
+                        clicked => { Store.action(root.profiles ? "app-profile-remove" : "app-filter-remove", app.key); }
                     }
                 }
-                if Store.selected-apps.length == 0: Text {
-                    text: Store.app-filter-mode == 1 ? "Add an app to show the crosshair there." : "No apps excluded.";
-                    color: Theme.muted; font-size: 12px * Theme.text-scale; wrap: word-wrap;
-                }
-                if Store.selected-apps.length > 0: Rectangle {
-                    background: Theme.canvas; border-width: 1px; border-color: Theme.border; border-radius: Theme.radius;
-                    preferred-height: min(6, Store.selected-apps.length) * root.row-height + 8px; min-height: root.row-height + 8px;
-                    ListView {
-                        x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
-                        horizontal-scrollbar-policy: always-off;
-                        for app in Store.selected-apps: row := TouchArea {
-                            height: root.row-height;
-                            HorizontalLayout { padding-left: 8px; spacing: 8px;
-                                Text { text: app.label; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                ActionButton {
-                                    icon: @image-url("../../../../assets/icons/trash.svg"); label: "Remove " + app.label;
-                                    quiet: true; enabled: root.editable; opacity: row.has-hover || self.focus-visible ? 1 : 0;
-                                    clicked => { Store.action("app-filter-remove", app.key); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if Store.error != "": Text { text: Store.error; color: Theme.text; font-size: 12px * Theme.text-scale; wrap: word-wrap; }
-            HorizontalLayout { alignment: end;
-                ActionButton { text: "Done"; min-width: 76px; enabled: true; clicked => { Store.action("modal-cancel", ""); } }
             }
         }
     }
