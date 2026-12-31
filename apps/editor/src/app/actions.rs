@@ -775,6 +775,7 @@ impl App {
             | "app-profile-add"
             | "app-profile-set"
             | "app-profile-remove"
+            | "app-exception-set"
             | "app-filter-add"
             | "app-filter-remove"
             | "system-title-bar"
@@ -789,8 +790,9 @@ impl App {
                     "app-filter-mode" => {
                         settings.app_filter.mode = match value {
                             "0" => AppFilterMode::Everywhere,
-                            "1" => AppFilterMode::Only,
-                            "2" => AppFilterMode::Except,
+                            "1" => AppFilterMode::Games,
+                            "2" => AppFilterMode::Only,
+                            "3" => AppFilterMode::Except,
                             _ => bail!("Choose a crosshair visibility mode"),
                         };
                     }
@@ -806,6 +808,21 @@ impl App {
                                 profile: self.state.active_profile,
                             });
                         }
+                    }
+                    "app-exception-set" => {
+                        let (index, app) =
+                            value.split_once(':').context("Invalid game exception")?;
+                        let rule = settings
+                            .app_filter
+                            .exceptions
+                            .iter_mut()
+                            .find(|rule| rule.app == app)
+                            .context("This app was removed")?;
+                        rule.include = match index {
+                            "0" => true,
+                            "1" => false,
+                            _ => bail!("Invalid game exception"),
+                        };
                     }
                     "app-profile-set" => {
                         let (index, app) =
@@ -823,6 +840,12 @@ impl App {
                         rule.profile = profile.id;
                     }
                     "app-profile-remove" => settings.app_profiles.retain(|rule| rule.app != value),
+                    "app-filter-remove" if settings.app_filter.mode == AppFilterMode::Games => {
+                        settings
+                            .app_filter
+                            .exceptions
+                            .retain(|rule| rule.app != value)
+                    }
                     "app-filter-remove" => settings.app_filter.apps.retain(|name| name != value),
                     "monitor" => {
                         settings.monitor = value
@@ -1126,6 +1149,7 @@ fn requires_finished_edit(action: &str) -> bool {
             | "app-profile-add"
             | "app-profile-set"
             | "app-profile-remove"
+            | "app-exception-set"
             | "app-filter-add"
             | "app-filter-remove"
             | "monitor"

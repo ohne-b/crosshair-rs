@@ -1,10 +1,42 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, path::Path};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Id, Settings, ValidationError};
 
 const MAX_APPS: usize = 256;
+
+/// Transient focus information. Only the filename or app ID can become a rule.
+#[derive(PartialEq, Eq)]
+pub struct ForegroundApp {
+    pub name: String,
+    pub is_game: bool,
+}
+
+impl ForegroundApp {
+    pub fn from_windows_path(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
+        let folders: Vec<_> = path.parent()?.iter().collect();
+        let is_game = name.to_ascii_lowercase().ends_with("-win64-shipping.exe")
+            || folders.windows(3).any(|dirs| {
+                (dirs[0].eq_ignore_ascii_case("steamapps")
+                    && dirs[1].eq_ignore_ascii_case("common"))
+                    || (dirs[0].eq_ignore_ascii_case("XboxGames")
+                        && dirs[2].eq_ignore_ascii_case("Content"))
+            });
+        Some(Self {
+            name: name.to_owned(),
+            is_game,
+        })
+    }
+
+    pub fn from_linux_id(name: String) -> Self {
+        let is_game = name
+            .strip_prefix("linux:steam_app_")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+        Self { name, is_game }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,8 +67,16 @@ impl Settings {
 pub enum AppFilterMode {
     #[default]
     Everywhere,
+    Games,
     Only,
     Except,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameException {
+    pub app: String,
+    pub include: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,11 +84,13 @@ pub enum AppFilterMode {
 pub struct AppFilter {
     pub mode: AppFilterMode,
     pub apps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exceptions: Vec<GameException>,
 }
 
 impl AppFilter {
     pub(crate) fn is_default(&self) -> bool {
-        self.mode == AppFilterMode::Everywhere && self.apps.is_empty()
+        self.mode == AppFilterMode::Everywhere && self.apps.is_empty() && self.exceptions.is_empty()
     }
 
     pub fn constant_visibility(&self) -> Option<bool> {
@@ -60,13 +102,28 @@ impl AppFilter {
         }
     }
 
-    pub fn allows(&self, executable: Option<&str>) -> bool {
-        self.constant_visibility().unwrap_or_else(|| {
-            executable.is_some_and(|name| self.contains(name) == (self.mode == AppFilterMode::Only))
-        })
+    pub fn allows(&self, foreground: Option<&ForegroundApp>) -> bool {
+        if let Some(visible) = self.constant_visibility() {
+            return visible;
+        }
+        let Some(app) = foreground else { return false };
+        if self.mode == AppFilterMode::Games {
+            return self.exception(&app.name).unwrap_or(app.is_game);
+        }
+        self.contains(&app.name) == (self.mode == AppFilterMode::Only)
+    }
+
+    fn exception(&self, executable: &str) -> Option<bool> {
+        self.exceptions
+            .iter()
+            .find(|rule| compare_executables(&rule.app, executable).is_eq())
+            .map(|rule| rule.include)
     }
 
     pub fn contains(&self, executable: &str) -> bool {
+        if self.mode == AppFilterMode::Games {
+            return self.exception(executable).is_some();
+        }
         self.apps
             .iter()
             .any(|app| compare_executables(app, executable).is_eq())
@@ -77,13 +134,22 @@ impl AppFilter {
         if self.contains(executable) {
             return Ok(false);
         }
-        check_count(self.apps.len() + 1)?;
-        self.apps.push(executable.to_owned());
+        if self.mode == AppFilterMode::Games {
+            check_count(self.exceptions.len() + 1)?;
+            self.exceptions.push(GameException {
+                app: executable.to_owned(),
+                include: true,
+            });
+        } else {
+            check_count(self.apps.len() + 1)?;
+            self.apps.push(executable.to_owned());
+        }
         Ok(true)
     }
 
     pub(crate) fn validate(&self) -> Result<(), ValidationError> {
-        validate_apps(self.apps.iter().map(String::as_str))
+        validate_apps(self.apps.iter().map(String::as_str))?;
+        validate_apps(self.exceptions.iter().map(|rule| rule.app.as_str()))
     }
 }
 
@@ -200,6 +266,83 @@ mod tests {
     use crate::{AppState, Settings, validate_state};
     use AppFilterMode::*;
 
+    fn app(name: &str) -> ForegroundApp {
+        ForegroundApp {
+            name: name.into(),
+            is_game: false,
+        }
+    }
+
+    #[test]
+    fn game_detection_matches_install_layouts_and_specific_identifiers() {
+        for (path, expected) in [
+            ("D:/Library/SteamApps/COMMON/Example/bin/Game.exe", true),
+            ("D:/xboxgames/Example/CONTENT/Game.exe", true),
+            ("D:/Games/Example-Win64-Shipping.EXE", true),
+            ("D:/Library/steamapps/common/Tool.exe", false),
+            ("D:/notsteamapps/common/Example/Game.exe", false),
+            ("D:/XboxGames/Example/Tools/Game.exe", false),
+            ("D:/Games/Example-Win64-Shipping.exe.bak", false),
+            ("D:/Games/Game.exe", false),
+        ] {
+            let app = ForegroundApp::from_windows_path(Path::new(path)).unwrap();
+            assert_eq!(app.is_game, expected, "{path}");
+            assert!(!app.name.contains('/'));
+        }
+        for (id, expected) in [
+            ("linux:steam_app_123", true),
+            ("linux:steam_app_", false),
+            ("linux:steam_app_+123", false),
+            ("linux:steam_app_123_helper", false),
+            ("linux:Steam_app_123", false),
+            ("linux:org.example.Game", false),
+        ] {
+            assert_eq!(
+                ForegroundApp::from_linux_id(id.into()).is_game,
+                expected,
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn game_exceptions_override_detection_and_survive_mode_changes() {
+        let mut settings = Settings::default();
+        settings.app_filter.mode = Games;
+        assert!(settings.needs_foreground());
+        let filter = &mut settings.app_filter;
+        let steam = ForegroundApp::from_linux_id("linux:steam_app_123".into());
+        let other = app("game.exe");
+        assert!(!filter.allows(None));
+        assert!(filter.allows(Some(&steam)));
+        assert!(!filter.allows(Some(&other)));
+        assert!(filter.add(&steam.name).unwrap());
+        filter.exceptions[0].include = false;
+        assert!(filter.add("Game.exe").unwrap());
+        assert!(!filter.add(&other.name).unwrap());
+        assert!(!filter.allows(Some(&steam)));
+        assert!(filter.allows(Some(&other)));
+
+        filter.mode = Only;
+        assert!(filter.add(&steam.name).unwrap());
+        assert!(filter.allows(Some(&steam)));
+        assert!(!filter.allows(Some(&other)));
+        filter.mode = Everywhere;
+        filter.apps.clear();
+        let restored: Settings =
+            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert_eq!(restored, settings);
+        assert!(!restored.needs_foreground());
+        for invalid in ["GAME.EXE", "linux:steam_app_123", "path/game.exe"] {
+            let mut bad = restored.app_filter.clone();
+            bad.exceptions.push(GameException {
+                app: invalid.into(),
+                include: true,
+            });
+            assert!(bad.validate().is_err());
+        }
+    }
+
     #[test]
     fn linux_ids_are_distinct_from_windows_names_and_round_trip() {
         let mut rule = AppFilter {
@@ -214,8 +357,8 @@ mod tests {
         ] {
             assert!(rule.add(name).unwrap());
         }
-        assert!(!rule.allows(Some("linux:GAME.exe")));
-        assert!(rule.allows(Some("GAME.EXE")));
+        assert!(!rule.allows(Some(&app("linux:GAME.exe"))));
+        assert!(rule.allows(Some(&app("GAME.EXE"))));
         assert!(!rule.allows(None));
         for bad in ["linux:", "linux:/path", "linux: id", "linux:a\nb"] {
             assert!(rule.add(bad).is_err());
@@ -284,7 +427,7 @@ mod tests {
             }
             assert_eq!(rule.constant_visibility(), constant);
             assert_eq!(
-                [Some("GAME.EXE"), Some("game2.exe"), None].map(|exe| rule.allows(exe)),
+                [Some(&app("GAME.EXE")), Some(&app("game2.exe")), None].map(|exe| rule.allows(exe)),
                 expected
             );
         }
@@ -338,7 +481,7 @@ mod tests {
                 ..Default::default()
             };
             rule.add(first).unwrap();
-            assert_eq!(rule.allows(Some(second)), equal);
+            assert_eq!(rule.allows(Some(&app(second))), equal);
             assert_eq!(rule.add(second).unwrap(), !equal);
             rule.apps = vec![first.into(), second.into()];
             assert_eq!(rule.validate().is_err(), equal);

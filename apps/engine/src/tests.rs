@@ -12,6 +12,10 @@ fn application() -> Result<(tempfile::TempDir, Store, App)> {
     Ok((directory, store, app))
 }
 
+fn foreground(name: &str) -> ForegroundApp {
+    ForegroundApp::from_windows_path(name.as_ref()).unwrap()
+}
+
 fn keyboard_mouse_capture(token: Id) -> Command {
     Command::BeginCapture {
         source: InputSource::KeyboardMouse,
@@ -49,6 +53,7 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
     app.state.settings.app_filter = AppFilter {
         mode: AppFilterMode::Only,
         apps: vec!["game.exe".into()],
+        ..Default::default()
     };
     let saved = app.state.clone();
     let down = InputEvent {
@@ -57,13 +62,13 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
         down: true,
     };
     app.input(down);
-    assert!(app.update_focus(Some("chat.exe"), false));
+    assert!(app.update_focus(Some(&foreground("chat.exe")), false));
     assert!(!app.update_focus(None, false));
     let revision = app.status.revision;
     assert!(app.update_focus(None, true));
     assert!(app.status.app_filter_unavailable && app.status().app_filter_hidden);
     assert!(!app.update_focus(None, true));
-    assert!(app.update_focus(Some("game.exe"), false));
+    assert!(app.update_focus(Some(&foreground("game.exe")), false));
     assert!(!app.status.app_filter_unavailable && !app.status().app_filter_hidden);
     assert_eq!(app.status.revision, revision + 2);
     assert!(!app.status().visible);
@@ -76,9 +81,29 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
     assert!(app.save_at.is_none());
     app.state.base_visible = false;
     app.update_focus(None, false);
-    app.update_focus(Some("game.exe"), false);
+    app.update_focus(Some(&foreground("game.exe")), false);
     assert!(!app.status().enabled);
     assert!(!app.status().visible);
+    Ok(())
+}
+
+#[test]
+fn game_detection_changes_visibility_independently_of_profile_assignments() -> Result<()> {
+    let (_directory, _store, mut app) = application()?;
+    app.state.settings.app_filter.mode = AppFilterMode::Games;
+    app.state.settings.app_profiles.push(AppProfile {
+        app: "game.exe".into(),
+        profile: app.state.active_profile,
+    });
+    let saved = app.state.clone();
+    let game = foreground("D:/steamapps/common/Example/game.exe");
+    app.update_focus(Some(&game), false);
+    assert!(app.status().visible && app.status().automatic_profile);
+    assert!(app.update_focus(Some(&foreground("game.exe")), false));
+    assert!(!app.status().visible && app.status().automatic_profile);
+    assert!(app.update_focus(None, false));
+    assert!(!app.status().visible && !app.status().automatic_profile);
+    assert_eq!(app.state, saved);
     Ok(())
 }
 
@@ -110,7 +135,7 @@ fn game_focus_changes_output_and_shortcuts_without_changing_the_manual_profile()
         });
     }
     let saved = app.state.clone();
-    assert!(app.update_focus(Some("GAME.EXE"), false));
+    assert!(app.update_focus(Some(&foreground("GAME.EXE")), false));
     assert!(app.status().automatic_profile);
     assert_eq!(app.status().active_profile, id);
     let (key, center) = app.presentation().unwrap();
@@ -125,7 +150,7 @@ fn game_focus_changes_output_and_shortcuts_without_changing_the_manual_profile()
         down: true,
     };
     app.input(aim);
-    assert!(!app.update_focus(Some("other.exe"), false));
+    assert!(!app.update_focus(Some(&foreground("other.exe")), false));
     assert!(!app.status().visible);
     assert!(app.update_focus(None, true));
     assert!(app.status().visible);
@@ -134,7 +159,7 @@ fn game_focus_changes_output_and_shortcuts_without_changing_the_manual_profile()
     assert_eq!(app.state, saved);
     assert!(app.save_at.is_none());
 
-    app.update_focus(Some("game.exe"), false);
+    app.update_focus(Some(&foreground("game.exe")), false);
     assert!(app.status().visible);
     app.input(InputEvent { down: false, ..aim });
     app.input(InputEvent {
@@ -145,7 +170,7 @@ fn game_focus_changes_output_and_shortcuts_without_changing_the_manual_profile()
     assert_eq!(app.state.profile(id).unwrap().selected_preset, alternate);
     app.select_preset(app.profile_id(), base)?;
     assert_eq!(app.status().selected_preset, Some(base));
-    app.update_focus(Some("desktop.exe"), false);
+    app.update_focus(Some(&foreground("desktop.exe")), false);
     assert_eq!(app.state.active_profile(), saved.active_profile());
     Ok(())
 }

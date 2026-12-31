@@ -14,7 +14,8 @@ pub mod validation;
 pub use actions::*;
 pub use animation::*;
 pub use app_filter::{
-    AppFilter, AppFilterMode, AppProfile, compare_executables, validate_executable,
+    AppFilter, AppFilterMode, AppProfile, ForegroundApp, GameException, compare_executables,
+    validate_executable,
 };
 pub use history::{History, HistoryError};
 pub use input::{CaptureOutcome, InputEvent, InputOutcome, InputState, Presentation};
@@ -23,7 +24,7 @@ pub use uuid::Uuid as Id;
 pub use validation::{ValidationError, validate_layer, validate_preset, validate_state};
 
 pub const SCHEMA_VERSION: u32 = 5;
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 pub const DISCORD_INVITE_URL: &str = "https://discord.gg/fX5yC8CduV";
 pub const MAX_CONFIG_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PORTABLE_BYTES: u64 = 512 * 1024 * 1024;

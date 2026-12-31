@@ -145,7 +145,7 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     assert!(store.get_automatic_profile());
     let row = store.get_app_profiles().row_data(0).unwrap();
     assert_eq!(row.label, name);
-    assert_eq!(row.profile_index, 1);
+    assert_eq!(row.choice_index, 1);
     snapshot(&window, "assigned-profile.png")?;
     for (x, expected) in [
         (855.0, "rename-profile"),
@@ -168,10 +168,11 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     assert_eq!(store.get_settings_category(), SettingsCategory::Visibility);
     click(&ui, 900.0, 310.0); // Crosshair visibility
     key(&ui, Key::DownArrow);
+    key(&ui, Key::DownArrow);
     key(&ui, Key::Return);
     assert_eq!(
         actions.borrow_mut().pop(),
-        Some(("app-filter-mode".into(), "1".into()))
+        Some(("app-filter-mode".into(), "2".into()))
     );
     app.state.settings.app_filter.mode = AppFilterMode::Only;
     app.refresh();
@@ -197,6 +198,66 @@ fn automatic_profiles_are_independent_of_the_filter_and_editor_selection() -> Re
     );
     ui.global::<crate::Theme>().set_text_scale(2.0);
     snapshot(&window, "visibility-linux-large.png")?;
+    Ok(())
+}
+
+#[test]
+fn game_detection_edits_exceptions_separately_from_selected_apps() -> Result<()> {
+    let (ui, window) = timed_test_window(Rc::new(Cell::default()))?;
+    let store = ui.global::<Store>();
+    let mut app = test_support::app(&ui);
+    let (client, commands) = Client::recording_for_test();
+    app.client = client;
+    let settings = || match commands().pop() {
+        Some(Command::SetSettings { settings, .. }) => settings,
+        _ => panic!("Expected updated visibility settings"),
+    };
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let recorded = actions.clone();
+    store.on_action(move |action, value| recorded.borrow_mut().push((action, value)));
+    let apply = |app: &mut App| -> Result<()> {
+        let (action, value) = actions.borrow_mut().pop().expect("visibility action");
+        app.action(&action, &value)?;
+        app.state.settings = settings();
+        app.refresh();
+        Ok(())
+    };
+    app.action("app-filter-add", "Launcher.exe")?;
+    app.state.settings = settings();
+    let selected = app.state.settings.app_filter.apps.clone();
+    store.set_page(3);
+    store.set_connected(true);
+    store.set_settings_category(SettingsCategory::Visibility);
+    app.refresh();
+    ui.show()?;
+    click(&ui, 900.0, 310.0);
+    key(&ui, Key::DownArrow);
+    key(&ui, Key::Return);
+    apply(&mut app)?;
+    assert_eq!(app.state.settings.app_filter.mode, AppFilterMode::Games);
+    assert_eq!(store.get_selected_apps().row_count(), 0);
+
+    app.action("app-filter-add", "Launcher.exe")?;
+    app.state.settings = settings();
+    app.refresh();
+    assert_eq!(
+        store.get_selected_apps().row_data(0).unwrap().choice_index,
+        0
+    );
+    click(&ui, 850.0, 414.0);
+    key(&ui, Key::DownArrow);
+    key(&ui, Key::Return);
+    apply(&mut app)?;
+    assert!(!app.state.settings.app_filter.exceptions[0].include);
+    assert_eq!(
+        store.get_selected_apps().row_data(0).unwrap().choice_index,
+        1
+    );
+    snapshot(&window, "game-exceptions.png")?;
+    click(&ui, 977.0, 414.0);
+    apply(&mut app)?;
+    assert!(app.state.settings.app_filter.exceptions.is_empty());
+    assert_eq!(app.state.settings.app_filter.apps, selected);
     Ok(())
 }
 
@@ -431,7 +492,7 @@ fn visibility_settings_edit_the_windows_app_filter() -> Result<()> {
     snapshot(&window, "visibility-everywhere.png")?;
 
     app.state.settings.app_filter.apps.push("Hades.exe".into());
-    app.action("app-filter-mode", "1")?;
+    app.action("app-filter-mode", "2")?;
     let Some(Command::SetSettings {
         settings,
         expected_revision,
@@ -558,7 +619,7 @@ fn visibility_settings_edit_the_windows_app_filter() -> Result<()> {
     key(&ui, Key::Return); // Hide in selected apps.
     assert_eq!(
         actions.borrow_mut().pop(),
-        Some(("app-filter-mode".into(), "2".into()))
+        Some(("app-filter-mode".into(), "3".into()))
     );
     app.state.settings.app_filter.mode = AppFilterMode::Except;
     app.refresh();

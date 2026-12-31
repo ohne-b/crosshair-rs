@@ -18,7 +18,7 @@ pub(in crate::runtime) const CHANGED: u32 = WM_APP + 7;
 
 pub(in crate::runtime) struct Foreground {
     _hook: Owned<HWINEVENTHOOK>,
-    executable: Option<String>,
+    executable: Option<ForegroundApp>,
 }
 
 // Out-of-context events arrive on the installing thread. Resolve the current window
@@ -66,7 +66,7 @@ pub(in crate::runtime) fn resolve(
             })
         }
     };
-    Ok(Focus::resolve(settings, watch.executable.as_deref()))
+    Ok(Focus::resolve(settings, watch.executable.as_ref()))
 }
 
 // At startup and after a transaction, only the committed rule owns the hook.
@@ -93,7 +93,7 @@ impl Runtime {
             return false;
         }
         watch.executable = current;
-        let executable = watch.executable.as_deref();
+        let executable = watch.executable.as_ref();
         let changed = self.app.update_focus(executable, false);
         let candidate_changed = self
             .change
@@ -114,11 +114,12 @@ mod tests {
         app.state.settings.app_filter = AppFilter {
             mode: AppFilterMode::Only,
             apps: vec!["game.exe".into()],
+            ..Default::default()
         };
         // A synthetic existing registration avoids observing the developer's desktop.
         let mut watch = Some(Foreground {
             _hook: Owned::default(),
-            executable: Some("other.exe".into()),
+            executable: ForegroundApp::from_windows_path("other.exe".as_ref()),
         });
         restore(&mut app, &mut watch);
         assert!(app.focus.hidden);
