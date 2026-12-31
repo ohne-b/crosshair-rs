@@ -66,10 +66,12 @@ keeps it running. Presence never includes designs, personal names, profiles or i
   and works across mapped gamepads.
 - **App filters and automatic profiles** use focus monitoring only when a
   visibility rule or profile assignment needs to identify the focused app.
-  Windows uses the current executable, X11 the window class and Plasma the
-  active class reported by the KWin script. On desktops using the Wayland
-  foreign toplevel protocol the engine maps open window handles to app IDs
-  until they close or monitoring stops. It stores no titles or focus history.
+  On Windows the engine checks the executable path for game detection, then
+  keeps only the filename and detection result in memory. X11 uses the window
+  class and Plasma uses the active class from the KWin script. On Wayland
+  desktops using the foreign toplevel protocol, the engine maps open window
+  handles to app IDs until they close or monitoring stops. It stores no titles
+  or focus history.
 - **Wayland game controls** are optional. The system reader opens local input
   devices read-only, drops administrator privileges and filters for configured
   keys, modifiers, mouse buttons and wheel events. It sends transitions to the

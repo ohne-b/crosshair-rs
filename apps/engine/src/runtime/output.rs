@@ -71,8 +71,8 @@ impl Change {
             && self.candidate.settings.output_mode == OutputMode::GameBar
     }
 
-    pub(super) fn update_focus(&mut self, executable: Option<&str>) -> bool {
-        let focus = Focus::resolve(&self.candidate.settings, executable);
+    pub(super) fn update_focus(&mut self, foreground: Option<&ForegroundApp>) -> bool {
+        let focus = Focus::resolve(&self.candidate.settings, foreground);
         std::mem::replace(&mut self.focus, focus) != focus
     }
 }
@@ -470,6 +470,7 @@ mod tests {
         candidate.settings.app_filter = AppFilter {
             mode: AppFilterMode::Only,
             apps: vec!["game.exe".into()],
+            ..Default::default()
         };
         let mut change = Change {
             before: app.state.clone(),
@@ -489,8 +490,9 @@ mod tests {
             deadline: Instant::now(),
         };
         assert!(change.preparing_widget());
-        assert!(!app.update_focus(Some("game.exe"), false));
-        assert!(change.update_focus(Some("game.exe")));
+        let game = ForegroundApp::from_windows_path("game.exe".as_ref());
+        assert!(!app.update_focus(game.as_ref(), false));
+        assert!(change.update_focus(game.as_ref()));
         assert!(app.visible_in(&change.candidate, change.focus));
         assert!(change.update_focus(None));
         assert!(!app.visible_in(&change.candidate, change.focus));

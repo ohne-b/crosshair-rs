@@ -1,4 +1,4 @@
-use crosshair_core::{compare_executables, validate_executable};
+use crosshair_core::{ForegroundApp, compare_executables, validate_executable};
 use std::path::PathBuf;
 use windows::{
     Win32::{
@@ -15,11 +15,8 @@ use windows::{
 
 use crate::identity::{owned, process_image_path, raw};
 
-pub fn current_executable() -> Option<String> {
-    window_executable(unsafe { GetForegroundWindow() })?
-        .file_name()?
-        .to_str()
-        .map(str::to_owned)
+pub fn current_executable() -> Option<ForegroundApp> {
+    ForegroundApp::from_windows_path(&window_executable(unsafe { GetForegroundWindow() })?)
 }
 
 pub struct VisibleApp {

@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(in crate::runtime) struct Foreground {
-    identity: Option<String>,
+    app: Option<ForegroundApp>,
     unavailable: bool,
 }
 
@@ -14,7 +14,7 @@ pub(in crate::runtime) fn resolve(
         return Ok(Focus::resolve(settings, None));
     }
     let focus = watch.get_or_insert_with(Foreground::default);
-    Ok(Focus::resolve(settings, focus.identity.as_deref()))
+    Ok(Focus::resolve(settings, focus.app.as_ref()))
 }
 
 pub(in crate::runtime) fn restore(app: &mut App, watch: &mut Option<Foreground>) {
@@ -31,14 +31,14 @@ impl Runtime {
         let Some(focus) = &mut self.foreground else {
             return;
         };
-        focus.identity = identity;
+        focus.app = identity.map(ForegroundApp::from_linux_id);
         focus.unavailable = unavailable;
-        let id = focus.identity.as_deref();
-        let changed = self.app.update_focus(id, unavailable);
+        let app = focus.app.as_ref();
+        let changed = self.app.update_focus(app, unavailable);
         let candidate_changed = self
             .change
             .as_mut()
-            .is_some_and(|change| change.update_focus(id));
+            .is_some_and(|change| change.update_focus(app));
         if changed || candidate_changed {
             self.refresh();
         }

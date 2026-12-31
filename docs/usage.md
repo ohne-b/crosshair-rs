@@ -99,15 +99,20 @@ while holding a trigger, release and press again.
 
 ### Show only in certain apps
 
-In **Settings → Visibility & Profiles**, set **Crosshair visibility** to
-**Show only in selected apps**. On Windows, use **Add app** to pick a running
-game or browse to its `.exe`. Pick the game itself if it has a separate
-launcher. On Linux, enter the app ID or X11 window class.
+In **Settings → Visibility & Profiles**, choose **Show only in games** to
+detect the focused game. Windows recognizes standard Steam and Xbox Games
+install folders and executables ending in `-Win64-Shipping.exe`. Linux
+recognizes Steam app IDs such as `steam_app_123`.
 
-**Hide in selected apps** reverses the rule. **Show everywhere** keeps the list
-but turns filtering off. A nonempty filter hides the crosshair if Windows
-can't identify the focused app. The rule covers both display modes and all
-profiles. Shortcuts stay global.
+If a game is missed or a launcher is detected, use **Add app** under
+**Exceptions** and choose **Always include** or **Always exclude**. On
+Windows, pick a running app or browse to its `.exe`. On Linux, enter the
+app ID or X11 window class.
+
+**Show only in selected apps** and **Hide in selected apps** share a separate
+list. **Show everywhere** turns filtering off and keeps both lists. If the
+focused app is unknown, any rule that needs a match hides the crosshair.
+Visibility applies to both display modes and all profiles. Shortcuts stay global.
 
 ### Switch profiles automatically
 

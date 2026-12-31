@@ -314,9 +314,11 @@ A second device can keep the same trigger held.
   changes leave the document, history and saved state untouched.
 - On Windows subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or
   committed visibility rule or profile assignment needs a match.
-  Unknown focus hides either filtered mode with a nonempty list. Keep only the
-  current executable name in memory. Report visibility reason or hook failure
-  to the editor.
+  Classify the executable from its path and retain only the filename and
+  game flag. Report visibility reason or hook failure to the editor.
+- Game detection uses the same focus events as manual lists. Explicit game
+  exceptions take precedence over detection and apply only in games mode.
+  Unknown focus hides the overlay whenever the visibility rule needs a match.
 - Profile or binding changes, capture, lock, suspend, output changes, import,
   reset and shutdown clear runtime holds and require release. Continue consuming
   releases during blocked operations. Device removal or remapping releases
@@ -392,9 +394,9 @@ use the bundled Manrope face, the same placement rules and tiny-skia paths.
 System font availability can differ between machines.
 
 Keep Windows executable rules and case-sensitive `linux:` identities distinct.
-For nonempty rules watch the X11 active window, the optional Plasma script
-or advertised foreign toplevel activation. Keep live handle mappings only
-while needed. Unknown focus hides the overlay for either filtered mode.
+When a rule needs focus, watch the X11 active window, the optional Plasma script
+or advertised foreign toplevel activation. Detect games from numeric
+`steam_app_` IDs. Keep live handle mappings only while needed.
 
 ### Game Bar
 
@@ -442,7 +444,7 @@ preview to Slint's event loop without blocking it on I/O.
 | Linux control | Use a private, session-scoped Unix socket under `$XDG_RUNTIME_DIR`. Verify peer credentials, session and sibling executables. Separate AppImage mounts must match the expected sibling bytes. |
 | Widget | One AppContainer pipe connection. Check registered package, version, path and logon session. The widget checks server user, session and executable against the desktop installation record. |
 
-**Control protocol v16** uses length-prefixed UTF-8 JSON with 1 MiB frames,
+**Control protocol v17** uses length-prefixed UTF-8 JSON with 1 MiB frames,
 bounded requests and incomplete-frame deadlines. Snapshot and asset replies
 carry up to 64 KiB per chunk, encoded as standard padded Base64.
 Rebuild both binaries together.

@@ -23,10 +23,10 @@ pub struct Focus {
 }
 
 impl Focus {
-    pub fn resolve(settings: &Settings, identity: Option<&str>) -> Self {
+    pub fn resolve(settings: &Settings, foreground: Option<&ForegroundApp>) -> Self {
         Self {
-            hidden: !settings.app_filter.allows(identity),
-            profile: identity.and_then(|app| settings.assigned_profile(app)),
+            hidden: !settings.app_filter.allows(foreground),
+            profile: foreground.and_then(|app| settings.assigned_profile(&app.name)),
         }
     }
 
@@ -304,8 +304,8 @@ impl App {
         true
     }
 
-    pub fn update_focus(&mut self, identity: Option<&str>, unavailable: bool) -> bool {
-        let focus = Focus::resolve(&self.state.settings, identity);
+    pub fn update_focus(&mut self, foreground: Option<&ForegroundApp>, unavailable: bool) -> bool {
+        let focus = Focus::resolve(&self.state.settings, foreground);
         if self.set_focus(focus, unavailable) {
             self.changed(None, false);
             return true;

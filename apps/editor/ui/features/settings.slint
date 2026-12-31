@@ -133,7 +133,7 @@ export component Settings inherits Rectangle {
                             Setting { label: "Crosshair visibility"; last: Store.app-filter-mode == 0;
                                 DropDown {
                                     width: min(230px * Theme.text-scale, settings-scroll.visible-width * 0.6);
-                                    model: ["Show everywhere", "Show only in selected apps", "Hide in selected apps"];
+                                    model: ["Show everywhere", "Show only in games", "Show only in selected apps", "Hide in selected apps"];
                                     current-index: Store.app-filter-mode; accessible-label: "Crosshair visibility";
                                     enabled: Store.interactive && Store.connected && !Store.switching-output;
                                     selected(index) => { Store.action("app-filter-mode", index); }

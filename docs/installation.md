@@ -80,8 +80,8 @@ The editor and overlay always run as your desktop user. See [input privacy](data
 
 ### App filters
 
-In **Settings → Visibility & Profiles**, choose **Show only in selected apps**
-or **Hide in selected apps**. Under **Visibility**, enter the application's
+In **Settings → Visibility & Profiles**, choose a [visibility rule](usage.md#show-only-in-certain-apps).
+For selected apps and game detection exceptions, enter the application's
 exact ID on Wayland or window class on X11.
 
 For Plasma, enable **Crosshair-RS** under
