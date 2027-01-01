@@ -101,6 +101,8 @@ struct Runtime {
     root: PathBuf,
     dispatcher: Dispatcher,
     foreground: Option<foreground::Foreground>,
+    #[cfg(windows)]
+    cursor: Option<foreground::CursorWatch>,
     overlay: DesktopOverlay,
     input: Option<input::Registration>,
     gamepads: Option<input::gamepad::Gamepads>,
@@ -128,6 +130,7 @@ struct Runtime {
     cache: render::Cache,
     warm: Vec<render::Key>,
     warmed_profile: Option<(Id, Vec<render::Key>)>,
+    editor_launch: Option<Instant>,
     close_request: Option<(SaveNext, Instant)>,
     change: Option<output::Change>,
     preview: Option<LivePreview>,
@@ -255,6 +258,8 @@ pub fn run(options: Options) -> Result<()> {
         root,
         dispatcher,
         foreground: None,
+        #[cfg(windows)]
+        cursor: None,
         overlay,
         input,
         gamepads: None,
@@ -283,13 +288,14 @@ pub fn run(options: Options) -> Result<()> {
         cache: render::Cache::default(),
         warm: Vec::new(),
         warmed_profile: None,
+        editor_launch: None,
         close_request: None,
         change: None,
         preview: None,
         preview_generation: 0,
         animation: animation::AnimationOutput::default(),
     };
-    foreground::restore(&mut runtime.app, &mut runtime.foreground);
+    runtime.restore_visibility();
     if recovery.as_ref().is_some_and(|r| r.restart.reopen_editor) {
         runtime.open_editor()?;
     }
@@ -331,6 +337,12 @@ pub fn run(options: Options) -> Result<()> {
 }
 
 impl Runtime {
+    fn restore_visibility(&mut self) {
+        foreground::restore(&mut self.app, &mut self.foreground);
+        #[cfg(windows)]
+        self.watch_cursor(self.app.state.settings.hide_while_cursor_visible);
+    }
+
     fn input_event(&mut self, event: InputEvent) -> bool {
         let changed = if self.frozen || self.suspended {
             let mouse_held = self.app.input.mouse_buttons_held();
@@ -338,7 +350,11 @@ impl Runtime {
             self.app.reset_playback();
             mouse_held != self.app.input.mouse_buttons_held()
         } else {
-            self.app.input(event)
+            let changed = self.app.input(event);
+            if std::mem::take(&mut self.app.open_editor_requested) {
+                let _ = self.open_editor();
+            }
+            changed
         };
         if self.animation.needs_input_sync(&self.app, changed) {
             self.sync_animation();
@@ -348,7 +364,7 @@ impl Runtime {
 
     fn controller_status(&mut self, error: Option<&str>) {
         if self.app.status.controller_error.as_deref() != error {
-            self.app.status.controller_error = error.map(str::to_owned);
+            self.app.status.controller_error = error.map(Into::into);
             self.app.changed(None, false);
         }
     }
@@ -739,13 +755,17 @@ impl Runtime {
         }
     }
 
-    fn open_editor(&self) -> Result<()> {
+    fn open_editor(&mut self) -> Result<()> {
         if self.app.clients.values().any(|c| c.subscribed) {
             self.app.broadcast(ServerMessage::FocusEditor);
-            Ok(())
-        } else {
-            self.options.open_editor()
+        } else if self
+            .editor_launch
+            .is_none_or(|started| started.elapsed() >= Duration::from_secs(5))
+        {
+            self.options.open_editor()?;
+            self.editor_launch = Some(Instant::now());
         }
+        Ok(())
     }
 
     fn close_rejected(&mut self, next: SaveNext, error: anyhow::Error) {

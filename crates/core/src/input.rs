@@ -37,6 +37,7 @@ pub struct InputOutcome {
     pub state_changed: bool,
     pub presentation_changed: bool,
     pub preset_selected: bool,
+    pub open_editor: bool,
     pub capture: Option<CaptureOutcome>,
     pub animation_events: Vec<AnimationEvent>,
 }
@@ -50,6 +51,9 @@ struct Capture {
 
 enum Dispatch {
     Binding(BindingAction),
+    PreviousFavorite,
+    NextFavorite,
+    OpenEditor,
     Aim(AimAction),
     Fire,
     Reload,
@@ -246,6 +250,7 @@ impl InputState {
             let best = resolve_action(state, profile, event.key, self.modifier_bits());
             if let Some((chord, action)) = best {
                 match action {
+                    Dispatch::OpenEditor => result.open_editor = true,
                     Dispatch::Binding(action) => {
                         if matches!(action, BindingAction::ToggleVisibility) {
                             result.animation_events.push(AnimationEvent::Reload);
@@ -421,6 +426,15 @@ fn source_held(pressed: &BTreeSet<(u64, InputKey)>, source: InputSource) -> bool
     pressed.iter().any(|(_, key)| key.source() == source)
 }
 
+fn next_favorite(mut ids: impl Iterator<Item = Id> + Clone, current: Id) -> Option<Dispatch> {
+    let mut all = ids.clone();
+    let preset = ids
+        .find(|&id| id == current)
+        .and_then(|_| ids.next())
+        .or_else(|| all.next())?;
+    Some(Dispatch::Binding(BindingAction::SelectPreset { preset }))
+}
+
 fn resolve_action(
     state: &AppState,
     profile: Id,
@@ -453,6 +467,17 @@ fn resolve_action(
     let roles = &profile.actions;
     let pad = &roles.controller;
     let actions = [
+        (
+            &roles.previous_favorite,
+            pad.previous_favorite,
+            Dispatch::PreviousFavorite,
+        ),
+        (
+            &roles.next_favorite,
+            pad.next_favorite,
+            Dispatch::NextFavorite,
+        ),
+        (&roles.open_editor, pad.open_editor, Dispatch::OpenEditor),
         (&roles.aim, pad.aim, Dispatch::Aim(roles.aim_action)),
         (&roles.fire, pad.fire, Dispatch::Fire),
         (&roles.reload, pad.reload, Dispatch::Reload),
@@ -467,10 +492,17 @@ fn resolve_action(
             .map(|(key, pad)| (key, pad, Dispatch::Movement)),
     )
     .filter_map(|(key, pad, action)| matching(key, pad).map(|chord| (chord, action)));
-    bindings
+    let (chord, action) = bindings
         .chain(global)
         .chain(actions)
-        .max_by_key(|(chord, _)| chord_specificity(chord))
+        .max_by_key(|(chord, _)| chord_specificity(chord))?;
+    let favorites = state.presets.iter().filter(|p| p.favorite).map(|p| p.id);
+    let action = match action {
+        Dispatch::PreviousFavorite => next_favorite(favorites.rev(), profile.selected_preset)?,
+        Dispatch::NextFavorite => next_favorite(favorites, profile.selected_preset)?,
+        other => other,
+    };
+    Some((chord, action))
 }
 
 // Xorg's evdev keycodes have an offset of eight. Both native sources use the

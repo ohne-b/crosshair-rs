@@ -549,6 +549,8 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub show_on_launch: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_while_cursor_visible: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub editor_hardware_acceleration: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linux_system_title_bar: bool,
@@ -578,6 +580,7 @@ impl Default for Settings {
             monitor: None,
             launch_at_login: false,
             show_on_launch: true,
+            hide_while_cursor_visible: false,
             editor_hardware_acceleration: false,
             linux_system_title_bar: false,
             check_updates: true,

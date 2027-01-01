@@ -130,6 +130,16 @@ export component Settings inherits Rectangle {
                         }
                         SectionTitle { text: "VISIBILITY"; }
                         Group {
+                            if !Store.linux: cursor-row := Setting { label: "Hide while cursor is visible";
+                                Switch { checked: Store.hide-while-cursor-visible; label: cursor-row.label;
+                                    enabled: Store.interactive && Store.connected && !Store.switching-output;
+                                    toggled => { Store.action("hide-while-cursor-visible", Store.hide-while-cursor-visible ? "false" : "true"); }
+                                }
+                            }
+                            if !Store.linux && Store.cursor-unavailable: Text {
+                                text: "Windows could not detect the cursor. Turn this setting off and on to retry.";
+                                color: Theme.error; font-size: 12px * Theme.text-scale; wrap: word-wrap; height: self.preferred-height + 12px;
+                            }
                             Setting { label: "Crosshair visibility"; last: Store.app-filter-mode == 0;
                                 DropDown {
                                     width: min(230px * Theme.text-scale, settings-scroll.visible-width * 0.6);

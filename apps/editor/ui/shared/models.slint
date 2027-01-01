@@ -143,6 +143,7 @@ export global Store {
     in-out property <string> brush-color: "#F97316FF";
     in-out property <color> brush-swatch: #F97316;
     in-out property <[BindingRow]> bindings;
+    in-out property <[BindingRow]> favorite-bindings;
     in-out property <[BindingRow]> movement-bindings;
     in-out property <bool> capture-controller;
     in-out property <string> controller-error;
@@ -175,6 +176,8 @@ export global Store {
     in-out property <bool> hardware-acceleration;
     in-out property <bool> software-fallback;
     in-out property <bool> show-on-launch: true;
+    in-out property <bool> hide-while-cursor-visible;
+    in-out property <bool> cursor-unavailable;
     in-out property <bool> check-updates: true;
     in-out property <bool> allow-prereleases: false;
     in-out property <bool> discord-presence: true;

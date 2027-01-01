@@ -166,6 +166,10 @@ impl Runtime {
             self.sync_animation();
             focus
         };
+        #[cfg(windows)]
+        if candidate.settings.hide_while_cursor_visible && self.cursor.is_none() {
+            self.watch_cursor(true);
+        }
         self.change = Some(Change {
             before: self.app.state.clone(),
             candidate,
@@ -293,7 +297,7 @@ impl Runtime {
             self.app.saved(saved);
             return Ok(());
         }
-        foreground::restore(&mut self.app, &mut self.foreground);
+        self.restore_visibility();
         if change.before.settings.allow_prereleases != self.app.state.settings.allow_prereleases {
             self.app.publish_update(self.updates.reset_offer());
         }
@@ -373,7 +377,7 @@ impl Runtime {
         #[cfg(windows)]
         self.dispatcher.cancel(OUTPUT_TIMER);
         if change.kind.affects_output() {
-            foreground::restore(&mut self.app, &mut self.foreground);
+            self.restore_visibility();
             if change.before.settings.output_mode == OutputMode::GameBar {
                 self.overlay.hide();
                 self.last_image = None;

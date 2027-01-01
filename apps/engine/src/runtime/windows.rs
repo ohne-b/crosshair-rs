@@ -176,6 +176,9 @@ pub(super) fn dispatch(runtime: &mut Runtime) -> Result<()> {
                     if message.message != DISPLAYS && !suspended {
                         runtime.sample_foreground();
                     }
+                    if !suspended {
+                        runtime.sample_cursor();
+                    }
                     runtime.refresh();
                     runtime.app.changed(None, false);
                 }
@@ -187,6 +190,11 @@ pub(super) fn dispatch(runtime: &mut Runtime) -> Result<()> {
                     let _ = TranslateMessage(&message);
                     DispatchMessageW(&message);
                 },
+            }
+        } else if message.message == foreground::CURSOR_CHANGED && message.hwnd.is_invalid() {
+            if !runtime.suspended && runtime.sample_cursor() {
+                runtime.app.changed(None, false);
+                runtime.refresh();
             }
         } else if message.message == foreground::CHANGED && message.hwnd.is_invalid() {
             if !runtime.suspended && runtime.sample_foreground() {

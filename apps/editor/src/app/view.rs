@@ -142,6 +142,7 @@ impl App {
         store.set_system_title_bar(self.state.settings.linux_system_title_bar);
         store.set_hardware_acceleration(self.state.settings.editor_hardware_acceleration);
         store.set_show_on_launch(self.state.settings.show_on_launch);
+        store.set_hide_while_cursor_visible(self.state.settings.hide_while_cursor_visible);
         store.set_check_updates(self.state.settings.check_updates);
         store.set_allow_prereleases(self.state.settings.allow_prereleases);
         frame::set_theme(&ui, self.pending_theme.unwrap_or(self.state.settings.theme));
@@ -352,6 +353,8 @@ impl App {
         store.set_startup(self.status.startup_enabled.unwrap_or(false));
         store.set_startup_known(self.status.startup_enabled.is_some());
         store.set_app_filter_unavailable(self.status.app_filter_unavailable);
+        let hide_cursor = self.state.settings.hide_while_cursor_visible;
+        store.set_cursor_unavailable(hide_cursor && self.status.cursor_visible.is_none());
         let live_profile = self
             .state
             .profile(self.status.active_profile)
@@ -359,6 +362,8 @@ impl App {
         store.set_automatic_profile(self.status.automatic_profile);
         store.set_visibility_reason(if self.status.enabled && self.status.app_filter_hidden {
             "Hidden by app filter".into()
+        } else if self.status.enabled && hide_cursor && self.status.cursor_visible == Some(true) {
+            "Hidden while the cursor is visible".into()
         } else if self.status.enabled && !self.status.visible {
             match live_profile
                 .filter(|profile| {
@@ -750,6 +755,7 @@ impl App {
             })
         };
         let mut movement = Vec::new();
+        let mut favorites = Vec::new();
         let mut rows = vec![BindingRow {
             id: "global".into(),
             direction: Default::default(),
@@ -810,6 +816,27 @@ impl App {
                     "",
                 ),
                 (
+                    "editor",
+                    "Open editor",
+                    &keys.open_editor,
+                    pad.open_editor,
+                    "",
+                ),
+                (
+                    "previous",
+                    "Previous favorite",
+                    &keys.previous_favorite,
+                    pad.previous_favorite,
+                    "",
+                ),
+                (
+                    "next",
+                    "Next favorite",
+                    &keys.next_favorite,
+                    pad.next_favorite,
+                    "",
+                ),
+                (
                     "forward",
                     "Move forward",
                     &keys.movement[0],
@@ -838,10 +865,10 @@ impl App {
                     "Right",
                 ),
             ] {
-                let group = if direction.is_empty() {
-                    &mut rows
-                } else {
-                    &mut movement
+                let group = match id {
+                    "previous" | "next" => &mut favorites,
+                    _ if !direction.is_empty() => &mut movement,
+                    _ => &mut rows,
                 };
                 group.push(BindingRow {
                     id: id.into(),
@@ -921,6 +948,11 @@ impl App {
         let pending_saved = rows
             .iter()
             .any(|row| row.id == store.get_pending_shortcut());
+        if !update_rows(&store.get_favorite_bindings(), &favorites, |a, b| {
+            a.id == b.id
+        }) {
+            store.set_favorite_bindings(model(favorites));
+        }
         if !update_rows(&store.get_movement_bindings(), &movement, |a, b| {
             a.id == b.id
         }) {

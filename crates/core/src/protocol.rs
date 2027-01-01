@@ -366,6 +366,8 @@ pub struct EngineStatus {
     pub visible: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub app_filter_hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_visible: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub app_filter_unavailable: bool,
     pub startup_enabled: Option<bool>,
@@ -377,7 +379,7 @@ pub struct EngineStatus {
     pub can_redo: bool,
     pub save_error: Option<String>,
     pub render_error: Option<String>,
-    pub controller_error: Option<String>,
+    pub controller_error: Option<Box<str>>,
     #[cfg(target_os = "linux")]
     #[serde(default)]
     pub game_input: bool,

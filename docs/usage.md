@@ -79,6 +79,10 @@ bindings work on any supported gamepad, even if you connect it after closing the
   The trash button removes the whole shortcut.
 - **Global toggle** defaults to **Shift+Alt+Z** on a US layout. It controls the
   same switch as the header and tray. Clearing the shortcut leaves the switch alone.
+- **Open editor** opens the editor or brings its window forward.
+- **Cycle favorites** has separate left and right shortcuts for the previous
+  and next starred crosshair. They wrap around in the library's manual order.
+  Star a design in **Saved** to include it.
 - **Hold to hide** starts unbound. Assign your map key to hide the crosshair
   until you release it. This takes priority over Aim.
 
@@ -109,10 +113,17 @@ but turns filtering off. A nonempty filter hides the crosshair if Windows
 can't identify the focused app. The rule covers both display modes and all
 profiles. Shortcuts stay global.
 
+On Windows, open **Settings → Visibility & Profiles** and turn on
+**Hide while cursor is visible** to hide the crosshair when the system pointer
+appears. This works even with **Show everywhere**. Games that draw their own
+pointer may leave the crosshair visible.
+
 ### Switch profiles automatically
 
 Open **Settings → Visibility & Profiles**. Under **Automatic profiles**, add
 a game and choose its profile. You can use the same profile for several games.
+To edit a game’s shortcuts, select its assigned profile in the title bar
+and open **Keybinds**.
 
 While a matching game has focus, its assigned profile supplies the crosshair,
 position, scale and shortcuts. Switching away brings back the
