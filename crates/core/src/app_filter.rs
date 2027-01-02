@@ -72,25 +72,16 @@ pub enum AppFilterMode {
     Except,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GameException {
-    pub app: String,
-    pub include: bool,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppFilter {
     pub mode: AppFilterMode,
     pub apps: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exceptions: Vec<GameException>,
 }
 
 impl AppFilter {
     pub(crate) fn is_default(&self) -> bool {
-        self.mode == AppFilterMode::Everywhere && self.apps.is_empty() && self.exceptions.is_empty()
+        self.mode == AppFilterMode::Everywhere && self.apps.is_empty()
     }
 
     pub fn constant_visibility(&self) -> Option<bool> {
@@ -103,27 +94,18 @@ impl AppFilter {
     }
 
     pub fn allows(&self, foreground: Option<&ForegroundApp>) -> bool {
-        if let Some(visible) = self.constant_visibility() {
-            return visible;
+        let Some(app) = foreground else {
+            return self.constant_visibility().unwrap_or(false);
+        };
+        match self.mode {
+            AppFilterMode::Games => app.is_game,
+            AppFilterMode::Only => self.contains(&app.name),
+            AppFilterMode::Except => !self.contains(&app.name),
+            AppFilterMode::Everywhere => true,
         }
-        let Some(app) = foreground else { return false };
-        if self.mode == AppFilterMode::Games {
-            return self.exception(&app.name).unwrap_or(app.is_game);
-        }
-        self.contains(&app.name) == (self.mode == AppFilterMode::Only)
-    }
-
-    fn exception(&self, executable: &str) -> Option<bool> {
-        self.exceptions
-            .iter()
-            .find(|rule| compare_executables(&rule.app, executable).is_eq())
-            .map(|rule| rule.include)
     }
 
     pub fn contains(&self, executable: &str) -> bool {
-        if self.mode == AppFilterMode::Games {
-            return self.exception(executable).is_some();
-        }
         self.apps
             .iter()
             .any(|app| compare_executables(app, executable).is_eq())
@@ -134,22 +116,13 @@ impl AppFilter {
         if self.contains(executable) {
             return Ok(false);
         }
-        if self.mode == AppFilterMode::Games {
-            check_count(self.exceptions.len() + 1)?;
-            self.exceptions.push(GameException {
-                app: executable.to_owned(),
-                include: true,
-            });
-        } else {
-            check_count(self.apps.len() + 1)?;
-            self.apps.push(executable.to_owned());
-        }
+        check_count(self.apps.len() + 1)?;
+        self.apps.push(executable.to_owned());
         Ok(true)
     }
 
     pub(crate) fn validate(&self) -> Result<(), ValidationError> {
-        validate_apps(self.apps.iter().map(String::as_str))?;
-        validate_apps(self.exceptions.iter().map(|rule| rule.app.as_str()))
+        validate_apps(self.apps.iter().map(String::as_str))
     }
 }
 
@@ -306,44 +279,6 @@ mod tests {
     }
 
     #[test]
-    fn game_exceptions_override_detection_and_survive_mode_changes() {
-        let mut settings = Settings::default();
-        settings.app_filter.mode = Games;
-        assert!(settings.needs_foreground());
-        let filter = &mut settings.app_filter;
-        let steam = ForegroundApp::from_linux_id("linux:steam_app_123".into());
-        let other = app("game.exe");
-        assert!(!filter.allows(None));
-        assert!(filter.allows(Some(&steam)));
-        assert!(!filter.allows(Some(&other)));
-        assert!(filter.add(&steam.name).unwrap());
-        filter.exceptions[0].include = false;
-        assert!(filter.add("Game.exe").unwrap());
-        assert!(!filter.add(&other.name).unwrap());
-        assert!(!filter.allows(Some(&steam)));
-        assert!(filter.allows(Some(&other)));
-
-        filter.mode = Only;
-        assert!(filter.add(&steam.name).unwrap());
-        assert!(filter.allows(Some(&steam)));
-        assert!(!filter.allows(Some(&other)));
-        filter.mode = Everywhere;
-        filter.apps.clear();
-        let restored: Settings =
-            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
-        assert_eq!(restored, settings);
-        assert!(!restored.needs_foreground());
-        for invalid in ["GAME.EXE", "linux:steam_app_123", "path/game.exe"] {
-            let mut bad = restored.app_filter.clone();
-            bad.exceptions.push(GameException {
-                app: invalid.into(),
-                include: true,
-            });
-            assert!(bad.validate().is_err());
-        }
-    }
-
-    #[test]
     fn linux_ids_are_distinct_from_windows_names_and_round_trip() {
         let mut rule = AppFilter {
             mode: AppFilterMode::Only,
@@ -409,9 +344,13 @@ mod tests {
 
     #[test]
     fn focus_rules_cover_constant_and_unknown_foregrounds() {
+        let other = app("GAME.EXE");
+        let game = ForegroundApp::from_linux_id("linux:steam_app_123".into());
         for (mode, listed, constant, expected) in [
             (Everywhere, false, Some(true), [true, true, true]),
             (Everywhere, true, Some(true), [true, true, true]),
+            (Games, false, None, [false, true, false]),
+            (Games, true, None, [false, true, false]),
             (Only, false, Some(false), [false, false, false]),
             (Only, true, None, [true, false, false]),
             (Except, false, Some(true), [true, true, true]),
@@ -427,7 +366,7 @@ mod tests {
             }
             assert_eq!(rule.constant_visibility(), constant);
             assert_eq!(
-                [Some(&app("GAME.EXE")), Some(&app("game2.exe")), None].map(|exe| rule.allows(exe)),
+                [Some(&other), Some(&game), None].map(|exe| rule.allows(exe)),
                 expected
             );
         }

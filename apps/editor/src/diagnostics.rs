@@ -93,13 +93,7 @@ pub(crate) fn overlay(state: &AppState, status: &EngineStatus) -> String {
     let filter = &settings.app_filter;
     match filter.mode {
         AppFilterMode::Everywhere => {}
-        AppFilterMode::Games => {
-            let _ = writeln!(
-                report,
-                "App filter: games ({} exceptions)",
-                filter.exceptions.len()
-            );
-        }
+        AppFilterMode::Games => report.push_str("App filter: games only\n"),
         mode => {
             let rule = if mode == AppFilterMode::Only {
                 "only selected"

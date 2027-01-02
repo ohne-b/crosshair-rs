@@ -9,7 +9,6 @@ export component AppList inherits VerticalLayout {
     in property <bool> profiles;
     in property <length> available-height;
     private property <[AppFilterRow]> rows: root.profiles ? Store.app-profiles : Store.selected-apps;
-    private property <bool> exceptions: !root.profiles && Store.app-filter-mode == 1;
     private property <string> purpose: root.profiles ? "automatic profile switching" : "visibility filtering";
     private property <string> add-action: root.profiles ? "app-profile-add" : "app-filter-add";
     private property <bool> editable: Store.interactive && Store.connected && !Store.switching-output;
@@ -19,7 +18,6 @@ export component AppList inherits VerticalLayout {
     HorizontalLayout { spacing: 10px;
         Text {
             text: root.profiles ? "Switch profiles while a listed app has focus."
-                : root.exceptions ? "Exceptions"
                 : Store.app-filter-mode == 2 ? (root.rows.length == 0 ? "Add an app to show the crosshair there." : "Included apps")
                 : root.rows.length == 0 ? "No apps excluded." : "Excluded apps";
             color: Theme.text; font-size: 12px * Theme.text-scale; wrap: word-wrap;
@@ -77,12 +75,11 @@ export component AppList inherits VerticalLayout {
                 height: root.row-height;
                 HorizontalLayout { padding-left: 8px; spacing: 8px;
                     Text { text: app.label; color: Theme.text; font-size: 12px * Theme.text-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    if root.profiles || root.exceptions: DropDown {
+                    if root.profiles: DropDown {
                         width: min(220px * Theme.text-scale, root.width * 0.5); cross-axis-self-alignment: center;
-                        accessible-label: (root.profiles ? "Profile for " : "Game detection exception for ") + app.label;
-                        enabled: root.editable; current-index: app.choice-index;
-                        model: root.profiles ? Store.profiles : ["Always include", "Always exclude"];
-                        selected(index) => { Store.action(root.profiles ? "app-profile-set" : "app-exception-set", index + ":" + app.key); }
+                        accessible-label: "Profile for " + app.label;
+                        enabled: root.editable; model: Store.profiles; current-index: app.profile-index;
+                        selected(index) => { Store.action("app-profile-set", index + ":" + app.key); }
                     }
                     ActionButton {
                         cross-axis-self-alignment: center;

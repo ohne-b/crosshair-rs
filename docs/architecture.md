@@ -314,11 +314,10 @@ A second device can keep the same trigger held.
   changes leave the document, history and saved state untouched.
 - On Windows subscribe to `EVENT_SYSTEM_FOREGROUND` only when a pending or
   committed visibility rule or profile assignment needs a match.
-  Classify the executable from its path and retain only the filename and
-  game flag. Report visibility reason or hook failure to the editor.
-- Game detection uses the same focus events as manual lists. Explicit game
-  exceptions take precedence over detection and apply only in games mode.
-  Unknown focus hides the overlay whenever the visibility rule needs a match.
+  Unknown focus hides the overlay when the rule needs a match. Classify
+  the executable from its path and retain only the filename and game flag
+  in memory. Report visibility reason or hook failure
+  to the editor.
 - Profile or binding changes, capture, lock, suspend, output changes, import,
   reset and shutdown clear runtime holds and require release. Continue consuming
   releases during blocked operations. Device removal or remapping releases

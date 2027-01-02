@@ -104,15 +104,15 @@ detect the focused game. Windows recognizes standard Steam and Xbox Games
 install folders and executables ending in `-Win64-Shipping.exe`. Linux
 recognizes Steam app IDs such as `steam_app_123`.
 
-If a game is missed or a launcher is detected, use **Add app** under
-**Exceptions** and choose **Always include** or **Always exclude**. On
-Windows, pick a running app or browse to its `.exe`. On Linux, enter the
-app ID or X11 window class.
+If detection misses a game or includes a launcher, choose **Show only in
+selected apps** and use **Add app** to pick the games yourself. On Windows,
+pick a running game or browse to its `.exe`. On Linux, enter the app ID or
+X11 window class.
 
-**Show only in selected apps** and **Hide in selected apps** share a separate
-list. **Show everywhere** turns filtering off and keeps both lists. If the
-focused app is unknown, any rule that needs a match hides the crosshair.
-Visibility applies to both display modes and all profiles. Shortcuts stay global.
+**Hide in selected apps** reverses the manual rule. Switching to automatic
+detection or **Show everywhere** keeps your list. When a rule needs a match
+and the focused app is unknown, the crosshair stays hidden. Visibility applies
+to both display modes and all profiles. Shortcuts stay global.
 
 ### Switch profiles automatically
 

@@ -14,8 +14,7 @@ pub mod validation;
 pub use actions::*;
 pub use animation::*;
 pub use app_filter::{
-    AppFilter, AppFilterMode, AppProfile, ForegroundApp, GameException, compare_executables,
-    validate_executable,
+    AppFilter, AppFilterMode, AppProfile, ForegroundApp, compare_executables, validate_executable,
 };
 pub use history::{History, HistoryError};
 pub use input::{CaptureOutcome, InputEvent, InputOutcome, InputState, Presentation};

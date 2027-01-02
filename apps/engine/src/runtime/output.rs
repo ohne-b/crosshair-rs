@@ -470,7 +470,6 @@ mod tests {
         candidate.settings.app_filter = AppFilter {
             mode: AppFilterMode::Only,
             apps: vec!["game.exe".into()],
-            ..Default::default()
         };
         let mut change = Change {
             before: app.state.clone(),

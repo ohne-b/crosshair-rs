@@ -104,7 +104,7 @@ impl App {
             AppFilterMode::Only => 2,
             AppFilterMode::Except => 3,
         });
-        let row = |app: &str, choice_index| crate::AppFilterRow {
+        let row = |app: &str, profile_index| crate::AppFilterRow {
             key: app.into(),
             label: match app.strip_prefix("linux:") {
                 Some(id) if cfg!(target_os = "linux") => id.into(),
@@ -112,21 +112,15 @@ impl App {
                 None if cfg!(target_os = "linux") => format!("{app} (Windows)").into(),
                 None => app.into(),
             },
-            choice_index,
+            profile_index,
         };
-        store.set_selected_apps(match filter.mode {
-            AppFilterMode::Everywhere => ModelRc::default(),
-            AppFilterMode::Games => model(
-                filter
-                    .exceptions
-                    .iter()
-                    .map(|rule| row(&rule.app, i32::from(!rule.include)))
-                    .collect(),
-            ),
-            AppFilterMode::Only | AppFilterMode::Except => {
-                model(filter.apps.iter().map(|name| row(name, -1)).collect())
-            }
-        });
+        if matches!(filter.mode, AppFilterMode::Only | AppFilterMode::Except) {
+            store.set_selected_apps(model(
+                filter.apps.iter().map(|name| row(name, -1)).collect(),
+            ));
+        } else if store.get_selected_apps().row_count() != 0 {
+            store.set_selected_apps(ModelRc::default());
+        }
         store.set_app_profiles(model(
             self.state
                 .settings

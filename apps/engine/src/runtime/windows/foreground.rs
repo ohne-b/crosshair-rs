@@ -114,7 +114,6 @@ mod tests {
         app.state.settings.app_filter = AppFilter {
             mode: AppFilterMode::Only,
             apps: vec!["game.exe".into()],
-            ..Default::default()
         };
         // A synthetic existing registration avoids observing the developer's desktop.
         let mut watch = Some(Foreground {

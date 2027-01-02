@@ -53,7 +53,6 @@ fn foreground_changes_preserve_held_input_and_master_visibility() -> Result<()> 
     app.state.settings.app_filter = AppFilter {
         mode: AppFilterMode::Only,
         apps: vec!["game.exe".into()],
-        ..Default::default()
     };
     let saved = app.state.clone();
     let down = InputEvent {
